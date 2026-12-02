@@ -1,0 +1,215 @@
+"""Memory service: structured memories with three-axis status (ADR-0005), versions and search."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Iterable
+
+from jiurecall.core import textsearch
+from jiurecall.core.db import Database, utcnow
+from jiurecall.core.errors import NotFound, PolicyViolation
+from jiurecall.core.ids import new_id
+from jiurecall.core.services.permissions import PermissionService
+
+EPISTEMIC = ("user_confirmed", "user_stated", "ai_inferred", "speculative")
+TEMPORAL = ("timeless", "planned", "ongoing", "completed", "expired")
+_MUTABLE = ("content", "kind", "realm", "epistemic", "temporal", "valid_from", "valid_to", "occurred_at",
+            "importance", "stability", "pinned", "visibility")
+
+
+def _valid_realm(realm: str) -> bool:
+    return realm in ("reality", "character_self") or (realm.startswith("fiction:") and len(realm) > 8)
+
+
+class MemoryService:
+    def __init__(self, db: Database, permissions: PermissionService) -> None:
+        self.db = db
+        self.permissions = permissions
+
+    # ---------- write ----------
+
+    def _check_policy(self, namespace_id: str, realm: str, epistemic: str, temporal: str, pinned: bool) -> None:
+        if not _valid_realm(realm):
+            raise PolicyViolation(f"未知 realm：{realm}")
+        if epistemic not in EPISTEMIC or temporal not in TEMPORAL:
+            raise PolicyViolation(f"未知状态：{epistemic}/{temporal}")
+        ns = self.db.query_one("SELECT kind FROM namespaces WHERE id=?", (namespace_id,))
+        if not ns:
+            raise NotFound(namespace_id)
+        if ns["kind"] == "global" and realm != "reality":
+            raise PolicyViolation("公用记忆只接受现实事实（realm=reality）；虚构或角色设定不能写入公用空间")
+        if ns["kind"] == "character_self" and realm == "reality":
+            raise PolicyViolation("角色自我空间保存角色设定内的内容，不接受现实用户事实")
+        if pinned and epistemic in ("ai_inferred", "speculative"):
+            raise PolicyViolation("AI 推断或猜测在用户确认前不能设为常驻")
+
+    def add(self, actor_id: str, namespace_id: str, content: str, *, kind: str = "fact",
+            realm: str = "reality", epistemic: str = "user_stated", temporal: str = "timeless",
+            importance: float = 0.5, stability: float = 0.5, pinned: bool = False,
+            visibility: str = "private", occurred_at: str | None = None,
+            valid_from: str | None = None, valid_to: str | None = None,
+            sources: Iterable[tuple[str, str]] = (), supersedes_id: str | None = None,
+            reason: str = "", change_set_id: str | None = None) -> str:
+        self.permissions.require(actor_id, namespace_id, "write")
+        self._check_policy(namespace_id, realm, epistemic, temporal, pinned)
+        content = content.strip()
+        if not content:
+            raise PolicyViolation("记忆内容不能为空")
+        mid, now = new_id("memory"), utcnow()
+        row = dict(id=mid, namespace_id=namespace_id, kind=kind, content=content, realm=realm,
+                   epistemic=epistemic, temporal=temporal, valid_from=valid_from, valid_to=valid_to,
+                   occurred_at=occurred_at, importance=importance, stability=stability, activation=1.0,
+                   pinned=int(pinned), locked=0, visibility=visibility, supersedes_id=supersedes_id,
+                   current_version=1, created_at=now, updated_at=now)
+        with self.db.tx() as c:
+            cols = ",".join(row)
+            c.execute(f"INSERT INTO memories({cols}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
+            c.execute(
+                "INSERT INTO memory_versions(id, memory_id, version, snapshot_json, author_kind, author_id,"
+                " change_set_id, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (new_id("memory_version"), mid, 1, json.dumps(row, ensure_ascii=False), "principal", actor_id,
+                 change_set_id, reason, now),
+            )
+            for source_kind, source_id in sources:
+                c.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?)", (mid, source_kind, source_id))
+            if supersedes_id:
+                c.execute("UPDATE memories SET temporal='expired', updated_at=? WHERE id=?", (now, supersedes_id))
+        return mid
+
+    def update(self, actor_id: str, memory_id: str, changes: dict[str, Any], *, reason: str = "",
+               automated: bool = False, change_set_id: str | None = None) -> int:
+        current = self._get_raw(memory_id)
+        self.permissions.require(actor_id, current["namespace_id"], "write")
+        if automated and current["locked"]:
+            raise PolicyViolation("该记忆已被用户锁定，自动整理不可修改")
+        merged = {**current, **{k: v for k, v in changes.items() if k in _MUTABLE}}
+        self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
+                           bool(merged["pinned"]))
+        version, now = current["current_version"] + 1, utcnow()
+        merged.update(current_version=version, updated_at=now)
+        sets = [k for k in _MUTABLE if k in changes]
+        with self.db.tx() as c:
+            c.execute(
+                f"UPDATE memories SET {', '.join(f'{k}=?' for k in sets)}, current_version=?, updated_at=? WHERE id=?",
+                (*[merged[k] for k in sets], version, now, memory_id),
+            )
+            c.execute(
+                "INSERT INTO memory_versions(id, memory_id, version, snapshot_json, author_kind, author_id,"
+                " change_set_id, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (new_id("memory_version"), memory_id, version, json.dumps(merged, ensure_ascii=False),
+                 "automation" if automated else "principal", actor_id, change_set_id, reason, now),
+            )
+        return version
+
+    def set_locked(self, actor_id: str, memory_id: str, locked: bool) -> None:
+        current = self._get_raw(memory_id)
+        self.permissions.require(actor_id, current["namespace_id"], "write")
+        with self.db.tx() as c:
+            c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
+
+    def delete(self, actor_id: str, memory_id: str) -> None:
+        """Soft delete (recycle bin). Hard purge is a separate, explicit operation."""
+        current = self._get_raw(memory_id)
+        self.permissions.require(actor_id, current["namespace_id"], "write")
+        with self.db.tx() as c:
+            c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (utcnow(), utcnow(), memory_id))
+
+    # ---------- read ----------
+
+    def _get_raw(self, memory_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT * FROM memories WHERE id=? AND deleted_at IS NULL", (memory_id,))
+        if not row:
+            raise NotFound(memory_id)
+        return dict(row)
+
+    def get(self, reader_id: str, memory_id: str) -> dict[str, Any]:
+        row = self._get_raw(memory_id)
+        self.permissions.require(reader_id, row["namespace_id"], "read")
+        row["sources"] = [dict(r) for r in self.db.query(
+            "SELECT source_kind, source_id FROM memory_sources WHERE memory_id=?", (memory_id,))]
+        self._log_access(reader_id, "read", memory_id)
+        return row
+
+    def history(self, reader_id: str, memory_id: str) -> list[dict[str, Any]]:
+        row = self.db.query_one("SELECT namespace_id FROM memories WHERE id=?", (memory_id,))
+        if not row:
+            raise NotFound(memory_id)
+        self.permissions.require(reader_id, row["namespace_id"], "read")
+        return [dict(r) for r in self.db.query(
+            "SELECT version, author_kind, author_id, reason, created_at, snapshot_json FROM memory_versions"
+            " WHERE memory_id=? ORDER BY version", (memory_id,))]
+
+    def list(self, reader_id: str, namespace_id: str, *, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
+        self.permissions.require(reader_id, namespace_id, "read")
+        return [dict(r) for r in self.db.query(
+            "SELECT * FROM memories WHERE namespace_id=? AND deleted_at IS NULL ORDER BY created_at DESC"
+            " LIMIT ? OFFSET ?", (namespace_id, limit, offset))]
+
+    def search(self, reader_id: str, query: str, *, limit: int = 10,
+               namespaces: list[str] | None = None, realms: list[str] | None = None,
+               include_expired: bool = False) -> list[dict[str, Any]]:
+        """Lexical baseline search restricted to the reader's readable namespaces.
+
+        Permission filtering happens in SQL before any ranking (no post-filter leaks).
+        Each hit carries an explanation: namespace, matched score, and why it passed filters.
+        """
+        readable = set(self.permissions.readable_namespaces(reader_id))
+        scope = [n for n in (namespaces or readable) if n in readable]
+        if not scope:
+            return []
+        marks = ",".join("?" * len(scope))
+        where = [f"m.namespace_id IN ({marks})", "m.deleted_at IS NULL"]
+        params: list[Any] = list(scope)
+        if not include_expired:
+            where.append("m.temporal != 'expired'")
+        if realms:
+            where.append(f"m.realm IN ({','.join('?' * len(realms))})")
+            params.extend(realms)
+
+        candidates: dict[str, dict[str, Any]] = {}
+        expr = textsearch.trigram_match_expr(query)
+        if expr:
+            for r in self.db.query(
+                "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title FROM memories_fts f"
+                " JOIN memories m ON m.rowid=f.rowid JOIN namespaces n ON n.id=m.namespace_id"
+                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} LIMIT 500",
+                [expr, *params],
+            ):
+                candidates[r["id"]] = dict(r)
+        short_terms = [t for t in textsearch.terms(query) if len(t) < 3] or (
+            [] if expr else textsearch.terms(query))
+        for term in short_terms[:8]:
+            for r in self.db.query(
+                "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title FROM memories m"
+                f" JOIN namespaces n ON n.id=m.namespace_id WHERE m.content LIKE ? AND {' AND '.join(where)}"
+                " LIMIT 200",
+                [f"%{term}%", *params],
+            ):
+                candidates.setdefault(r["id"], dict(r))
+
+        hits = []
+        for row in candidates.values():
+            lexical = textsearch.overlap_score(query, row["content"])
+            if lexical <= 0:
+                continue
+            score = lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))
+            row["score"] = round(score, 4)
+            row["explanation"] = {
+                "namespace": row["namespace_title"],
+                "namespace_kind": row["namespace_kind"],
+                "lexical_overlap": round(lexical, 3),
+                "importance": row["importance"],
+                "activation": row["activation"],
+                "status": f"{row['realm']} / {row['epistemic']} / {row['temporal']}",
+            }
+            hits.append(row)
+        hits.sort(key=lambda h: h["score"], reverse=True)
+        hits = hits[:limit]
+        for h in hits:
+            self._log_access(reader_id, "recall", h["id"])
+        return hits
+
+    def _log_access(self, principal_id: str, action: str, memory_id: str) -> None:
+        with self.db.tx() as c:
+            c.execute("INSERT INTO access_log(id, principal_id, action, target_kind, target_id, at) VALUES (?,?,?,?,?,?)",
+                      (new_id("access"), principal_id, action, "memory", memory_id, utcnow()))

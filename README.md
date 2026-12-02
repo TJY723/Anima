@@ -1,0 +1,53 @@
+<div align="center">
+
+# JiuRecall · 久忆
+
+**Different models, same memories.**
+AI 可以更换，记忆不该重来。
+
+</div>
+
+JiuRecall 是一个属于你自己的 AI 记忆与知识中心。你的角色、人格、共同经历和资料只保存一份——在你的电脑或你自己的服务器上——AstrBot、SillyTavern（酒馆）、编程 Agent 以及以后的新工具，都在你授权的范围内读写同一份记忆。
+
+> 一个核心，多种部署，无数入口。
+
+## 现在能用什么（如实）
+
+**开发早期，还没有可以给普通用户使用的版本。**
+
+| 能力 | 状态 |
+|---|---|
+| 记忆核心：多角色、公用/专属/自我空间、授权、三轴事实状态、版本与纠正、去重导入、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
+| SillyTavern 角色卡读写（V1/V2/V3，JSON/PNG）与世界书（内嵌 / 独立文件） | ✅ 已实现，**已在真实 SillyTavern 1.19.0 中导入并验证触发** |
+| 记忆 → 世界书自动编译、自动提取、做梦、召回上下文 | ⏳ 未实现 |
+| WebUI、REST API、MCP、AstrBot 插件、Docker | ⏳ 未实现 |
+
+路线见 [ROADMAP.md](ROADMAP.md)。
+
+## 它最终要做什么
+
+- **统一数据源**：原始对话、长期记忆、角色人格、知识库、权限只有一个权威实例，平台适配器不另存一份。
+- **三种部署**：独立运行（Windows 一键启动 + 浏览器 WebUI）、AstrBot 插件（内嵌或连接已有实例）、服务器 / NAS（Docker）。
+- **多角色与隔离**：每个角色有带版本的人格和专属记忆；公用记忆需要授权；角色之间默认互不可见。
+- **分得清真假**：现实 / 角色设定 / 虚构世界、你说过的 / AI 猜的、计划 / 已完成。
+- **会自己整理的记忆**：后台"做梦"总结、提取、合并、淡化——每次修改都能查看和撤销。
+- **统一知识库**：一次上传，所有授权的角色和应用都能检索。
+- **酒馆迁移**：一键导出角色卡与世界书，个人迁移 / 公开分享两种模式。
+
+## 开发
+
+```bash
+uv sync
+uv run pytest
+uv run python scripts/make_st_demo.py out/   # 生成演示角色卡与世界书（虚构数据）
+```
+
+需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)。核心只依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
+
+## 文档
+
+[统一需求](docs/product/requirements.md) · [架构](docs/architecture/overview.md) · [决策记录](docs/decisions/README.md) · [研究报告](docs/research/2026-12-01-phase0-research-report.md) · [文档索引](docs/README.md)
+
+## 许可证
+
+尚未确定，见 [ADR-0004](docs/decisions/ADR-0004-license.md)。

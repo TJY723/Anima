@@ -1,0 +1,33 @@
+# 开发日志
+
+## 2026-12-01 · Phase 0 第一轮
+
+做了什么：
+- 浅克隆并阅读 menglimi 六个仓库（memory_companion、private_companion、remember_you、content/together companion、lite），确认许可证与演进关系；发现 `companion.external-memory.v1` 可作为 AstrBot 陪伴生态兼容层。
+- 阅读 SillyTavern 1.19.1 源码中角色卡 PNG 读写、JSON 导入、世界书字段定义与 character_book 转换，整理为格式笔记。
+- 通过 GitHub API 与 README 调研 EverOS、LongMemory、MemOS、mem0、supermemory、LivingMemory 等；B 站搜索三组关键词。
+- 编写研究报告、MVP 范围、架构草案、6 份 ADR、README/ROADMAP/CHANGELOG/.gitignore。
+
+没做（如实记录）：
+- 没有实际运行任何竞品、SillyTavern 或 AstrBot。
+- 没有写任何功能代码。
+
+下一步：等待开发者确认项目名、许可证、技术栈与冷依依资料格式；随后做实机验证与 Phase 1 骨架。
+
+## 2026-12-01 · 第二轮：补充需求、架构 v0.2、第一批代码
+
+做了什么：
+- 合并两份需求文档为 `docs/product/requirements.md`（唯一权威稿），统一名称 JiuRecall。
+- 读本机 AstrBot 4.29.4 源码：插件钩子、`register_web_api`、插件页面 views、依赖安装方式；核对其 venv 已有 fastapi/uvicorn/pydantic/httpx/mcp，SQLite 3.50.4 支持 FTS5 trigram。→ 架构 v0.2：核心是与宿主解耦的库（ADR-0007）。
+- 实现核心存储与服务、SillyTavern 格式层；14 个测试通过。
+- 在隔离的 SillyTavern 1.19.0 实例中实测导入 PNG/V2/V3 卡与独立世界书，并验证关键词触发（见 verification/2026-12-01-sillytavern.md）。
+
+发现的问题：
+- 人格回滚是"合并"而不是"替换"——已修复并有测试。
+- Windows 下 curl 上传中文文件名会乱码（ST 侧文件名，与我们格式无关）；适配器上传时文件名应使用 ASCII 或由 ST 侧命名。
+- 本机 AstrBot 同时启用了 4 个记忆/陪伴插件，注入冲突是真实问题。
+
+没做（如实记录）：
+- AstrBot 尚未加载任何 JiuRecall 插件；没有 WebUI、REST、MCP。
+- 记忆→世界书的关键词是手写的，自动编译未实现。
+- 检索仍是词法基线，没有向量与评测数据。

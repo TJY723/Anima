@@ -115,3 +115,12 @@ ST 将其转换为内部条目时（`public/scripts/world-info.js` `convertChara
 - [~] 内嵌世界书：ST 已正确解析条目；未通过 UI 的"导入内嵌世界书"流程验证触发。
 - [x] 独立世界书导入成功，常驻与关键词触发在 ST 的 WI 扫描中生效（dry-run，未做真实模型生成）。
 - [ ] 从 ST 导出的卡再导入我们系统，`extensions` 无损（单元测试已覆盖我们自己的往返；尚未用 ST 导出文件测试）。
+
+## 7. 聊天文件 `.jsonl`（2026-12-02 实测 ST 1.19.0）
+
+- 第一行是头部：`{chat_metadata: {integrity: <uuid>, ...}, user_name: "unused", character_name: "unused"}`——新版不再在头部写真实名字，会话标题应取文件名（`角色 - 2026-12-02@00h29m03s429ms`）。
+- 之后每行一条：`{name, is_user, is_system, send_date, mes, extra, swipes?, swipe_id?, swipe_info?}`。
+  - `send_date` 为 ISO-8601（旧版本还有 `June 19, 2023 2:20pm` 与 `2024-07-12@01h31m37s123ms` 等格式，解析器都支持）。
+  - `/sys` 产生的旁白：`name: "System"`、`extra.type: "narrator"`。
+  - `is_system` 可能是 `false` 也可能是空字符串 `""`；被隐藏的消息为 `true`。
+- `chat_metadata.integrity` 在同一聊天的多次保存中保持不变，可作为会话的稳定键。

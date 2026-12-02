@@ -75,3 +75,19 @@ class PermissionService:
     def require(self, principal_id: str, namespace_id: str, action: Action) -> None:
         if not self.can(principal_id, namespace_id, action):
             raise PermissionDenied(f"{principal_id} 没有对 {namespace_id} 的 {action} 权限")
+
+    def active_grants(self, *, principal_id: str | None = None, namespace_id: str | None = None) -> list[dict]:
+        where, params = ["g.revoked_at IS NULL", "g.target_kind='namespace'"], []
+        if principal_id:
+            where.append("g.principal_id=?")
+            params.append(principal_id)
+        if namespace_id:
+            where.append("g.target_id=?")
+            params.append(namespace_id)
+        rows = self.db.query(
+            "SELECT g.principal_id, p.display_name AS principal_name, p.kind AS principal_kind,"
+            " g.target_id AS namespace_id, n.title AS namespace_title, n.kind AS namespace_kind,"
+            " g.can_read, g.can_propose, g.can_write, g.created_at"
+            " FROM grants g JOIN principals p ON p.id=g.principal_id JOIN namespaces n ON n.id=g.target_id"
+            f" WHERE {' AND '.join(where)} ORDER BY n.created_at", params)
+        return [dict(r) for r in rows]

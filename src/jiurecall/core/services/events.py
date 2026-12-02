@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 from jiurecall.core.db import Database, utcnow
+from jiurecall.core.errors import NotFound
 from jiurecall.core.ids import new_id
 
 
@@ -18,6 +19,8 @@ class EventIn:
     occurred_at: str               # ISO-8601
     external_event_id: str | None = None
     sender_principal_id: str | None = None
+    time_estimated: bool = False   # source had no timestamp; occurred_at is the import time
+    seq: int | None = None         # position in the source conversation
 
 
 @dataclass
@@ -37,7 +40,7 @@ class EventService:
         self.db = db
 
     def ensure_session(self, platform: str, external_session_id: str, *, character_id: str | None = None,
-                       namespace_id: str | None = None) -> str:
+                       namespace_id: str | None = None, title: str = "") -> str:
         row = self.db.query_one("SELECT id FROM sessions WHERE platform=? AND external_session_id=?",
                                 (platform, external_session_id))
         if row:
@@ -45,42 +48,95 @@ class EventService:
         sid = new_id("session")
         with self.db.tx() as c:
             c.execute(
-                "INSERT OR IGNORE INTO sessions(id, namespace_id, platform, external_session_id, character_id, started_at)"
-                " VALUES (?,?,?,?,?,?)",
-                (sid, namespace_id, platform, external_session_id, character_id, utcnow()),
+                "INSERT OR IGNORE INTO sessions(id, namespace_id, platform, external_session_id, character_id,"
+                " started_at, title) VALUES (?,?,?,?,?,?,?)",
+                (sid, namespace_id, platform, external_session_id, character_id, utcnow(), title),
             )
         row = self.db.query_one("SELECT id FROM sessions WHERE platform=? AND external_session_id=?",
                                 (platform, external_session_id))
         return row["id"]
 
+    def create_batch(self, kind: str, source_name: str) -> str:
+        batch_id = new_id("import_batch")
+        with self.db.tx() as c:
+            c.execute("INSERT INTO import_batches(id, kind, source_name, created_at) VALUES (?,?,?,?)",
+                      (batch_id, kind, source_name, utcnow()))
+        return batch_id
+
+    def set_batch_stats(self, batch_id: str, stats: dict[str, Any]) -> None:
+        with self.db.tx() as c:
+            c.execute("UPDATE import_batches SET stats_json=? WHERE id=?",
+                      (json.dumps(stats, ensure_ascii=False), batch_id))
+
     def ingest(self, platform: str, external_session_id: str, events: Iterable[EventIn], *,
                character_id: str | None = None, import_kind: str | None = None,
-               source_name: str = "") -> IngestResult:
-        """Insert events; duplicates (same platform message id, or same content+time in session) are skipped."""
-        sid = self.ensure_session(platform, external_session_id, character_id=character_id)
-        batch_id = new_id("import_batch") if import_kind else None
+               source_name: str = "", import_batch_id: str | None = None, title: str = "") -> IngestResult:
+        """Insert events; duplicates (same platform message id, or same content+time in session) are skipped.
+
+        Pass ``import_kind`` to open a one-off batch, or ``import_batch_id`` to add to an existing one.
+        """
+        sid = self.ensure_session(platform, external_session_id, character_id=character_id, title=title)
+        own_batch = import_kind is not None and import_batch_id is None
+        batch_id = self.create_batch(import_kind, source_name) if own_batch else import_batch_id
         inserted = duplicates = 0
         now = utcnow()
         with self.db.tx() as c:
-            if batch_id:
-                c.execute("INSERT INTO import_batches(id, kind, source_name, created_at) VALUES (?,?,?,?)",
-                          (batch_id, import_kind, source_name, now))
             for ev in events:
                 cur = c.execute(
                     "INSERT OR IGNORE INTO raw_events(id, session_id, platform, external_event_id,"
-                    " sender_principal_id, role, content, occurred_at, ingested_at, content_hash, import_batch_id)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    " sender_principal_id, role, content, occurred_at, ingested_at, content_hash, import_batch_id,"
+                    " time_estimated, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (new_id("event"), sid, platform, ev.external_event_id, ev.sender_principal_id, ev.role,
-                     ev.content, ev.occurred_at, now, content_hash(ev.role, ev.content), batch_id),
+                     ev.content, ev.occurred_at, now, content_hash(ev.role, ev.content), batch_id,
+                     int(ev.time_estimated), ev.seq),
                 )
                 if cur.rowcount:
                     inserted += 1
                 else:
                     duplicates += 1
-            if batch_id:
-                c.execute("UPDATE import_batches SET stats_json=? WHERE id=?",
-                          (json.dumps({"inserted": inserted, "duplicates": duplicates}), batch_id))
+        if own_batch:
+            self.set_batch_stats(batch_id, {"inserted": inserted, "duplicates": duplicates})
         return IngestResult(sid, inserted, duplicates, batch_id)
+
+    def revert_batch(self, batch_id: str) -> int:
+        """Remove the events this batch inserted. Events first imported by other batches are untouched."""
+        row = self.db.query_one("SELECT reverted_at FROM import_batches WHERE id=?", (batch_id,))
+        if not row:
+            raise NotFound(batch_id)
+        if row["reverted_at"]:
+            return 0
+        with self.db.tx() as c:
+            sessions = [r[0] for r in c.execute(
+                "SELECT DISTINCT session_id FROM raw_events WHERE import_batch_id=?", (batch_id,))]
+            deleted = c.execute("DELETE FROM raw_events WHERE import_batch_id=?", (batch_id,)).rowcount
+            for sid in sessions:  # drop sessions the batch created and nothing else uses
+                c.execute("DELETE FROM sessions WHERE id=? AND platform LIKE 'import:%'"
+                          " AND NOT EXISTS (SELECT 1 FROM raw_events WHERE session_id=?)", (sid, sid))
+            c.execute("UPDATE import_batches SET reverted_at=? WHERE id=?", (utcnow(), batch_id))
+        return deleted
+
+    def list_batches(self) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT b.*, (SELECT COUNT(*) FROM raw_events e WHERE e.import_batch_id=b.id) AS live_events"
+            " FROM import_batches b ORDER BY b.created_at DESC")
+        return [{**dict(r), "stats": json.loads(r["stats_json"])} for r in rows]
+
+    def list_sessions(self, *, character_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+        where, params = "", []
+        if character_id:
+            where, params = "WHERE s.character_id=?", [character_id]
+        rows = self.db.query(
+            "SELECT s.*, COUNT(e.id) AS event_count, MIN(e.occurred_at) AS first_at, MAX(e.occurred_at) AS last_at"
+            f" FROM sessions s LEFT JOIN raw_events e ON e.session_id=s.id {where}"
+            " GROUP BY s.id ORDER BY COALESCE(MAX(e.occurred_at), s.started_at) DESC LIMIT ?", [*params, limit])
+        return [dict(r) for r in rows]
+
+    def list_events(self, session_id: str, *, limit: int = 500, offset: int = 0) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT id, role, content, occurred_at, time_estimated, sender_principal_id, import_batch_id"
+            " FROM raw_events WHERE session_id=? ORDER BY occurred_at, seq, rowid LIMIT ? OFFSET ?",
+            (session_id, limit, offset))
+        return [dict(r) for r in rows]
 
     def count(self, session_id: str | None = None) -> int:
         if session_id:

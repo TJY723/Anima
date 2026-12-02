@@ -176,9 +176,13 @@ class MemoryService:
                 [expr, *params],
             ):
                 candidates[r["id"]] = dict(r)
-        short_terms = [t for t in textsearch.terms(query) if len(t) < 3] or (
-            [] if expr else textsearch.terms(query))
-        for term in short_terms[:8]:
+        # Trigrams miss Chinese queries whose words are split differently in the memory
+        # ("初雪散步" vs "初雪那天去散步"), and two-character words never hit a trigram index.
+        # When trigram recall is thin, add LIKE candidates for short terms and query bigrams.
+        like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
+        if len(candidates) < limit * 3:
+            like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
+        for term in list(dict.fromkeys(like_terms))[:16]:
             for r in self.db.query(
                 "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title FROM memories m"
                 f" JOIN namespaces n ON n.id=m.namespace_id WHERE m.content LIKE ? AND {' AND '.join(where)}"

@@ -28,3 +28,7 @@ web/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# WebUI build output (built from webui/)
+src/jiurecall/server/webui/
+*.tsbuildinfo

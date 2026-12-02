@@ -19,8 +19,10 @@ JiuRecall 是一个属于你自己的 AI 记忆与知识中心。你的角色、
 |---|---|
 | 记忆核心：多角色、公用/专属/自我空间、授权、三轴事实状态、版本与纠正、去重导入、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
 | SillyTavern 角色卡读写（V1/V2/V3，JSON/PNG）与世界书（内嵌 / 独立文件） | ✅ 已实现，**已在真实 SillyTavern 1.19.0 中导入并验证触发** |
-| 记忆 → 世界书自动编译、自动提取、做梦、召回上下文 | ⏳ 未实现 |
-| WebUI、REST API、MCP、AstrBot 插件、Docker | ⏳ 未实现 |
+| 聊天记录导入：ChatGPT 导出（json / zip）、SillyTavern `.jsonl`、通用 JSON、纯文本；说话人映射、重复导入不重复、整批撤销 | ✅ 已实现；**ST 聊天文件已用真实 ST 1.19.0 生成的文件验证**；ChatGPT 只用样例结构测试 |
+| 本机 WebUI（记忆中心、角色档案、记忆库与召回测试、时间线、迁移中心）+ REST API；Windows `start.bat` | ✅ 已实现并在浏览器中实际操作验证（[记录](docs/development/verification/2026-12-02-p0-import-api-webui.md)） |
+| 自动提取、做梦、知识库、模型配置、备份恢复、记忆 → 世界书编译 | ⏳ 未实现（WebUI 中标为"规划中"） |
+| MCP、AstrBot 插件、远程访问 / Docker | ⏳ 未实现 |
 
 路线见 [ROADMAP.md](ROADMAP.md)。
 
@@ -34,15 +36,22 @@ JiuRecall 是一个属于你自己的 AI 记忆与知识中心。你的角色、
 - **统一知识库**：一次上传，所有授权的角色和应用都能检索。
 - **酒馆迁移**：一键导出角色卡与世界书，个人迁移 / 公开分享两种模式。
 
+## 启动（Windows）
+
+双击 `start.bat`。第一次会构建 WebUI（需要 [Node.js](https://nodejs.org/)），然后在浏览器打开 `http://127.0.0.1:8730/`。
+数据默认保存在 `%LOCALAPPDATA%\JiuRecall`，可用 `start.bat --data-dir <目录>` 指定。服务只接受本机访问。
+
 ## 开发
 
 ```bash
-uv sync
+uv sync --extra server
 uv run pytest
+uv run jiurecall serve --data-dir ./data      # 只启动服务（API + 已构建的 WebUI）
+cd webui && npm install && npm run dev        # WebUI 开发模式（http://localhost:5173，代理 /api）
 uv run python scripts/make_st_demo.py out/   # 生成演示角色卡与世界书（虚构数据）
 ```
 
-需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)。核心只依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
+需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)；WebUI 需要 Node.js ≥ 20。核心只依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
 
 ## 文档
 

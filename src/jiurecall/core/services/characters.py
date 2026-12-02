@@ -124,12 +124,29 @@ class CharacterService:
 
     def lock_fields(self, character_id: str, field_names: list[str]) -> None:
         current = self.get(character_id)
-        locked = sorted(set(current["locked_fields"]) | set(field_names))
+        self.set_locked_fields(character_id, sorted(set(current["locked_fields"]) | set(field_names)))
+
+    def set_locked_fields(self, character_id: str, field_names: list[str]) -> None:
+        """Replace the set of fields automated processes may not change (user-only operation)."""
+        current = self.get(character_id)
+        unknown = set(field_names) - set(PERSONA_FIELDS)
+        if unknown:
+            raise PolicyViolation(f"未知的人格字段：{sorted(unknown)}")
+        locked = sorted(set(field_names))
         with self.db.tx() as c:
             c.execute(
                 "UPDATE persona_versions SET locked_fields_json=? WHERE character_id=? AND version=?",
                 (json.dumps(locked), character_id, current["persona_version"]),
             )
+
+    def persona_version(self, character_id: str, version: int) -> dict[str, Any]:
+        row = self.db.query_one(
+            "SELECT version, fields_json, locked_fields_json, author, reason, created_at FROM persona_versions"
+            " WHERE character_id=? AND version=?", (character_id, version))
+        if not row:
+            raise NotFound(f"{character_id} v{version}")
+        return {**{k: row[k] for k in ("version", "author", "reason", "created_at")},
+                "fields": json.loads(row["fields_json"]), "locked_fields": json.loads(row["locked_fields_json"])}
 
     def rollback_persona(self, character_id: str, to_version: int) -> int:
         row = self.db.query_one(

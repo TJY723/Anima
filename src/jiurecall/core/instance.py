@@ -14,6 +14,7 @@ from jiurecall.core.ids import new_id
 from jiurecall.core.lock import DirectoryLock
 from jiurecall.core.services.characters import CharacterService
 from jiurecall.core.services.events import EventService
+from jiurecall.core.services.imports import ImportService
 from jiurecall.core.services.memories import MemoryService
 from jiurecall.core.services.permissions import PermissionService
 
@@ -28,6 +29,7 @@ class JiuRecall:
         self.characters = CharacterService(db, self.permissions, self.global_namespace_id)
         self.memories = MemoryService(db, self.permissions)
         self.events = EventService(db)
+        self.imports = ImportService(db, self.events, self.characters, self.owner_id)
 
     @classmethod
     def open(cls, data_dir: str | Path) -> "JiuRecall":
@@ -53,6 +55,17 @@ class JiuRecall:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+    def stats(self) -> dict[str, int]:
+        q = lambda sql: self.db.query_one(sql)[0]  # noqa: E731
+        return {
+            "characters": q("SELECT COUNT(*) FROM principals WHERE kind='character' AND archived_at IS NULL"),
+            "memories": q("SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL"),
+            "pinned_memories": q("SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL AND pinned=1"),
+            "sessions": q("SELECT COUNT(*) FROM sessions"),
+            "events": q("SELECT COUNT(*) FROM raw_events"),
+            "import_batches": q("SELECT COUNT(*) FROM import_batches WHERE reverted_at IS NULL"),
+        }
 
     def _bootstrap(self) -> tuple[str, str, str]:
         meta = {r["key"]: r["value"] for r in self.db.query("SELECT key, value FROM instance_meta")}

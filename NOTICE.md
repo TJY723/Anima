@@ -1,0 +1,35 @@
+# 第三方组件与参考来源
+
+久忆自身的许可证尚未决定（见 [ADR-0004](docs/decisions/ADR-0004-license.md)）。本文件列出随 WebUI 一起分发的第三方代码和字体，以及只参考了做法、没有复制代码的项目。
+
+## 随 WebUI 打包分发
+
+`webui/` 构建后，以下代码和字体会被打包进 `src/jiurecall/server/webui/`。版本号以 `webui/package-lock.json` 为准。
+
+| 组件 | 许可证 | 用途 |
+|---|---|---|
+| React、React DOM | MIT | 界面框架 |
+| Radix UI（`radix-ui`） | MIT | 弹窗、下拉、开关等无样式组件 |
+| shadcn/ui | MIT | `webui/src/components/ui/` 下的组件源码，从 shadcn/ui 复制后修改 |
+| Tailwind CSS、tw-animate-css | MIT | 样式 |
+| class-variance-authority | Apache-2.0 | 组件样式变体 |
+| clsx、tailwind-merge | MIT | 合并 class 名 |
+| motion | MIT | 动效 |
+| d3-force | ISC | 星图的力导向布局 |
+| lucide-react | ISC | 图标 |
+| cmdk | MIT | Ctrl+K 搜索面板 |
+| sonner | MIT | 操作提示 |
+| Inter（`@fontsource-variable/inter`） | SIL OFL 1.1 | 界面字体，本地打包，不从外部加载 |
+| JetBrains Mono（`@fontsource/jetbrains-mono`） | SIL OFL 1.1 | 等宽字体，本地打包，不从外部加载 |
+
+各组件的完整许可证文本在 `webui/node_modules/<组件名>/` 下的 LICENSE 文件中。
+
+## 只参考做法，没有复制代码
+
+| 项目 | 许可证 | 参考了什么 |
+|---|---|---|
+| mem0 OpenMemory UI | Apache-2.0 | 记忆表格的批量操作、记忆详情的版本和读取记录、按应用 / 角色授权的页面结构 |
+| menglimi / astrbot_plugin_memory_companion | MIT | 以角色为中心的工作流、召回对比（能读到的 vs 被挡住的）、导入预览 |
+| LivingMemory、Mnemosyne（AstrBot 插件） | AGPL-3.0 | 召回测试单独成页、三步导入；只学交互，没有复制任何代码 |
+
+详见 [docs/research/webui-oss-reference.md](docs/research/webui-oss-reference.md) 与 [docs/design/visual-language-v2.md](docs/design/visual-language-v2.md)。

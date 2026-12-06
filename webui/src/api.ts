@@ -117,6 +117,7 @@ export interface Memory {
   created_at: string;
   updated_at: string;
   current_version: number;
+  supersedes_id?: string | null;
   score?: number;
   explanation?: Record<string, unknown>;
   sources?: { source_kind: string; source_id: string }[];

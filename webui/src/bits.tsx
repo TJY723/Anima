@@ -9,7 +9,7 @@ export const NsTag = ({ kind, title }: { kind: string; title?: string }) => (
   <Tag color={NS_COLOR[kind] ?? "gray"} title={title}>{title ?? NS_KIND[kind] ?? kind}</Tag>
 );
 
-/* 观测台 page frame: one light title, one sentence, actions on the right; the work starts right below */
+/* Anima page frame: one serene serif title, one sentence, actions on the right */
 export function Page({ title, desc, actions, children, wide }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <div className={cn("mx-auto w-full px-5 pb-24 pt-7 md:px-10", wide ? "max-w-[1200px]" : "max-w-[1000px]")}>
@@ -76,7 +76,7 @@ export function useAction() {
   return { busy, error, run, setError };
 }
 
-/* the character's mark: its initial in a fine ring of its colour, the same way it appears on the star map */
+/* the character's mark: its initial in a translucent ring, matching its pearl cocoon in the Soul Field */
 export function CharMark({ name, color, size = 36 }: { name: string; color: string; size?: number }) {
   return (
     <span className="grid shrink-0 place-items-center rounded-full border font-light" aria-hidden

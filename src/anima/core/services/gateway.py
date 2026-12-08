@@ -1,0 +1,633 @@
+"""ModelGateway: outbound LLM calls (OpenAI-compatible & Ollama), budgets, and egress transparency.
+
+Every outbound payload that carries user events, memories, or documents is logged in
+``egress_log`` (provider, model, purpose, item IDs, token counts, status) so the user
+can audit exactly what left the machine (docs/security/principles.md #3).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Iterable, Literal
+
+import httpx
+
+from anima.core.db import Database, utcnow
+from anima.core.errors import (
+    BudgetExceededError,
+    ModelGatewayError,
+    ModelNotConfiguredError,
+    NotFound,
+    PolicyViolation,
+)
+from anima.core.ids import new_id
+from anima.core.secrets import SecretStore, mask_key
+
+ProviderKind = Literal["openai_compatible", "ollama"]
+ModelRole = Literal["extraction", "chat", "embedding", "rerank"]
+
+PROVIDER_PRESETS: list[dict[str, str]] = [
+    {"id": "deepseek", "name": "DeepSeek", "kind": "openai_compatible", "base_url": "https://api.deepseek.com/v1",
+     "suggested_model": "deepseek-chat"},
+    {"id": "openai", "name": "OpenAI", "kind": "openai_compatible", "base_url": "https://api.openai.com/v1",
+     "suggested_model": "gpt-4o-mini"},
+    {"id": "openrouter", "name": "OpenRouter", "kind": "openai_compatible", "base_url": "https://openrouter.ai/api/v1",
+     "suggested_model": "deepseek/deepseek-chat"},
+    {"id": "siliconflow", "name": "SiliconFlow（硅基流动）", "kind": "openai_compatible",
+     "base_url": "https://api.siliconflow.cn/v1", "suggested_model": "deepseek-ai/DeepSeek-V3"},
+    {"id": "lmstudio", "name": "LM Studio（本机）", "kind": "openai_compatible", "base_url": "http://127.0.0.1:1234/v1",
+     "suggested_model": "local-model"},
+    {"id": "ollama", "name": "Ollama（本机）", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
+     "suggested_model": "qwen2.5:7b"},
+]
+
+DEFAULT_DREAMING_POLICY: dict[str, Any] = {
+    "auto_extract": True,
+    "quiet_mode": True,              # auto-admit reasonable memories quietly; only ask user on conflicts
+    "paused": False,
+    "daily_token_budget": 200_000,   # 0 means unlimited
+    "auto_admit_confidence": 0.80,
+    "nightly_enabled": False,
+    "schedule_hour": 3,
+}
+
+
+@dataclass
+class ChatResult:
+    content: str
+    tokens_in: int
+    tokens_out: int
+    provider_id: str
+    provider_name: str
+    model: str
+    egress_id: str
+
+
+def normalize_base_url(kind: ProviderKind, raw: str) -> str:
+    url = raw.strip().rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        raise PolicyViolation("接口地址必须以 http:// 或 https:// 开头")
+    if kind == "openai_compatible":
+        # Accept bare host like https://api.deepseek.com and add /v1 automatically;
+        # preserve explicit versioned paths like /v1, /api/v1, /v1beta/openai, /api/paas/v4.
+        after_scheme = url.split("://", 1)[1]
+        if "/" not in after_scheme:
+            url = f"{url}/v1"
+    return url
+
+
+def _estimate_tokens(text: str) -> int:
+    # Fallback only when a local OpenAI-compatible server omits token usage.
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    other = max(0, len(text) - cjk)
+    return max(1, cjk + (other + 3) // 4)
+
+
+def extract_json_object(text: str) -> dict[str, Any]:
+    """Parse a JSON object from model output, tolerating ```json fences or brief preambles."""
+    s = text.strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*```$", "", s)
+        s = s.strip()
+    try:
+        parsed = json.loads(s)
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"items": parsed}
+    except json.JSONDecodeError:
+        pass
+    start = s.find("{")
+    end = s.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(s[start:end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+    raise ModelGatewayError("模型返回的内容不是有效的 JSON 对象")
+
+
+class ModelGateway:
+    def __init__(self, db: Database, secrets: SecretStore, *,
+                 transport: httpx.BaseTransport | None = None, timeout: float = 60.0) -> None:
+        self.db = db
+        self.secrets = secrets
+        self._transport = transport
+        self._timeout = timeout
+
+    # ------------------------------------------------------------------ providers
+
+    def list_providers(self) -> list[dict[str, Any]]:
+        rows = self.db.query("SELECT * FROM model_providers ORDER BY created_at")
+        out = []
+        for r in rows:
+            d = dict(r)
+            secret = self.secrets.get(d["id"])
+            d["has_api_key"] = bool(secret)
+            if secret and not d["key_hint"]:
+                d["key_hint"] = mask_key(secret)
+            out.append(d)
+        return out
+
+    def get_provider(self, provider_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT * FROM model_providers WHERE id=?", (provider_id,))
+        if not row:
+            raise NotFound(provider_id)
+        d = dict(row)
+        d["has_api_key"] = bool(self.secrets.get(provider_id))
+        return d
+
+    def create_provider(self, name: str, kind: ProviderKind, base_url: str, *, api_key: str = "") -> dict[str, Any]:
+        if kind not in ("openai_compatible", "ollama"):
+            raise PolicyViolation(f"不支持的模型接口类型：{kind}")
+        clean_name = name.strip()
+        if not clean_name:
+            raise PolicyViolation("供应商名称不能为空")
+        norm_url = normalize_base_url(kind, base_url)
+        pid = new_id("provider")
+        now = utcnow()
+        clean_key = api_key.strip()
+        hint = mask_key(clean_key)
+        if clean_key:
+            self.secrets.set(pid, clean_key)
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO model_providers(id, name, kind, base_url, key_hint, created_at, updated_at)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (pid, clean_name, kind, norm_url, hint, now, now),
+            )
+        return self.get_provider(pid)
+
+    def update_provider(self, provider_id: str, *, name: str | None = None, kind: ProviderKind | None = None,
+                        base_url: str | None = None, api_key: str | None = None) -> dict[str, Any]:
+        cur = self.get_provider(provider_id)
+        new_kind: ProviderKind = kind or cur["kind"]
+        if new_kind not in ("openai_compatible", "ollama"):
+            raise PolicyViolation(f"不支持的模型接口类型：{new_kind}")
+        new_name = (name.strip() if name is not None else cur["name"])
+        if not new_name:
+            raise PolicyViolation("供应商名称不能为空")
+        new_url = normalize_base_url(new_kind, base_url) if base_url is not None else normalize_base_url(new_kind, cur["base_url"])
+        hint = cur["key_hint"]
+        if api_key is not None:
+            clean_key = api_key.strip()
+            if clean_key:
+                self.secrets.set(provider_id, clean_key)
+                hint = mask_key(clean_key)
+            else:
+                self.secrets.delete(provider_id)
+                hint = ""
+        with self.db.tx() as c:
+            c.execute(
+                "UPDATE model_providers SET name=?, kind=?, base_url=?, key_hint=?, updated_at=? WHERE id=?",
+                (new_name, new_kind, new_url, hint, utcnow(), provider_id),
+            )
+        return self.get_provider(provider_id)
+
+    def delete_provider(self, provider_id: str) -> None:
+        self.get_provider(provider_id)
+        self.secrets.delete(provider_id)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM model_providers WHERE id=?", (provider_id,))
+            # Clear role bindings pointing at the deleted provider so status stays truthful.
+            for role in ("extraction", "chat", "embedding", "rerank"):
+                key = f"model.{role}"
+                row = c.execute("SELECT value_json FROM settings WHERE key=?", (key,)).fetchone()
+                if row:
+                    cfg = json.loads(row[0])
+                    if cfg.get("provider_id") == provider_id:
+                        c.execute("DELETE FROM settings WHERE key=?", (key,))
+
+    # ------------------------------------------------------------------ role bindings & policy
+
+    def get_role(self, role: ModelRole) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT value_json FROM settings WHERE key=?", (f"model.{role}",))
+        if not row:
+            return None
+        cfg = json.loads(row["value_json"])
+        if not cfg or not cfg.get("provider_id") or not cfg.get("model"):
+            return None
+        prov = self.db.query_one("SELECT id, name, kind, base_url FROM model_providers WHERE id=?",
+                                 (cfg["provider_id"],))
+        if not prov:
+            return None
+        return {**cfg, "provider_name": prov["name"], "provider_kind": prov["kind"], "base_url": prov["base_url"]}
+
+    def set_role(self, role: ModelRole, provider_id: str | None, model: str = "", *,
+                 temperature: float = 0.2) -> dict[str, Any] | None:
+        if role not in ("extraction", "chat", "embedding", "rerank"):
+            raise PolicyViolation(f"未知模型用途：{role}")
+        key = f"model.{role}"
+        if not provider_id or not model.strip():
+            with self.db.tx() as c:
+                c.execute("DELETE FROM settings WHERE key=?", (key,))
+            return None
+        self.get_provider(provider_id)  # verify exists
+        val = {"provider_id": provider_id, "model": model.strip(),
+               "temperature": max(0.0, min(2.0, float(temperature)))}
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES (?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+                (key, json.dumps(val, ensure_ascii=False), utcnow()),
+            )
+        return self.get_role(role)
+
+    def get_policy(self) -> dict[str, Any]:
+        row = self.db.query_one("SELECT value_json FROM settings WHERE key='dreaming.policy'")
+        saved = json.loads(row["value_json"]) if row else {}
+        return {**DEFAULT_DREAMING_POLICY, **saved}
+
+    def update_policy(self, changes: dict[str, Any]) -> dict[str, Any]:
+        cur = self.get_policy()
+        if "auto_extract" in changes:
+            cur["auto_extract"] = bool(changes["auto_extract"])
+        if "quiet_mode" in changes:
+            cur["quiet_mode"] = bool(changes["quiet_mode"])
+        if "paused" in changes:
+            cur["paused"] = bool(changes["paused"])
+        if "daily_token_budget" in changes:
+            budget = int(changes["daily_token_budget"])
+            if budget < 0:
+                raise PolicyViolation("每日 Token 预算不能为负数")
+            cur["daily_token_budget"] = budget
+        if "auto_admit_confidence" in changes:
+            conf = float(changes["auto_admit_confidence"])
+            if not (0.5 <= conf <= 1.0):
+                raise PolicyViolation("自动入库置信度阈值需在 0.5 到 1.0 之间")
+            cur["auto_admit_confidence"] = round(conf, 2)
+        if "nightly_enabled" in changes:
+            cur["nightly_enabled"] = bool(changes["nightly_enabled"])
+        if "schedule_hour" in changes:
+            hr = int(changes["schedule_hour"])
+            if not (0 <= hr <= 23):
+                raise PolicyViolation("定时整理小时数需在 0 到 23 之间")
+            cur["schedule_hour"] = hr
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES ('dreaming.policy',?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+                (json.dumps(cur, ensure_ascii=False), utcnow()),
+            )
+        return cur
+
+    def is_configured(self, role: ModelRole = "extraction") -> bool:
+        return self.get_role(role) is not None
+
+    # ------------------------------------------------------------------ budget & egress log
+
+    def tokens_used_today(self) -> dict[str, int]:
+        today_prefix = utcnow()[:10]
+        row = self.db.query_one(
+            "SELECT COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout,"
+            " COUNT(*) AS calls FROM egress_log WHERE at >= ? AND status='ok'",
+            (today_prefix,),
+        )
+        tin, tout, calls = int(row["tin"]), int(row["tout"]), int(row["calls"])
+        return {"tokens_in": tin, "tokens_out": tout, "total_tokens": tin + tout, "calls": calls}
+
+    def check_budget(self) -> None:
+        policy = self.get_policy()
+        budget = int(policy.get("daily_token_budget") or 0)
+        if budget > 0:
+            used = self.tokens_used_today()["total_tokens"]
+            if used >= budget:
+                raise BudgetExceededError(f"今日外部模型用量已达上限（{used} / {budget} tokens）")
+
+    def list_egress(self, *, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM egress_log ORDER BY at DESC, rowid DESC LIMIT ? OFFSET ?", (limit, offset)
+        )
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["item_refs"] = json.loads(d.pop("item_refs_json") or "[]")
+            out.append(d)
+        return out
+
+    def egress_for_item(self, item_id: str, extra_ids: Iterable[str] = ()) -> list[dict[str, Any]]:
+        """Return outbound LLM calls that included ``item_id`` (or any of its source event IDs)."""
+        targets = {item_id, *extra_ids}
+        if not targets:
+            return []
+        # Fast LIKE pre-filter over item_refs_json, then exact JSON membership check.
+        clauses = " OR ".join("item_refs_json LIKE ?" for _ in targets)
+        params = [f'%"{t}"%' for t in targets]
+        rows = self.db.query(
+            f"SELECT id, provider, model, purpose, item_refs_json, tokens_in, tokens_out, status, at"
+            f" FROM egress_log WHERE ({clauses}) AND status='ok' ORDER BY at DESC LIMIT 20",
+            params,
+        )
+        matched = []
+        for r in rows:
+            refs = set(json.loads(r["item_refs_json"] or "[]"))
+            if refs & targets:
+                d = dict(r)
+                d.pop("item_refs_json", None)
+                matched.append(d)
+        return matched
+
+    # ------------------------------------------------------------------ outbound calls
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(transport=self._transport, timeout=self._timeout, follow_redirects=False)
+
+    def test_provider(self, provider_id: str, model: str = "") -> dict[str, Any]:
+        """Verify connectivity (lists models or performs a minimal 1-token ping, no user data sent)."""
+        prov = self.get_provider(provider_id)
+        api_key = self.secrets.get(provider_id) or ""
+        t0 = time.perf_counter()
+        try:
+            with self._client() as client:
+                if prov["kind"] == "ollama":
+                    r = client.get(f"{prov['base_url']}/api/tags")
+                    if r.status_code >= 400:
+                        raise ModelGatewayError(f"Ollama 返回 HTTP {r.status_code}：{r.text[:200]}")
+                    data = r.json()
+                    models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    return {"ok": True, "latency_ms": ms, "models": models[:50],
+                            "message": f"连接成功，发现 {len(models)} 个本地模型" if models else "已连接 Ollama（尚未拉取模型）"}
+
+                headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                models: list[str] = []
+                r = client.get(f"{prov['base_url']}/models", headers=headers)
+                if r.status_code == 200:
+                    body = r.json()
+                    if isinstance(body, dict) and isinstance(body.get("data"), list):
+                        models = [str(m.get("id")) for m in body["data"] if isinstance(m, dict) and m.get("id")]
+                elif r.status_code in (401, 403):
+                    raise ModelGatewayError(f"鉴权失败（HTTP {r.status_code}），请检查 API Key")
+
+                # If caller supplied a specific model (or /models isn't exposed by this gateway), ping chat/completions.
+                if model.strip() or not models:
+                    target_model = model.strip()
+                    if not target_model:
+                        raise ModelGatewayError(f"无法读取模型列表（HTTP {r.status_code}），请填写模型名称后再测试")
+                    pr = client.post(
+                        f"{prov['base_url']}/chat/completions",
+                        headers=headers,
+                        json={"model": target_model, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 4},
+                    )
+                    if pr.status_code >= 400:
+                        raise ModelGatewayError(f"调用 {target_model} 失败（HTTP {pr.status_code}）：{pr.text[:240]}")
+                ms = int((time.perf_counter() - t0) * 1000)
+                return {"ok": True, "latency_ms": ms, "models": models[:80],
+                        "message": f"连接正常（{ms} ms）" + (f"，可用模型 {len(models)} 个" if models else "")}
+        except httpx.RequestError as exc:
+            raise ModelGatewayError(f"无法连接到 {prov['base_url']}：{exc}") from exc
+
+    def chat(self, messages: list[dict[str, str]], *, role: ModelRole = "extraction",
+             purpose: str = "extract", item_refs: Iterable[str] = (),
+             json_mode: bool = False, temperature: float | None = None) -> ChatResult:
+        cfg = self.get_role(role)
+        if not cfg and role == "chat":
+            cfg = self.get_role("extraction")
+        if not cfg:
+            raise ModelNotConfiguredError("尚未配置模型，请先在「模型与整理」中添加模型接口并指定整理模型")
+        self.check_budget()
+
+        prov = self.get_provider(cfg["provider_id"])
+        api_key = self.secrets.get(prov["id"]) or ""
+        model = cfg["model"]
+        temp = cfg.get("temperature", 0.2) if temperature is None else temperature
+        refs = list(dict.fromkeys(item_refs))
+        egress_id = new_id("egress")
+        t0 = time.perf_counter()
+
+        try:
+            with self._client() as client:
+                if prov["kind"] == "ollama":
+                    content, tin, tout = self._call_ollama(client, prov["base_url"], model, messages,
+                                                           temp=temp, json_mode=json_mode)
+                else:
+                    content, tin, tout = self._call_openai(client, prov["base_url"], api_key, model, messages,
+                                                           temp=temp, json_mode=json_mode)
+        except Exception as exc:
+            ms = int((time.perf_counter() - t0) * 1000)
+            err_msg = str(exc)[:500]
+            self._record_egress(egress_id, prov["name"], model, purpose, refs, None, None,
+                                status="error", duration_ms=ms, error=err_msg)
+            if isinstance(exc, ModelGatewayError):
+                raise
+            raise ModelGatewayError(f"调用模型 {prov['name']} / {model} 失败：{exc}") from exc
+
+        ms = int((time.perf_counter() - t0) * 1000)
+        self._record_egress(egress_id, prov["name"], model, purpose, refs, tin, tout,
+                            status="ok", duration_ms=ms, error=None)
+        return ChatResult(content=content, tokens_in=tin, tokens_out=tout, provider_id=prov["id"],
+                          provider_name=prov["name"], model=model, egress_id=egress_id)
+
+    def chat_json(self, messages: list[dict[str, str]], *, role: ModelRole = "extraction",
+                  purpose: str = "extract", item_refs: Iterable[str] = (),
+                  temperature: float | None = None) -> tuple[dict[str, Any], ChatResult]:
+        res = self.chat(messages, role=role, purpose=purpose, item_refs=item_refs,
+                        json_mode=True, temperature=temperature)
+        return extract_json_object(res.content), res
+
+    def embedding_model_key(self) -> str | None:
+        cfg = self.get_role("embedding")
+        if not cfg:
+            return None
+        return f"{cfg['provider_id']}:{cfg['model']}"
+
+    def embed(self, texts: list[str], *, purpose: str = "embed",
+              item_refs: Iterable[str] = ()) -> tuple[list[list[float]], str]:
+        """Compute embedding vectors via OpenAI-compatible ``/embeddings`` or Ollama ``/api/embed``."""
+        if not texts:
+            return [], self.embedding_model_key() or ""
+        cfg = self.get_role("embedding")
+        if not cfg:
+            raise ModelNotConfiguredError("尚未配置向量嵌入模型（Embedding）")
+        self.check_budget()
+
+        prov = self.get_provider(cfg["provider_id"])
+        api_key = self.secrets.get(prov["id"]) or ""
+        model = cfg["model"]
+        model_key = f"{prov['id']}:{model}"
+        refs = list(dict.fromkeys(item_refs))
+        egress_id = new_id("egress")
+        t0 = time.perf_counter()
+
+        try:
+            with self._client() as client:
+                if prov["kind"] == "ollama":
+                    vectors, tin = self._embed_ollama(client, prov["base_url"], model, texts)
+                else:
+                    vectors, tin = self._embed_openai(client, prov["base_url"], api_key, model, texts)
+        except Exception as exc:
+            ms = int((time.perf_counter() - t0) * 1000)
+            self._record_egress(egress_id, prov["name"], model, purpose, refs, None, None,
+                                status="error", duration_ms=ms, error=str(exc)[:500])
+            if isinstance(exc, ModelGatewayError):
+                raise
+            raise ModelGatewayError(f"调用嵌入模型 {prov['name']} / {model} 失败：{exc}") from exc
+
+        ms = int((time.perf_counter() - t0) * 1000)
+        self._record_egress(egress_id, prov["name"], model, purpose, refs, tin, 0,
+                            status="ok", duration_ms=ms, error=None)
+        return vectors, model_key
+
+    def rerank(self, query: str, documents: list[str], *, top_n: int | None = None,
+               purpose: str = "deep_rerank", item_refs: Iterable[str] = ()) -> list[tuple[int, float]]:
+        """Call a standard Rerank API (SiliconFlow / Cohere / Jina / vLLM / Xinference ``/rerank``).
+
+        Returns a list of ``(original_index, relevance_score)`` sorted highest-first.
+        """
+        if not documents:
+            return []
+        cfg = self.get_role("rerank")
+        if not cfg:
+            raise ModelNotConfiguredError("尚未配置重排序模型（Rerank）")
+        self.check_budget()
+
+        prov = self.get_provider(cfg["provider_id"])
+        api_key = self.secrets.get(prov["id"]) or ""
+        model = cfg["model"]
+        refs = list(dict.fromkeys(item_refs))
+        egress_id = new_id("egress")
+        t0 = time.perf_counter()
+
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        payload: dict[str, Any] = {
+            "model": model,
+            "query": query,
+            "documents": documents,
+            "return_documents": False,
+        }
+        if top_n is not None:
+            payload["top_n"] = max(1, min(len(documents), int(top_n)))
+
+        try:
+            with self._client() as client:
+                url = f"{prov['base_url']}/rerank"
+                r = client.post(url, headers=headers, json=payload)
+                if r.status_code >= 400:
+                    raise ModelGatewayError(f"Rerank HTTP {r.status_code}：{r.text[:300]}")
+                data = r.json()
+        except Exception as exc:
+            ms = int((time.perf_counter() - t0) * 1000)
+            self._record_egress(egress_id, prov["name"], model, purpose, refs, None, None,
+                                status="error", duration_ms=ms, error=str(exc)[:500])
+            if isinstance(exc, ModelGatewayError):
+                raise
+            raise ModelGatewayError(f"调用重排序模型 {prov['name']} / {model} 失败：{exc}") from exc
+
+        results = data.get("results") or data.get("data") or []
+        ranked: list[tuple[int, float]] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            idx = item.get("index")
+            score = item.get("relevance_score", item.get("score"))
+            if isinstance(idx, int) and 0 <= idx < len(documents) and score is not None:
+                ranked.append((idx, float(score)))
+        ranked.sort(key=lambda pair: pair[1], reverse=True)
+
+        usage = data.get("usage") or data.get("meta", {}).get("tokens") or {}
+        tin = int(usage.get("total_tokens") or usage.get("prompt_tokens")
+                  or _estimate_tokens(query) + sum(_estimate_tokens(d) for d in documents))
+        ms = int((time.perf_counter() - t0) * 1000)
+        self._record_egress(egress_id, prov["name"], model, purpose, refs, tin, 0,
+                            status="ok", duration_ms=ms, error=None)
+        return ranked
+
+    def _embed_openai(self, client: httpx.Client, base_url: str, api_key: str, model: str,
+                      texts: list[str]) -> tuple[list[list[float]], int]:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        r = client.post(f"{base_url}/embeddings", headers=headers, json={"model": model, "input": texts})
+        if r.status_code >= 400:
+            raise ModelGatewayError(f"Embedding HTTP {r.status_code}：{r.text[:300]}")
+        data = r.json()
+        rows = sorted(data.get("data") or [], key=lambda item: int(item.get("index", 0)))
+        vectors = [[float(x) for x in row["embedding"]] for row in rows if isinstance(row.get("embedding"), list)]
+        if len(vectors) != len(texts):
+            raise ModelGatewayError(f"嵌入返回数量不匹配（期望 {len(texts)}，得到 {len(vectors)}）")
+        usage = data.get("usage") or {}
+        tin = int(usage.get("prompt_tokens") or usage.get("total_tokens") or sum(_estimate_tokens(t) for t in texts))
+        return vectors, tin
+
+    def _embed_ollama(self, client: httpx.Client, base_url: str, model: str,
+                      texts: list[str]) -> tuple[list[list[float]], int]:
+        # Ollama >= 0.3 supports batch /api/embed; older Ollama uses single-input /api/embeddings.
+        r = client.post(f"{base_url}/api/embed", json={"model": model, "input": texts})
+        if r.status_code == 200:
+            data = r.json()
+            embs = data.get("embeddings")
+            if isinstance(embs, list) and len(embs) == len(texts):
+                tin = int(data.get("prompt_eval_count") or sum(_estimate_tokens(t) for t in texts))
+                return [[float(x) for x in v] for v in embs], tin
+        vectors: list[list[float]] = []
+        for t in texts:
+            r2 = client.post(f"{base_url}/api/embeddings", json={"model": model, "prompt": t})
+            if r2.status_code >= 400:
+                raise ModelGatewayError(f"Ollama Embedding HTTP {r2.status_code}：{r2.text[:300]}")
+            emb = r2.json().get("embedding")
+            if not isinstance(emb, list):
+                raise ModelGatewayError("Ollama 未返回 embedding 向量")
+            vectors.append([float(x) for x in emb])
+        return vectors, sum(_estimate_tokens(t) for t in texts)
+
+    def _call_openai(self, client: httpx.Client, base_url: str, api_key: str, model: str,
+                     messages: list[dict[str, str]], *, temp: float, json_mode: bool) -> tuple[str, int, int]:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": temp}
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+        # Some OpenAI-compatible local servers (older LM Studio / vLLM) reject response_format with 400.
+        if r.status_code == 400 and json_mode and "response_format" in r.text.lower():
+            payload.pop("response_format", None)
+            r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+        if r.status_code >= 400:
+            raise ModelGatewayError(f"HTTP {r.status_code}：{r.text[:300]}")
+        data = r.json()
+        choices = data.get("choices") or []
+        if not choices:
+            raise ModelGatewayError("模型未返回 choices")
+        msg = choices[0].get("message") or {}
+        content = msg.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ModelGatewayError("模型返回内容为空")
+        usage = data.get("usage") or {}
+        tin = int(usage.get("prompt_tokens") or sum(_estimate_tokens(m.get("content", "")) for m in messages))
+        tout = int(usage.get("completion_tokens") or _estimate_tokens(content))
+        return content, tin, tout
+
+    def _call_ollama(self, client: httpx.Client, base_url: str, model: str,
+                     messages: list[dict[str, str]], *, temp: float, json_mode: bool) -> tuple[str, int, int]:
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": temp},
+        }
+        if json_mode:
+            payload["format"] = "json"
+        r = client.post(f"{base_url}/api/chat", json=payload)
+        if r.status_code >= 400:
+            raise ModelGatewayError(f"Ollama HTTP {r.status_code}：{r.text[:300]}")
+        data = r.json()
+        content = (data.get("message") or {}).get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ModelGatewayError("Ollama 返回内容为空")
+        tin = int(data.get("prompt_eval_count") or sum(_estimate_tokens(m.get("content", "")) for m in messages))
+        tout = int(data.get("eval_count") or _estimate_tokens(content))
+        return content, tin, tout
+
+    def _record_egress(self, egress_id: str, provider: str, model: str, purpose: str,
+                       item_refs: list[str], tokens_in: int | None, tokens_out: int | None, *,
+                       status: str, duration_ms: int, error: str | None) -> None:
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO egress_log(id, provider, model, purpose, item_refs_json, tokens_in, tokens_out,"
+                " at, status, duration_ms, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (egress_id, provider, model, purpose, json.dumps(item_refs, ensure_ascii=False),
+                 tokens_in, tokens_out, utcnow(), status, duration_ms, error),
+            )

@@ -13,7 +13,7 @@ type Upload = { upload_id: string; filename: string; size: number };
 const STEPS = ["选择文件", "核对说话人", "完成"];
 
 export default function Import() {
-  const { reload, chars } = useApp();
+  const { reload, chars, overview, go } = useApp();
   const [batches, setBatches] = useState<Batch[] | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -45,7 +45,7 @@ export default function Import() {
           <span className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
             {Object.entries(FORMAT).map(([k, v]) => <span key={k}>{v}：{FORMAT_HINT[k]}</span>)}
           </span>
-          <span className="text-[12px] text-faint">文件只上传到这台电脑上的久忆服务，不经过任何外部网络。</span>
+          <span className="text-[12px] text-faint">文件只上传到这台电脑上的Anima服务，不经过任何外部网络。</span>
         </label>
       )}
       <ErrorNote error={act.error} />
@@ -55,8 +55,18 @@ export default function Import() {
           <div className="text-[18px] font-light">导入完成</div>
           <p className="mt-1.5 text-[14px] text-muted-foreground">{result.conversations} 段对话，新增 {result.inserted} 条消息，重复跳过 {result.duplicates} 条{result.skipped ? `，按设置跳过 ${result.skipped} 条` : ""}。</p>
           {result.warnings.map((w) => <Callout key={w} tone="yellow" className="mt-2">{w}</Callout>)}
-          <Callout className="mt-3">这些对话目前作为原始记录保存。从对话中自动提取记忆的功能还没有实现，需要的记忆请手动添加。</Callout>
-          <div className="mt-4 flex gap-2"><Button size="sm" onClick={() => (location.hash = "/timeline")}>在时间线中查看</Button><Button size="sm" variant="outline" onClick={() => setResult(null)}>再导入一个</Button></div>
+          <Callout tone="blue" className="mt-3">
+            {overview?.dreaming?.configured
+              ? overview.dreaming.policy.auto_extract && !overview.dreaming.policy.paused
+                ? "已加入后台提取队列；你也可以前往「梦境」立即整理并审阅候选记忆。"
+                : "已保存为原始记录；前往「梦境」即可一键提取结构化记忆。"
+              : "已保存为原始记录；配置模型接口后可在「梦境」自动提取长期记忆。"}
+          </Callout>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => go("dream")}>去梦境整理记忆</Button>
+            <Button size="sm" variant="outline" onClick={() => go(result.session_ids?.[0] ? `timeline/${result.session_ids[0]}` : "timeline")}>在时间线中查看</Button>
+            <Button size="sm" variant="ghost" onClick={() => setResult(null)}>再导入一个</Button>
+          </div>
         </div>
       )}
 

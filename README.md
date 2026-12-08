@@ -1,63 +1,71 @@
 <div align="center">
 
-# JiuRecall · 久忆
+# Anima
 
-**Different models, same memories.**
-AI 可以更换，记忆不该重来。
+**Different vessels, one soul.**
+容器会换，灵魂不散。
 
 </div>
 
-JiuRecall 是一个属于你自己的 AI 记忆与知识中心。你的角色、人格、共同经历和资料只保存一份——在你的电脑或你自己的服务器上——AstrBot、SillyTavern（酒馆）、编程 Agent 以及以后的新工具，都在你授权的范围内读写同一份记忆。
+Anima 是一个属于你自己的跨容器 AI 记忆与灵魂载体。你的长期背景、偏好、共同经历、角色人格与知识库只保存一份——在你的电脑或你自己的服务器上——Claude Code、Antigravity、Cursor、AstrBot、SillyTavern（酒馆）乃至网页端 AI，都在你授权的边界内共享同一份静谧、可逆、随时可带走的记忆。
 
-> 一个核心，多种部署，无数入口。
+> 一个灵魂核心，无数 AI 容器，数据永远属于你。
 
 ## 现在能用什么（如实）
 
-**开发早期，还没有可以给普通用户使用的版本。**
+**活跃开发阶段（v0.x），核心、灵魂风格 WebUI、容器注入与 42 项自动化测试均已跑通。**
 
 | 能力 | 状态 |
 |---|---|
-| 记忆核心：多角色、公用/专属/自我空间、授权、三轴事实状态、版本与纠正、去重导入、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
-| SillyTavern 角色卡读写（V1/V2/V3，JSON/PNG）与世界书（内嵌 / 独立文件） | ✅ 已实现，**已在真实 SillyTavern 1.19.0 中导入并验证触发** |
-| 聊天记录导入：ChatGPT 导出（json / zip）、SillyTavern `.jsonl`、通用 JSON、纯文本；说话人映射、重复导入不重复、整批撤销 | ✅ 已实现；**ST 聊天文件已用真实 ST 1.19.0 生成的文件验证**；ChatGPT 只用样例结构测试 |
-| 本机 WebUI（中枢、星图、记忆、角色、时间线、导入、召回测试；浅色 / 深色；手机可用）+ REST API；Windows `start.bat` | ✅ 已实现并在浏览器中实际操作验证（[记录](docs/development/verification/2026-12-03-webui-observatory.md)） |
-| 自动提取、做梦、知识库、语义检索、记忆淡化、读取记录查看、回收站恢复、角色卡导入、模型配置、备份恢复、记忆 → 世界书编译 | ⏳ 未实现。WebUI 不放这些功能的按钮；提取、做梦、知识库、备份在“工具”菜单中列为未完成并写明原因，语义检索、读取记录、回收站在相关页面注明还没有 |
-| MCP、AstrBot 插件、远程访问 / Docker | ⏳ 未实现 |
+| 灵魂风格 WebUI（「幽夜灵息」深色 / 「素瓷微光」浅色）：灵枢（有机呼吸灵息场 Canvas + 灵息唤起 + 全局灵息摘要 + 记忆潮汐）、灵境（筛选 / 脉络聚焦 / 细节抽屉）、按归属极简记忆、知识库、角色、容器中心、梦境、时间线、导入、快/深召回测试、模型与设置 | ✅ 已实现并通过 42 项测试与浏览器实测（[灵魂视觉语言](docs/design/soul-visual-language.md)） |
+| 容器感应、一键安全注入与灵魂胶囊：自动探测本机 Claude Code / Antigravity / Cursor / AstrBot / SillyTavern；写入 `mcpServers.anima` 前自动备份 `.anima.bak` 且不改动其他条目；为 ChatGPT / Claude / Gemini 网页端一键凝练可粘贴的「灵魂胶囊」 | ✅ 已实现，有单元测试与隔离沙盒实测（`tests/test_vessels.py`） |
+| 记忆核心与四层归属：区分「关于我（公用）」「角色对我的记忆」「角色设定」「容器/插件对我的记忆」、来源平台溯源、三轴事实状态、版本/纠正/锁定、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
+| 模型网关与免打扰梦境整理：OpenAI 兼容（DeepSeek / SiliconFlow / OpenRouter / LM Studio）与 Ollama 原生接口、Windows 凭据管理器加密存 Key、每日 Token 预算、出站审计 `egress_log`、静默自动提取与全局/主体滚动摘要、可退回变更集 | ✅ 已实现，有自动化测试与模拟网关实测（待在真实多月长对话上评测提取质量） |
+| 统一知识库 + 向量嵌入与重排序 + 快/深双模检索：SHA-256 文件去重仓、Markdown 分块、文集授权、OpenAI/Ollama Embedding API、标准 `/rerank` 重排序 API、快速（纯本地 FTS5）与深度（向量 + Rerank）联合检索（含权限隔离的跨对话历史原文片段） | ✅ 已实现，有自动化测试覆盖 |
+| 实时接入与远程服务器模式：零依赖版本冲突的 JSON-RPC 2.0 Streamable HTTP MCP (`/mcp`)、Stdio 桥接 (`anima mcp`)、`/api/v1/*` 实时读写接口、`--allow-remote --owner-token` + 可吊销作用域令牌（`Bearer anm_...`） | ✅ 已实现，有自动化测试覆盖 |
+| SillyTavern 角色卡（V1/V2/V3 JSON/PNG）与世界书、多平台聊天记录导入（ChatGPT json/zip、ST `.jsonl`、通用 JSON、纯文本、批次撤销） | ✅ 已实现；ST 卡与聊天已在真实 SillyTavern 1.19.0 验证 |
+| 完整档案备份与恢复（`.anima` 打包）、记忆淡化、回收站恢复、角色卡导入 UI、记忆 → 世界书自动编译、AstrBot 原生插件、Docker 镜像 | ⏳ 未实现。WebUI 不放假按钮；备份在“工具”菜单中明确标为未完成 |
 
 路线见 [ROADMAP.md](ROADMAP.md)。
 
-## 它最终要做什么
+## 核心理念
 
-- **统一数据源**：原始对话、长期记忆、角色人格、知识库、权限只有一个权威实例，平台适配器不另存一份。
-- **三种部署**：独立运行（Windows 一键启动 + 浏览器 WebUI）、AstrBot 插件（内嵌或连接已有实例）、服务器 / NAS（Docker）。
-- **多角色与隔离**：每个角色有带版本的人格和专属记忆；公用记忆需要授权；角色之间默认互不可见。
-- **分得清真假**：现实 / 角色设定 / 虚构世界、你说过的 / AI 猜的、计划 / 已完成。
-- **会自己整理的记忆**：后台"做梦"总结、提取、合并、淡化——每次修改都能查看和撤销。
-- **统一知识库**：一次上传，所有授权的角色和应用都能检索。
-- **酒馆迁移**：一键导出角色卡与世界书，个人迁移 / 公开分享两种模式。
+- **一个灵魂，任意容器**：所有对话、长期记忆、角色设定与知识文档只有一个权威实例，换工具、换模型、换平台都不必从零开始自我介绍。
+- **克制、静谧的灵魂交互**：默认开启免打扰自动整理与全局灵息摘要，减少人工逐条审批；只在真正出现记忆冲突时才轻声询问你。
+- **边界清晰的隔离与主权**：角色与容器默认各自独立，只有你授权的容器才可感知「关于我」或对应知识文集；每次自动改动均可查看明细并整批退回。
+- **双模召回，兼顾速度与深度**：快速模式纯本地毫秒级检索且零外发；深度模式叠加 Embedding 语义向量与 `/rerank` 重排序，串联摘要、记忆、知识库与跨对话历史原文。
 
 ## 启动（Windows）
 
-双击 `start.bat`。第一次会构建 WebUI（需要 [Node.js](https://nodejs.org/)），然后在浏览器打开 `http://127.0.0.1:8730/`。
-数据默认保存在 `%LOCALAPPDATA%\JiuRecall`，可用 `start.bat --data-dir <目录>` 指定。服务只接受本机访问。
+双击 `start.bat`。第一次会自动构建 WebUI（需要 [Node.js](https://nodejs.org/)），并在浏览器打开 `http://127.0.0.1:8730/`。
+数据默认保存在 `%LOCALAPPDATA%\Anima`，可用 `start.bat --data-dir <目录>` 指定。
+
+### 服务器部署（HTTPS + 令牌鉴权）
+
+```bash
+anima serve --host 0.0.0.0 --port 8730 --allow-remote --owner-token "<你的主人令牌>"
+```
+
+置于 Caddy / Nginx / Cloudflare Tunnel 的 HTTPS 反代后，在 WebUI「容器」页为每个远程工具签发独立的 `anm_...` 令牌即可跨设备安全同步。
 
 ## 开发
 
 ```bash
 uv sync --extra server
 uv run pytest
-uv run jiurecall serve --data-dir ./data      # 只启动服务（API + 已构建的 WebUI）
-cd webui && npm install && npm run dev        # WebUI 开发模式（http://localhost:5173，代理 /api）
-uv run python scripts/make_st_demo.py out/   # 生成演示角色卡与世界书（虚构数据）
+uv run anima serve --data-dir ./data          # 启动服务（API + MCP + WebUI）
+uv run anima mcp --url http://127.0.0.1:8730  # Stdio MCP 桥接
+cd webui && npm install && npm run dev        # WebUI 开发模式（http://localhost:5173）
+uv run python scripts/make_st_demo.py out/    # 生成虚构演示角色卡与世界书
 ```
 
-需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)；WebUI 需要 Node.js ≥ 20。核心只依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
+需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)；WebUI 需要 Node.js ≥ 20。核心库 `anima.core` 仅依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
 
 第三方组件与参考来源见 [NOTICE.md](NOTICE.md)。
 
 ## 文档
 
-[统一需求](docs/product/requirements.md) · [架构](docs/architecture/overview.md) · [决策记录](docs/decisions/README.md) · [研究报告](docs/research/2026-12-01-phase0-research-report.md) · [文档索引](docs/README.md)
+[灵魂视觉语言](docs/design/soul-visual-language.md) · [统一需求](docs/product/requirements.md) · [架构](docs/architecture/overview.md) · [决策记录](docs/decisions/README.md) · [开发日志](docs/development/progress-log.md)
 
 ## 许可证
 

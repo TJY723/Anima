@@ -1,0 +1,75 @@
+"""Background worker for automatic extraction and scheduled nightly dreaming.
+
+Hosts that stay alive (``anima serve``, Docker, embedded AstrBot) start one
+``DreamWorker`` per ``Anima`` instance and stop it on shutdown. The core
+itself never spawns threads implicitly on ``Anima.open()``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+import logging
+import threading
+
+from anima.core.instance import Anima
+
+log = logging.getLogger("anima.worker")
+
+
+class DreamWorker:
+    def __init__(self, jr: Anima, *, poll_seconds: float = 15.0) -> None:
+        self.jr = jr
+        self.poll_seconds = poll_seconds
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._last_nightly_date: str | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="anima-dream-worker", daemon=True)
+        self._thread.start()
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def stop(self, timeout: float = 3.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        self._thread = None
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._tick()
+            except Exception as exc:  # pragma: no cover - defensive guard so worker stays alive
+                log.warning("DreamWorker tick error: %s", exc)
+            self._wake.wait(timeout=self.poll_seconds)
+            self._wake.clear()
+
+    def _tick(self) -> None:
+        if self._stop.is_set():
+            return
+        policy = self.jr.gateway.get_policy()
+        if policy.get("paused") or not self.jr.gateway.is_configured("extraction"):
+            return
+
+        # 1. Drain queued extraction jobs if auto_extract is enabled.
+        if policy.get("auto_extract"):
+            while not self._stop.is_set():
+                res = self.jr.dreaming.process_queued_jobs(max_jobs=3)
+                if not res:
+                    break
+
+        # 2. Nightly scheduled consolidation (once per local calendar day at schedule_hour).
+        if policy.get("nightly_enabled"):
+            now = datetime.now()
+            today = now.strftime("%Y-%m-%d")
+            if now.hour == int(policy.get("schedule_hour", 3)) and self._last_nightly_date != today:
+                self._last_nightly_date = today
+                if self.jr.dreaming.pending_event_stats()["unread_events"] > 0:
+                    self.jr.dreaming.run_dream(kind="dream")

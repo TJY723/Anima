@@ -14,13 +14,37 @@ export const TEMPORAL_DESC: Record<string, string> = {
   timeless: "一直成立的事", planned: "还没发生的打算", ongoing: "正在进行", completed: "已经结束，但仍是事实", expired: "不再成立，召回时默认跳过",
 };
 
-export const NS_KIND: Record<string, string> = { global: "公用", character: "专属", character_self: "角色设定", project: "项目", session: "会话" };
+export const NS_KIND: Record<string, string> = { global: "关于我", character: "TA 对我的记忆", character_self: "角色设定", project: "工具对我的记忆", session: "会话" };
 export const NS_DESC: Record<string, string> = {
-  global: "关于现实中的你，被授权的角色都能读。只接受现实事实。",
+  global: "关于现实中的你，被授权的角色和工具都能读。只接受现实事实。",
   character: "你和这个角色之间的事，默认只有它能读。",
-  character_self: "角色自己的设定与经历，不当作现实。",
+  character_self: "角色自己的设定与经历，不混入现实。",
+  project: "某个插件、Agent 或应用记住的关于你的偏好与工作上下文，与其他主体隔离。",
 };
-export const NS_COLOR: Record<string, TagColor> = { global: "blue", character: "orange", character_self: "purple" };
+export const NS_COLOR: Record<string, TagColor> = { global: "blue", character: "orange", character_self: "purple", project: "green" };
+
+export const PLATFORM: Record<string, string> = {
+  manual: "手动",
+  mcp: "MCP",
+  astrbot: "AstrBot",
+  sillytavern: "SillyTavern",
+  chatgpt: "ChatGPT",
+  "claude-code": "Claude Code",
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  codex: "Codex",
+  text: "导入文本",
+  json: "导入 JSON",
+  plugin: "插件",
+  api: "接口",
+};
+export const platformLabel = (p?: string | null) => {
+  const k = (p ?? "").replace(/^import:/, "").trim().toLowerCase();
+  if (!k) return "手动";
+  return PLATFORM[k] ?? k;
+};
+
+export const AGENT_CATEGORY: Record<string, string> = { agent: "AI Agent", plugin: "平台插件", app: "桌面应用" };
 
 export const KIND: Record<string, string> = { fact: "事实", preference: "偏好", event: "经历", agreement: "约定", relationship: "关系", profile: "画像", plan: "计划" };
 export const kindLabel = (k: string) => KIND[k] ?? k;

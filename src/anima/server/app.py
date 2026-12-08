@@ -1,0 +1,993 @@
+"""REST API + Streamable HTTP MCP + WebUI host. A thin layer: every rule lives in the core (ADR-0007).
+
+Handlers are plain ``def`` so Starlette runs them in its thread pool; the core is
+synchronous and thread-safe. The WebUI acts as the owner ("我"); ``/api/recall``
+lets the owner see exactly what a character or agent would recall; ``/mcp`` and
+``/api/v1/*`` let external agents and plugins sync in real time on localhost or a server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import secrets
+import time
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import anima
+from anima.core.db import utcnow
+from anima.core.errors import (
+    BudgetExceededError,
+    AnimaError,
+    ModelGatewayError,
+    ModelNotConfiguredError,
+    NotFound,
+    PermissionDenied,
+    PolicyViolation,
+)
+from anima.core.instance import Anima
+from anima.core.services.agents import AgentCategory, normalize_platform
+from anima.core.services.digest import ScopeKind
+from anima.core.services.events import EventIn
+from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
+from anima.core.worker import DreamWorker
+from anima.importers import FORMATS, ImportFormatError
+from anima.mcp_server import McpDispatcher
+from anima.server.security import LocalOnlyGuard
+
+MAX_UPLOAD = 512 * 1024 * 1024
+UPLOAD_TTL = 24 * 3600
+
+
+# ------------------------------------------------------------------ request models
+
+class CharacterCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    persona: dict[str, Any] = {}
+    share_global: bool = True
+
+
+class PersonaUpdate(BaseModel):
+    changes: dict[str, Any]
+    reason: str = ""
+
+
+class Rollback(BaseModel):
+    version: int
+
+
+class Locks(BaseModel):
+    fields: list[str]
+
+
+class GrantSet(BaseModel):
+    principal_id: str
+    namespace_id: str
+    read: bool = False
+    propose: bool = False
+    write: bool = False
+
+
+class MemoryCreate(BaseModel):
+    namespace_id: str
+    content: str = Field(min_length=1)
+    kind: str = "fact"
+    realm: str = "reality"
+    epistemic: Literal["user_confirmed", "user_stated", "ai_inferred", "speculative"] = "user_confirmed"
+    temporal: Literal["timeless", "planned", "ongoing", "completed", "expired"] = "timeless"
+    importance: float = Field(0.5, ge=0, le=1)
+    pinned: bool = False
+    occurred_at: str | None = None
+    supersedes_id: str | None = None
+    reason: str = ""
+    source_platform: str = "manual"
+
+
+class MemoryUpdate(BaseModel):
+    changes: dict[str, Any]
+    reason: str = ""
+
+
+class LockFlag(BaseModel):
+    locked: bool
+
+
+class RecallQuery(BaseModel):
+    as_principal_id: str
+    query: str = Field(min_length=1)
+    mode: Literal["fast", "deep"] = "fast"
+    limit: int = Field(10, ge=1, le=50)
+    include_knowledge: bool = True
+    include_history: bool = True
+
+
+class ImportRequest(BaseModel):
+    upload_id: str
+    format: str | None = None
+    character_id: str | None = None
+    speaker_roles: dict[str, str] = {}
+
+
+class ProviderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    kind: ProviderKind = "openai_compatible"
+    base_url: str = Field(min_length=4, max_length=500)
+    api_key: str = ""
+
+
+class ProviderUpdate(BaseModel):
+    name: str | None = None
+    kind: ProviderKind | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+
+
+class ProviderTestRequest(BaseModel):
+    model: str = ""
+
+
+class RoleBindRequest(BaseModel):
+    provider_id: str | None = None
+    model: str = ""
+    temperature: float = Field(0.2, ge=0.0, le=2.0)
+
+
+class PolicyUpdateRequest(BaseModel):
+    changes: dict[str, Any]
+
+
+class DreamRunRequest(BaseModel):
+    character_id: str | None = None
+    session_ids: list[str] | None = None
+    max_chunks: int = Field(20, ge=1, le=100)
+
+
+class CandidateAcceptRequest(BaseModel):
+    overrides: dict[str, Any] = {}
+    supersede_conflict: bool = False
+
+
+class AgentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    slug: str | None = None
+    platform: str = "mcp"
+    category: AgentCategory = "agent"
+    description: str = ""
+    share_global: bool = True
+
+
+class AgentUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    platform: str | None = None
+    category: AgentCategory | None = None
+    share_global: bool | None = None
+    can_write_global: bool | None = None
+
+
+class TokenIssueRequest(BaseModel):
+    label: str = ""
+
+
+class DigestRefreshRequest(BaseModel):
+    scope_kind: ScopeKind = "global"
+    scope_id: str = "global"
+    use_llm: bool = True
+    force: bool = True
+
+
+class RealtimeRememberRequest(BaseModel):
+    content: str = Field(min_length=1)
+    scope: Literal["agent", "about_me", "character", "character_self"] = "agent"
+    agent_slug: str | None = None
+    agent_name: str | None = None
+    platform: str = "api"
+    kind: str = "fact"
+    temporal: Literal["timeless", "planned", "ongoing", "completed"] = "timeless"
+    importance: float = Field(0.6, ge=0, le=1)
+    occurred_at: str | None = None
+
+
+class RealtimeRecallRequest(BaseModel):
+    query: str = Field(min_length=1)
+    mode: Literal["fast", "deep"] = "fast"
+    agent_slug: str | None = None
+    principal_id: str | None = None
+    limit: int = Field(10, ge=1, le=50)
+    include_knowledge: bool = True
+    include_history: bool = True
+
+
+class CollectionCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    description: str = ""
+
+
+class CollectionGrantSet(BaseModel):
+    principal_id: str
+    read: bool = False
+    write: bool = False
+
+
+class DocumentCreate(BaseModel):
+    title: str = ""
+    content: str | None = None
+    upload_id: str | None = None
+    filename: str = ""
+    collection_ids: list[str] = []
+    auto_embed: bool = True
+
+
+class SessionPatch(BaseModel):
+    share_cross_chat: bool
+
+
+class VesselInfuseRequest(BaseModel):
+    server_url: str = "http://127.0.0.1:8730"
+    token: str = ""
+    config_path: str | None = None
+
+
+class RealtimeEventItem(BaseModel):
+    role: Literal["user", "assistant", "system", "tool"] = "user"
+    content: str = Field(min_length=1)
+    occurred_at: str | None = None
+    external_event_id: str | None = None
+
+
+class RealtimeEventsRequest(BaseModel):
+    platform: str = "plugin"
+    external_session_id: str = Field(min_length=1)
+    title: str = ""
+    agent_slug: str | None = None
+    agent_name: str | None = None
+    character_id: str | None = None
+    events: list[RealtimeEventItem] = Field(min_length=1)
+
+
+# ------------------------------------------------------------------ app
+
+def create_app(
+    jr: Anima,
+    *,
+    static_dir: Path | None = None,
+    background_worker: bool = False,
+    allow_remote: bool = False,
+    owner_token: str | None = None,
+) -> FastAPI:
+    worker = DreamWorker(jr) if background_worker else None
+    mcp_dispatcher = McpDispatcher(jr, on_events_logged=(worker.wake if worker else None))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if worker:
+            worker.start()
+        try:
+            yield
+        finally:
+            if worker:
+                worker.stop()
+
+    # Interactive docs are off: they load scripts from a CDN, which the CSP (and offline use) forbids.
+    app = FastAPI(title="Anima", version=anima.__version__, docs_url=None,
+                  openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
+    app.add_middleware(
+        LocalOnlyGuard,
+        allow_remote=allow_remote,
+        owner_token=owner_token,
+        verify_app_token=jr.agents.verify_token,
+    )
+    uploads = jr.data_dir / "tmp" / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    _sweep(uploads)
+
+    @app.exception_handler(AnimaError)
+    async def _core_error(_: Request, exc: AnimaError):
+        status = {
+            NotFound: 404,
+            PermissionDenied: 403,
+            PolicyViolation: 422,
+            ModelNotConfiguredError: 422,
+            BudgetExceededError: 429,
+            ModelGatewayError: 502,
+        }.get(type(exc), 400)
+        return JSONResponse({"error": type(exc).__name__, "message": str(exc)}, status_code=status)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(_: Request, exc: StarletteHTTPException):
+        return JSONResponse({"error": f"http_{exc.status_code}", "message": str(exc.detail)},
+                            status_code=exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, exc: RequestValidationError):
+        first = exc.errors()[0] if exc.errors() else {}
+        where = ".".join(str(x) for x in first.get("loc", []) if x != "body")
+        return JSONResponse({"error": "invalid_request", "message": f"{where}: {first.get('msg', '请求格式错误')}",
+                             "details": jsonable_encoder(exc.errors())}, status_code=422)
+
+    @app.exception_handler(ImportFormatError)
+    async def _format_error(_: Request, exc: ImportFormatError):
+        return JSONResponse({"error": "ImportFormatError", "message": str(exc)}, status_code=422)
+
+    # ---------- overview
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok", "version": anima.__version__, "instance_id": jr.instance_id,
+                "remote_mode": allow_remote}
+
+    @app.get("/api/overview")
+    def overview():
+        dream_status = jr.dreaming.status()
+        configured = dream_status["configured"]
+        st = jr.stats()
+        return {
+            "stats": st,
+            "owner_id": jr.owner_id,
+            "global_namespace_id": jr.global_namespace_id,
+            "data_dir": str(jr.data_dir),
+            "remote_mode": allow_remote,
+            "capabilities": {
+                "import": {"available": True, "formats": list(FORMATS)},
+                "extraction": {"available": True, "configured": configured},
+                "dreaming": {"available": True, "configured": configured},
+                "mcp": {"available": True, "endpoint": "/mcp"},
+                "knowledge": {"available": True, "documents": st["documents"], "collections": st["collections"]},
+                "backup": {"available": False, "reason": "完整档案导出/恢复尚未实现"},
+            },
+            "dreaming": dream_status,
+            "vectors": jr.vectors.stats(),
+            "recent_imports": jr.events.list_batches()[:5],
+        }
+
+    # ---------- namespaces & grants
+
+    @app.get("/api/namespaces")
+    def namespaces():
+        rows = jr.db.query(
+            "SELECT n.id, n.kind, n.title, n.owner_principal_id, p.display_name AS owner_name,"
+            " p.kind AS owner_kind,"
+            " (SELECT COUNT(*) FROM memories m WHERE m.namespace_id=n.id AND m.deleted_at IS NULL) AS memory_count"
+            " FROM namespaces n LEFT JOIN principals p ON p.id=n.owner_principal_id"
+            " WHERE p.archived_at IS NULL ORDER BY n.created_at")
+        return [dict(r) for r in rows]
+
+    @app.put("/api/grants")
+    def set_grant(body: GrantSet):
+        if body.principal_id == jr.owner_id:
+            raise HTTPException(422, "主人默认拥有全部权限，无需授权")
+        if not (body.read or body.propose or body.write):
+            jr.permissions.revoke(body.principal_id, body.namespace_id)
+        else:
+            jr.permissions.grant(body.principal_id, body.namespace_id, read=body.read,
+                                 propose=body.propose, write=body.write)
+        return jr.permissions.active_grants(principal_id=body.principal_id)
+
+    # ---------- characters
+
+    @app.get("/api/characters")
+    def list_characters():
+        return jr.characters.list()
+
+    @app.post("/api/characters", status_code=201)
+    def create_character(body: CharacterCreate):
+        cid = jr.characters.create(body.name.strip(), persona=body.persona, share_global=body.share_global)
+        return jr.characters.get(cid)
+
+    @app.get("/api/characters/{cid}")
+    def get_character(cid: str):
+        return {**jr.characters.get(cid), "grants": jr.permissions.active_grants(principal_id=cid),
+                "history": jr.characters.persona_history(cid)}
+
+    @app.patch("/api/characters/{cid}/persona")
+    def update_persona(cid: str, body: PersonaUpdate):
+        jr.characters.update_persona(cid, body.changes, author="user", reason=body.reason)
+        return get_character(cid)
+
+    @app.get("/api/characters/{cid}/persona/versions/{version}")
+    def persona_version(cid: str, version: int):
+        return jr.characters.persona_version(cid, version)
+
+    @app.post("/api/characters/{cid}/persona/rollback")
+    def rollback(cid: str, body: Rollback):
+        jr.characters.rollback_persona(cid, body.version)
+        return get_character(cid)
+
+    @app.put("/api/characters/{cid}/persona/locks")
+    def set_locks(cid: str, body: Locks):
+        jr.characters.set_locked_fields(cid, body.fields)
+        return get_character(cid)
+
+    # ---------- agents, plugins & revocable tokens
+
+    @app.get("/api/agents")
+    def list_agents():
+        agents = jr.agents.list()
+        for a in agents:
+            a["digest"] = jr.digests.refresh("agent", a["id"], use_llm=False)
+        return agents
+
+    @app.post("/api/agents", status_code=201)
+    def create_agent(body: AgentCreate):
+        ag = jr.agents.create(
+            body.name,
+            slug=body.slug,
+            platform=body.platform,
+            category=body.category,
+            description=body.description,
+            share_global=body.share_global,
+        )
+        ag["digest"] = jr.digests.refresh("agent", ag["id"], use_llm=False)
+        return ag
+
+    @app.get("/api/agents/{aid}")
+    def get_agent(aid: str):
+        ag = jr.agents.get(aid)
+        ag["digest"] = jr.digests.refresh("agent", aid, use_llm=False)
+        return ag
+
+    @app.patch("/api/agents/{aid}")
+    def update_agent(aid: str, body: AgentUpdate):
+        ag = jr.agents.update(
+            aid,
+            name=body.name,
+            description=body.description,
+            platform=body.platform,
+            category=body.category,
+            share_global=body.share_global,
+            can_write_global=body.can_write_global,
+        )
+        ag["digest"] = jr.digests.refresh("agent", aid, use_llm=False)
+        return ag
+
+    @app.delete("/api/agents/{aid}")
+    def archive_agent(aid: str):
+        jr.agents.archive(aid)
+        return {"archived": aid}
+
+    @app.post("/api/agents/{aid}/tokens", status_code=201)
+    def issue_agent_token(aid: str, body: TokenIssueRequest):
+        return jr.agents.issue_token(aid, label=body.label)
+
+    @app.get("/api/tokens")
+    def list_tokens(principal_id: str | None = None):
+        return jr.agents.list_tokens(principal_id=principal_id)
+
+    @app.delete("/api/tokens/{tid}")
+    def revoke_token(tid: str):
+        jr.agents.revoke_token(tid)
+        return {"revoked": tid}
+
+    # ---------- vessels (local discovery, one-click infusion & Soul Capsule)
+
+    @app.get("/api/vessels/detect")
+    def detect_vessels():
+        return jr.vessels.detect()
+
+    @app.post("/api/vessels/{vid}/infuse")
+    def infuse_vessel(vid: str, body: VesselInfuseRequest):
+        return jr.vessels.infuse(
+            vid,
+            server_url=body.server_url,
+            token=body.token,
+            config_path_override=body.config_path,
+        )
+
+    @app.post("/api/vessels/{vid}/uninfuse")
+    def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
+        return jr.vessels.uninfuse(vid, config_path_override=body.config_path)
+
+    @app.get("/api/vessels/capsule")
+    def vessel_capsule(principal_id: str | None = None, limit: int = Query(12, ge=1, le=40)):
+        return jr.vessels.generate_capsule(principal_id=principal_id, limit=limit)
+
+    # ---------- digests (Auto-Digest summaries per subject)
+
+    @app.get("/api/digests")
+    def get_digests():
+        out: dict[str, Any] = {
+            "snapshot": jr.digests.refresh("global", "snapshot", use_llm=False),
+            "global": jr.digests.refresh("global", "global", use_llm=False),
+        }
+        for c in jr.characters.list():
+            out[c["id"]] = jr.digests.refresh("character", c["id"], use_llm=False)
+        for a in jr.agents.list():
+            out[a["id"]] = jr.digests.refresh("agent", a["id"], use_llm=False)
+        return out
+
+    @app.post("/api/digests/refresh")
+    async def refresh_digest(body: DigestRefreshRequest):
+        return await asyncio.to_thread(
+            jr.digests.refresh, body.scope_kind, body.scope_id, use_llm=body.use_llm, force=body.force
+        )
+
+    # ---------- memories
+
+    @app.get("/api/memories")
+    def list_memories(
+        namespace_id: str | None = None,
+        q: str | None = None,
+        platform: str | None = None,
+        limit: int = Query(100, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+    ):
+        if q and q.strip():
+            ns = [namespace_id] if namespace_id else None
+            hits = jr.memories.search(jr.owner_id, q, limit=limit, namespaces=ns, include_expired=True)
+            if platform:
+                hits = [h for h in hits if (h.get("source_platform") or "manual") == platform]
+            return hits
+        where = ["m.deleted_at IS NULL"]
+        params: list[Any] = []
+        if namespace_id:
+            where.append("m.namespace_id=?")
+            params.append(namespace_id)
+        if platform:
+            if platform == "manual":
+                where.append("(m.source_platform='' OR m.source_platform='manual')")
+            else:
+                where.append("m.source_platform=?")
+                params.append(platform)
+        rows = jr.db.query(
+            "SELECT m.*, n.title AS namespace_title, n.kind AS namespace_kind,"
+            " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
+            " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
+            " LEFT JOIN principals p ON p.id=n.owner_principal_id"
+            f" WHERE {' AND '.join(where)} ORDER BY m.created_at DESC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        )
+        return [dict(r) for r in rows]
+
+    @app.post("/api/memories", status_code=201)
+    def create_memory(body: MemoryCreate):
+        data = body.model_dump()
+        ns, content, reason = data.pop("namespace_id"), data.pop("content"), data.pop("reason")
+        src_plat = normalize_platform(data.pop("source_platform") or "manual")
+        mid = jr.memories.add(jr.owner_id, ns, content, sources=[("manual", jr.owner_id)],
+                              reason=reason or "用户手动添加", source_platform=src_plat, **data)
+        jr.digests.refresh_for_namespace(ns, use_llm=False)
+        return jr.memories.get(jr.owner_id, mid)
+
+    @app.get("/api/memories/{mid}")
+    def get_memory(mid: str):
+        mem = jr.memories.get(jr.owner_id, mid)
+        history = jr.memories.history(jr.owner_id, mid)
+        for h in history:
+            h["snapshot"] = json.loads(h.pop("snapshot_json"))
+        readers = [g for g in jr.permissions.active_grants(namespace_id=mem["namespace_id"]) if g["can_read"]]
+        ns = jr.db.query_one(
+            "SELECT n.title, n.kind, n.owner_principal_id, p.kind AS owner_kind, p.display_name AS owner_name"
+            " FROM namespaces n LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE n.id=?",
+            (mem["namespace_id"],),
+        )
+        event_ids = [s["source_id"] for s in mem.get("sources", []) if s["source_kind"] == "event"]
+        source_events = []
+        if event_ids:
+            marks = ",".join("?" * len(event_ids))
+            source_events = [dict(r) for r in jr.db.query(
+                f"SELECT id, session_id, role, content, occurred_at FROM raw_events WHERE id IN ({marks})"
+                " ORDER BY occurred_at, seq, rowid",
+                event_ids,
+            )]
+        egress = jr.gateway.egress_for_item(mid, event_ids)
+        return {
+            **mem,
+            "namespace_title": ns["title"],
+            "namespace_kind": ns["kind"],
+            "namespace_owner_id": ns["owner_principal_id"],
+            "owner_kind": ns["owner_kind"],
+            "owner_name": ns["owner_name"],
+            "history": history,
+            "readers": readers,
+            "source_events": source_events,
+            "egress": egress,
+        }
+
+    @app.patch("/api/memories/{mid}")
+    def update_memory(mid: str, body: MemoryUpdate):
+        jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑")
+        detail = get_memory(mid)
+        jr.digests.refresh_for_namespace(detail["namespace_id"], use_llm=False)
+        return detail
+
+    @app.put("/api/memories/{mid}/lock")
+    def lock_memory(mid: str, body: LockFlag):
+        jr.memories.set_locked(jr.owner_id, mid, body.locked)
+        return get_memory(mid)
+
+    @app.delete("/api/memories/{mid}")
+    def delete_memory(mid: str):
+        ns = jr.memories.get(jr.owner_id, mid)["namespace_id"]
+        jr.memories.delete(jr.owner_id, mid)
+        jr.digests.refresh_for_namespace(ns, use_llm=False)
+        return {"deleted": mid}
+
+    @app.post("/api/recall")
+    async def recall(body: RecallQuery):
+        return await asyncio.to_thread(
+            jr.recall.recall,
+            body.as_principal_id,
+            body.query,
+            mode=body.mode,
+            limit=body.limit,
+            include_knowledge=body.include_knowledge,
+            include_history=body.include_history,
+        )
+
+    # ---------- unified knowledge base & vector index
+
+    @app.get("/api/knowledge/collections")
+    def list_collections():
+        return jr.knowledge.list_collections()
+
+    @app.post("/api/knowledge/collections", status_code=201)
+    def create_collection(body: CollectionCreate):
+        return jr.knowledge.create_collection(body.title, description=body.description)
+
+    @app.delete("/api/knowledge/collections/{cid}")
+    def delete_collection(cid: str):
+        jr.knowledge.delete_collection(cid)
+        return {"deleted": cid}
+
+    @app.put("/api/knowledge/collections/{cid}/grants")
+    def set_collection_grant(cid: str, body: CollectionGrantSet):
+        if not (body.read or body.write):
+            jr.permissions.revoke_collection(body.principal_id, cid)
+        else:
+            jr.permissions.grant_collection(body.principal_id, cid, read=body.read, write=body.write)
+        return jr.knowledge.get_collection(cid)
+
+    @app.get("/api/knowledge/documents")
+    def list_documents(collection_id: str | None = None):
+        return jr.knowledge.list_documents(collection_id=collection_id)
+
+    @app.post("/api/knowledge/documents", status_code=201)
+    async def create_document(body: DocumentCreate):
+        if body.upload_id:
+            data, name = _read_upload(body.upload_id)
+            doc = await asyncio.to_thread(
+                jr.knowledge.ingest_bytes,
+                body.title or Path(name).stem,
+                data,
+                filename=body.filename or name,
+                collection_ids=body.collection_ids,
+                auto_embed=body.auto_embed,
+            )
+            for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
+                p.unlink(missing_ok=True)
+            return doc
+        if body.content is None or not body.content.strip():
+            raise HTTPException(422, "请上传文件或填写文档正文")
+        return await asyncio.to_thread(
+            jr.knowledge.ingest_bytes,
+            body.title or "新建笔记",
+            body.content.encode("utf-8"),
+            filename=body.filename or "note.md",
+            collection_ids=body.collection_ids,
+            auto_embed=body.auto_embed,
+        )
+
+    @app.get("/api/knowledge/documents/{doc_id}")
+    def get_document(doc_id: str):
+        return jr.knowledge.get_document(doc_id)
+
+    @app.delete("/api/knowledge/documents/{doc_id}")
+    def delete_document(doc_id: str):
+        jr.knowledge.delete_document(doc_id)
+        return {"deleted": doc_id}
+
+    @app.get("/api/embeddings/stats")
+    def embedding_stats():
+        return jr.vectors.stats()
+
+    @app.post("/api/embeddings/reindex")
+    async def embeddings_reindex():
+        return await asyncio.to_thread(jr.vectors.reindex_all)
+
+    # ---------- real-time plugin / agent sync API (/api/v1/*) & Streamable HTTP MCP (/mcp)
+
+    def _resolve_v1_principal(request: Request, agent_slug: str | None, agent_name: str | None,
+                              platform: str) -> tuple[str, str]:
+        tp = getattr(request.state, "token_principal", None)
+        if tp:
+            return tp["principal_id"], tp.get("platform") or normalize_platform(platform)
+        if agent_slug:
+            ag = jr.agents.ensure(agent_slug, name=agent_name or agent_slug, platform=platform)
+            return ag["id"], ag["platform"]
+        return jr.owner_id, normalize_platform(platform)
+
+    @app.post("/api/v1/remember", status_code=201)
+    def v1_remember(request: Request, body: RealtimeRememberRequest):
+        pid, plat = _resolve_v1_principal(request, body.agent_slug, body.agent_name, body.platform)
+        return jr.remember_from_principal(
+            pid,
+            body.content,
+            scope=body.scope,
+            platform=plat,
+            kind=body.kind,
+            temporal=body.temporal,
+            importance=body.importance,
+            occurred_at=body.occurred_at,
+        )
+
+    @app.post("/api/v1/recall")
+    async def v1_recall(request: Request, body: RealtimeRecallRequest):
+        tp = getattr(request.state, "token_principal", None)
+        if tp:
+            pid = tp["principal_id"]
+        elif body.principal_id:
+            pid = body.principal_id
+        elif body.agent_slug:
+            ag = jr.agents.ensure(body.agent_slug, name=body.agent_slug, platform=body.agent_slug)
+            pid = ag["id"]
+        else:
+            pid = jr.owner_id
+        return await asyncio.to_thread(
+            jr.recall_grouped,
+            pid,
+            body.query,
+            limit=body.limit,
+            mode=body.mode,
+            include_knowledge=body.include_knowledge,
+            include_history=body.include_history,
+        )
+
+    @app.post("/api/v1/events", status_code=201)
+    def v1_events(request: Request, body: RealtimeEventsRequest):
+        pid, plat = _resolve_v1_principal(request, body.agent_slug, body.agent_name, body.platform)
+        now = utcnow()
+        events = [
+            EventIn(
+                role=e.role,
+                content=e.content,
+                occurred_at=e.occurred_at or now,
+                external_event_id=e.external_event_id,
+                sender_principal_id=jr.owner_id if e.role == "user" else (body.character_id or pid),
+                seq=idx,
+            )
+            for idx, e in enumerate(body.events)
+        ]
+        res = jr.log_realtime_events(
+            platform=plat,
+            external_session_id=body.external_session_id,
+            events=events,
+            principal_id=None if body.character_id else pid,
+            character_id=body.character_id,
+            title=body.title,
+        )
+        if worker and res["inserted"] > 0:
+            worker.wake()
+        return res
+
+    @app.post("/mcp")
+    async def mcp_http(request: Request, agent: str | None = Query(None), platform: str | None = Query(None)):
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON"}},
+                status_code=400,
+            )
+        if not isinstance(payload, dict):
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}},
+                status_code=400,
+            )
+        tp = getattr(request.state, "token_principal", None)
+        sid = request.headers.get("mcp-session-id")
+        resp, new_sid = await asyncio.to_thread(
+            mcp_dispatcher.handle_jsonrpc,
+            payload,
+            token_principal=tp,
+            agent_slug=agent,
+            platform=platform,
+            session_id=sid,
+        )
+        headers = {"Mcp-Session-Id": new_sid} if new_sid else {}
+        if resp is None:
+            return Response(status_code=202, headers=headers)
+        return JSONResponse(resp, headers=headers)
+
+    # ---------- model gateway & outbound transparency
+
+    @app.get("/api/models/config")
+    def models_config():
+        return {
+            "presets": PROVIDER_PRESETS,
+            "providers": jr.gateway.list_providers(),
+            "roles": {
+                "extraction": jr.gateway.get_role("extraction"),
+                "chat": jr.gateway.get_role("chat"),
+                "embedding": jr.gateway.get_role("embedding"),
+                "rerank": jr.gateway.get_role("rerank"),
+            },
+            "policy": jr.gateway.get_policy(),
+            "today_usage": jr.gateway.tokens_used_today(),
+            "vectors": jr.vectors.stats(),
+        }
+
+    @app.post("/api/models/providers", status_code=201)
+    def create_provider(body: ProviderCreate):
+        return jr.gateway.create_provider(body.name, body.kind, body.base_url, api_key=body.api_key)
+
+    @app.patch("/api/models/providers/{pid}")
+    def update_provider(pid: str, body: ProviderUpdate):
+        return jr.gateway.update_provider(pid, name=body.name, kind=body.kind,
+                                          base_url=body.base_url, api_key=body.api_key)
+
+    @app.delete("/api/models/providers/{pid}")
+    def delete_provider(pid: str):
+        jr.gateway.delete_provider(pid)
+        return {"deleted": pid}
+
+    @app.post("/api/models/providers/{pid}/test")
+    def test_provider(pid: str, body: ProviderTestRequest):
+        return jr.gateway.test_provider(pid, model=body.model)
+
+    @app.put("/api/models/roles/{role}")
+    def bind_role(role: ModelRole, body: RoleBindRequest):
+        res = jr.gateway.set_role(role, body.provider_id, body.model, temperature=body.temperature)
+        if worker and res:
+            worker.wake()
+        return {"role": role, "binding": res}
+
+    @app.patch("/api/models/policy")
+    def patch_policy(body: PolicyUpdateRequest):
+        pol = jr.gateway.update_policy(body.changes)
+        if worker and not pol.get("paused"):
+            worker.wake()
+        return pol
+
+    @app.get("/api/egress")
+    def list_egress(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
+        return jr.gateway.list_egress(limit=limit, offset=offset)
+
+    # ---------- dreaming (extraction, review queue & reversible changesets)
+
+    @app.get("/api/dreaming")
+    def dreaming_dashboard():
+        cs_list = jr.dreaming.list_change_sets(limit=20)
+        enriched = [jr.dreaming.get_change_set(c["id"]) for c in cs_list[:10]]
+        return {
+            "status": jr.dreaming.status(),
+            "candidates": jr.dreaming.list_candidates(status="pending", limit=100),
+            "change_sets": enriched,
+            "jobs": jr.dreaming.list_jobs(limit=15),
+        }
+
+    @app.post("/api/dreaming/run")
+    async def run_dreaming(body: DreamRunRequest):
+        return await asyncio.to_thread(
+            jr.dreaming.run_dream,
+            character_id=body.character_id,
+            session_ids=body.session_ids,
+            max_chunks=body.max_chunks,
+        )
+
+    @app.get("/api/dreaming/candidates")
+    def list_candidates(status: Literal["pending", "accepted", "rejected", "reverted"] = "pending",
+                        limit: int = Query(100, ge=1, le=500)):
+        return jr.dreaming.list_candidates(status=status, limit=limit)
+
+    @app.post("/api/dreaming/candidates/{cid}/accept")
+    def accept_candidate(cid: str, body: CandidateAcceptRequest):
+        return jr.dreaming.accept_candidate(cid, overrides=body.overrides,
+                                            supersede_conflict=body.supersede_conflict)
+
+    @app.post("/api/dreaming/candidates/{cid}/reject")
+    def reject_candidate(cid: str):
+        return jr.dreaming.reject_candidate(cid)
+
+    @app.get("/api/dreaming/changesets/{chg_id}")
+    def get_changeset(chg_id: str):
+        return jr.dreaming.get_change_set(chg_id)
+
+    @app.post("/api/dreaming/changesets/{chg_id}/revert")
+    def revert_changeset(chg_id: str):
+        return jr.dreaming.revert_change_set(chg_id)
+
+    # ---------- uploads & imports
+
+    @app.post("/api/uploads", status_code=201)
+    async def upload(request: Request, filename: str = Query("", max_length=255)):
+        declared = int(request.headers.get("content-length") or 0)
+        if declared > MAX_UPLOAD:
+            raise HTTPException(413, "文件超过 512 MB")
+        upload_id = secrets.token_hex(16)
+        path = uploads / upload_id
+        size = 0
+        with path.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    f.close()
+                    path.unlink(missing_ok=True)
+                    raise HTTPException(413, "文件超过 512 MB")
+                f.write(chunk)
+        (uploads / f"{upload_id}.name").write_text(Path(filename).name, encoding="utf-8")
+        return {"upload_id": upload_id, "size": size, "filename": Path(filename).name}
+
+    def _read_upload(upload_id: str) -> tuple[bytes, str]:
+        if not upload_id.isalnum() or not (uploads / upload_id).is_file():
+            raise HTTPException(404, "上传的文件不存在或已过期，请重新选择文件")
+        name_file = uploads / f"{upload_id}.name"
+        name = name_file.read_text(encoding="utf-8") if name_file.exists() else ""
+        return (uploads / upload_id).read_bytes(), name
+
+    @app.post("/api/imports/preview")
+    async def import_preview(body: ImportRequest):
+        data, name = _read_upload(body.upload_id)
+        return await asyncio.to_thread(jr.imports.preview, data, name, body.format)
+
+    @app.post("/api/imports", status_code=201)
+    async def import_run(body: ImportRequest):
+        data, name = _read_upload(body.upload_id)
+        result = await asyncio.to_thread(jr.imports.run, data, name, fmt=body.format,
+                                         character_id=body.character_id, speaker_roles=body.speaker_roles)
+        for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
+            p.unlink(missing_ok=True)
+        if worker and result.get("inserted", 0) > 0:
+            worker.wake()
+        return result
+
+    @app.get("/api/imports")
+    def import_batches():
+        return jr.events.list_batches()
+
+    @app.post("/api/imports/{batch_id}/revert")
+    def import_revert(batch_id: str):
+        deleted = jr.events.revert_batch(batch_id)
+        reverted_cands = jr.dreaming.cleanup_orphaned_candidates()
+        return {"deleted_events": deleted, "reverted_candidates": reverted_cands}
+
+    @app.get("/api/sessions")
+    def sessions(character_id: str | None = None, limit: int = Query(200, ge=1, le=1000)):
+        return jr.events.list_sessions(character_id=character_id, limit=limit)
+
+    @app.get("/api/sessions/{sid}/events")
+    def session_events(sid: str, limit: int = Query(500, ge=1, le=2000), offset: int = Query(0, ge=0)):
+        return jr.events.list_events(sid, limit=limit, offset=offset)
+
+    @app.patch("/api/sessions/{sid}")
+    def patch_session(sid: str, body: SessionPatch):
+        row = jr.db.query_one("SELECT id FROM sessions WHERE id=?", (sid,))
+        if not row:
+            raise NotFound(sid)
+        with jr.db.tx() as c:
+            c.execute("UPDATE sessions SET share_cross_chat=? WHERE id=?", (int(body.share_cross_chat), sid))
+        return {"id": sid, "share_cross_chat": body.share_cross_chat}
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    def api_not_found(rest: str):
+        raise HTTPException(404, f"没有这个接口：/api/{rest}")
+
+    # ---------- WebUI
+
+    if static_dir and (static_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="webui")
+    else:
+        @app.get("/", response_class=HTMLResponse)
+        def no_webui():
+            return ("<!doctype html><meta charset=utf-8><title>Anima</title>"
+                    "<p>Anima 服务正在运行，但 WebUI 尚未构建。</p>"
+                    "<p>在项目目录执行 <code>cd webui &amp;&amp; npm install &amp;&amp; npm run build</code> 后刷新。"
+                    " 接口描述：<a href=/api/openapi.json>/api/openapi.json</a></p>")
+
+    return app
+
+
+def _sweep(uploads: Path) -> None:
+    cutoff = time.time() - UPLOAD_TTL
+    for p in uploads.iterdir():
+        if p.is_file() and p.stat().st_mtime < cutoff:
+            p.unlink(missing_ok=True)

@@ -6,9 +6,9 @@ import zipfile
 
 import pytest
 
-from jiurecall import JiuRecall
-from jiurecall.importers import ImportFormatError, parse
-from jiurecall.importers.base import detect, norm_time
+from anima import Anima
+from anima.importers import ImportFormatError, parse
+from anima.importers.base import detect, norm_time
 
 
 def chatgpt_export() -> list:
@@ -129,7 +129,7 @@ def test_detect_and_errors():
 
 
 def test_import_service_mapping_idempotency_and_revert(tmp_path):
-    with JiuRecall.open(tmp_path / "d") as jr:
+    with Anima.open(tmp_path / "d") as jr:
         cid = jr.characters.create("依依（演示）")
         preview = jr.imports.preview(st_chat(), "c.jsonl")
         assert preview["message_count"] == 4 and preview["already_imported"] == 0
@@ -159,7 +159,7 @@ def test_import_service_mapping_idempotency_and_revert(tmp_path):
 
 def test_text_merge_action_and_estimated_time(tmp_path):
     text = "我：明天见\n依依：好\n注意：明天更冷\n".encode()
-    with JiuRecall.open(tmp_path / "d") as jr:
+    with Anima.open(tmp_path / "d") as jr:
         r = jr.imports.run(text, "t.txt", speaker_roles={"注意": "merge"})
         assert r["inserted"] == 2
         [s] = jr.events.list_sessions()

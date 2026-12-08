@@ -1,8 +1,8 @@
 import json
 
-from jiurecall.formats.sillytavern import card as cardmod
-from jiurecall.formats.sillytavern import png
-from jiurecall.formats.sillytavern.worldbook import LoreEntry, parse_world, to_character_book, to_st_world
+from anima.formats.sillytavern import card as cardmod
+from anima.formats.sillytavern import png
+from anima.formats.sillytavern.worldbook import LoreEntry, parse_world, to_character_book, to_st_world
 
 V2_WITH_UNKNOWN = {
     "spec": "chara_card_v2", "spec_version": "2.0",
@@ -40,7 +40,7 @@ def test_png_contains_both_chunks_and_ccv3_wins():
     assert keys2 == [b"chara"]
 
 
-def test_v1_and_jiurecall_fields():
+def test_v1_and_anima_fields():
     c = cardmod.parse({"name": "旧卡", "description": "d", "creatorcomment": "n", "tags": "a, b"})
     assert c.persona["creator_notes"] == "n" and c.persona["tags"] == ["a", "b"]
     c.persona.update(speaking_style="简短、冷静", background="生于北方")
@@ -48,7 +48,7 @@ def test_v1_and_jiurecall_fields():
     assert "【背景】" in v2["data"]["description"] and "【说话方式】" in v2["data"]["personality"]
     back = cardmod.parse(v2)
     assert back.persona["speaking_style"] == "简短、冷静"
-    assert v2["data"]["extensions"]["jiurecall"]["character_id"] == "chr_X"
+    assert v2["data"]["extensions"]["anima"]["character_id"] == "chr_X"
 
 
 ENTRIES = [

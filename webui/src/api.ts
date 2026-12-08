@@ -1,4 +1,4 @@
-// Thin client for the JiuRecall REST API. Every write carries X-JiuRecall-Client (see server/security.py).
+// Thin client for the Anima REST API. Every write carries X-Anima-Client (see server/security.py).
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -8,7 +8,7 @@ export class ApiError extends Error {
 
 async function request<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
   const headers: Record<string, string> = {};
-  if (method !== "GET") headers["X-JiuRecall-Client"] = "webui";
+  if (method !== "GET") headers["X-Anima-Client"] = "webui";
   let payload: BodyInit | undefined;
   if (raw) {
     payload = raw;
@@ -21,7 +21,7 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
   try {
     res = await fetch("/api" + path, { method, headers, body: payload });
   } catch {
-    throw new ApiError(0, "无法连接到 JiuRecall 服务，请确认它仍在运行");
+    throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行");
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.message ?? `请求失败（${res.status}）`);
@@ -96,7 +96,51 @@ export interface Namespace {
   title: string;
   owner_principal_id: string;
   owner_name: string;
+  owner_kind?: string;
   memory_count: number;
+}
+
+export interface Digest {
+  scope_id: string;
+  scope_kind: "global" | "character" | "agent";
+  summary: string;
+  highlights: string[];
+  memory_count: number;
+  generated_by: "local" | "llm";
+  updated_at: string;
+}
+
+export interface AppToken {
+  id: string;
+  principal_id: string;
+  principal_name?: string;
+  principal_kind?: string;
+  token?: string;
+  token_prefix: string;
+  label: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  principal_kind: string;
+  slug: string;
+  platform: string;
+  category: "agent" | "plugin" | "app";
+  description: string;
+  namespace_id: string;
+  auto_created: number;
+  last_seen_at: string | null;
+  memory_count: number;
+  active_token_count?: number;
+  share_global: boolean;
+  can_write_global: boolean;
+  archived: boolean;
+  grants?: Grant[];
+  tokens?: AppToken[];
+  digest?: Digest;
 }
 
 export interface Memory {
@@ -104,6 +148,11 @@ export interface Memory {
   namespace_id: string;
   namespace_title?: string;
   namespace_kind?: string;
+  namespace_owner_id?: string;
+  owner_kind?: string;
+  owner_name?: string;
+  source_platform?: string;
+  source_agent_id?: string | null;
   kind: string;
   content: string;
   realm: string;
@@ -121,8 +170,93 @@ export interface Memory {
   score?: number;
   explanation?: Record<string, unknown>;
   sources?: { source_kind: string; source_id: string }[];
+  source_events?: { id: string; session_id: string; role: string; content: string; occurred_at: string }[];
+  egress?: EgressEntry[];
   history?: { version: number; author_kind: string; reason: string; created_at: string; snapshot: Memory }[];
   readers?: Grant[];
+}
+
+export interface VectorStats {
+  configured: boolean;
+  model_key: string | null;
+  total_memories: number;
+  embedded_memories: number;
+  total_chunks: number;
+  embedded_chunks: number;
+}
+
+export interface KnowledgeCollection {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  created_at: string;
+  document_count: number;
+  grants: { principal_id: string; principal_name: string; principal_kind: string; can_read: number; can_write: number }[];
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  source_kind: string;
+  current_version: number;
+  index_state: string;
+  size: number;
+  sha256: string;
+  mime: string;
+  chunk_count: number;
+  embedded_chunks?: number;
+  collection_ids: string[];
+  created_at: string;
+  chunks?: { id: string; ordinal: number; content: string; token_count: number }[];
+}
+
+export interface KnowledgeHit {
+  id: string;
+  ordinal: number;
+  content: string;
+  document_id: string;
+  document_title: string;
+  collection_id: string;
+  collection_title: string;
+  score: number;
+  lexical_score?: number;
+  semantic_score?: number;
+  rerank_score?: number;
+}
+
+export interface HistoryHit {
+  event_id: string;
+  session_id: string;
+  session_title: string;
+  source_platform: string;
+  occurred_at: string;
+  matched_content: string;
+  snippet: string;
+  score: number;
+  rerank_score?: number;
+}
+
+export interface RecallResponse {
+  mode: "fast" | "deep";
+  as_principal_id: string;
+  query: string;
+  readable_namespaces: string[];
+  readable_collections: string[];
+  summaries: { global?: Digest; own?: Digest };
+  memories: Memory[];
+  knowledge: KnowledgeHit[];
+  history: HistoryHit[];
+  hits: Memory[];
+  meta: {
+    mode: "fast" | "deep";
+    latency_ms: number;
+    embedding_used: boolean;
+    embedding_model: string | null;
+    rerank_used: boolean;
+    rerank_model: string | null;
+    notes: string[];
+  };
 }
 
 export interface Overview {
@@ -130,7 +264,9 @@ export interface Overview {
   owner_id: string;
   global_namespace_id: string;
   data_dir: string;
-  capabilities: Record<string, { available: boolean; reason?: string; formats?: string[] }>;
+  capabilities: Record<string, { available: boolean; configured?: boolean; reason?: string; formats?: string[] }>;
+  dreaming?: DreamStatus;
+  vectors?: VectorStats;
   recent_imports: Batch[];
 }
 
@@ -167,6 +303,7 @@ export interface ImportPreview {
 export interface ImportResult {
   import_batch_id: string;
   format: string;
+  session_ids?: string[];
   conversations: number;
   inserted: number;
   duplicates: number;
@@ -190,4 +327,197 @@ export interface ChatEvent {
   content: string;
   occurred_at: string;
   time_estimated: number;
+}
+
+export type ProviderKind = "openai_compatible" | "ollama";
+
+export interface ModelPreset {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  base_url: string;
+  suggested_model: string;
+}
+
+export interface ModelProvider {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  base_url: string;
+  key_hint: string;
+  has_api_key: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoleBinding {
+  provider_id: string;
+  provider_name: string;
+  provider_kind: ProviderKind;
+  base_url: string;
+  model: string;
+  temperature?: number;
+}
+
+export interface DreamPolicy {
+  auto_extract: boolean;
+  quiet_mode: boolean;
+  paused: boolean;
+  daily_token_budget: number;
+  auto_admit_confidence: number;
+  nightly_enabled: boolean;
+  schedule_hour: number;
+}
+
+export interface TodayUsage {
+  tokens_in: number;
+  tokens_out: number;
+  total_tokens: number;
+  calls: number;
+}
+
+export interface ModelsConfig {
+  presets: ModelPreset[];
+  providers: ModelProvider[];
+  roles: {
+    extraction: RoleBinding | null;
+    chat: RoleBinding | null;
+    embedding: RoleBinding | null;
+    rerank: RoleBinding | null;
+  };
+  policy: DreamPolicy;
+  today_usage: TodayUsage;
+  vectors?: VectorStats;
+}
+
+export interface EgressEntry {
+  id: string;
+  provider: string;
+  model: string;
+  purpose: string;
+  item_refs?: string[];
+  tokens_in: number | null;
+  tokens_out: number | null;
+  status: string;
+  duration_ms?: number | null;
+  error?: string | null;
+  at: string;
+}
+
+export interface Candidate {
+  id: string;
+  change_set_id: string | null;
+  namespace_id: string;
+  namespace_title: string;
+  namespace_kind: string;
+  character_id: string | null;
+  character_name: string | null;
+  kind: string;
+  content: string;
+  realm: string;
+  epistemic: string;
+  temporal: string;
+  importance: number;
+  occurred_at: string | null;
+  confidence: number;
+  rationale: string;
+  conflict_memory_id: string | null;
+  conflict_memory: { id: string; content: string; temporal: string; epistemic: string; locked: number } | null;
+  source_event_ids: string[];
+  source_events: { id: string; role: string; content: string; occurred_at: string }[];
+  status: string;
+  created_at: string;
+}
+
+export interface ChangeSetItem {
+  id: string;
+  action: "create_memory" | "merge_memory" | "propose_candidate" | "expire_memory";
+  target_id: string;
+  before_version: number | null;
+  after_version: number | null;
+  added_sources: string[];
+  detail: { content?: string; previous_content?: string; namespace_id?: string; kind?: string; rationale?: string; is_conflict?: boolean };
+  created_at: string;
+}
+
+export interface ChangeSet {
+  id: string;
+  kind: string;
+  character_id: string | null;
+  summary: string;
+  created_at: string;
+  reverted_at: string | null;
+  stats: {
+    sessions_read?: number;
+    events_read?: number;
+    chunks_processed?: number;
+    created?: number;
+    merged?: number;
+    candidates?: number;
+    conflicts?: number;
+    deduped?: number;
+    tokens_in?: number;
+    tokens_out?: number;
+    stopped_reason?: string;
+  };
+  items?: ChangeSetItem[];
+}
+
+export interface DreamStatus {
+  configured: boolean;
+  extraction_model: RoleBinding | null;
+  policy: DreamPolicy;
+  today_usage: TodayUsage;
+  unread_sessions: number;
+  unread_events: number;
+  pending_candidates: number;
+  active_jobs: number;
+  running: boolean;
+  last_change_set: ChangeSet | null;
+}
+
+export interface DreamDashboard {
+  status: DreamStatus;
+  candidates: Candidate[];
+  change_sets: ChangeSet[];
+  jobs: { id: string; kind: string; state: string; attempts: number; created_at: string; finished_at: string | null; error: string | null }[];
+}
+
+export interface DreamRunResult {
+  change_set_id: string | null;
+  summary?: string;
+  message?: string;
+  stats: ChangeSet["stats"];
+  change_set?: ChangeSet;
+}
+
+export interface DetectedVessel {
+  id: string;
+  name: string;
+  platform: string;
+  category: "agent" | "plugin" | "app";
+  kind_label: string;
+  description: string;
+  detected: boolean;
+  config_path: string;
+  can_infuse: boolean;
+  infused: boolean;
+  transport: "http_mcp" | "import_export";
+  agent_id: string | null;
+  memory_count: number;
+}
+
+export interface InfuseResult {
+  vessel_id: string;
+  name: string;
+  infused: boolean;
+  config_path: string;
+  backup_path: string;
+  agent: Agent;
+}
+
+export interface SoulCapsule {
+  generated_at: string;
+  memory_count: number;
+  text: string;
 }

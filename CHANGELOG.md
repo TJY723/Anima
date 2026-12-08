@@ -4,7 +4,22 @@
 
 ## [未发布]
 
+### 重大变更与重塑
+- **项目正式重命名为 Anima**（*Different vessels, one soul. / 容器会换，灵魂不散*）：全量迁移 Python 包（`src/anima`）、CLI（`anima serve` / `anima mcp`）、数据目录（`%LOCALAPPDATA%\Anima` / `anima.db`）、HTTP 头（`X-Anima-Client` / `X-Anima-Owner-Token`）与令牌前缀（`anm_`）。
+- **灵魂风格 UI 重塑（「幽夜灵息」深色默认 + 「素瓷微光」浅色）**：以有机呼吸的灵息场 Canvas（`SoulCanvas`：灵魂光核、角色光茧、容器灵灯、记忆灵尘与灵息光丝）彻底取代旧版星图；全新发光灵滴 Logo、衬线诗意主标题、毛玻璃浮层与底部记忆潮汐。
+- **容器感应、一键安全注入与灵魂胶囊（`anima.core.services.vessels` + WebUI「容器」页）**：自动探测本机 Claude Code、Antigravity、Cursor、AstrBot、SillyTavern 配置；点击「一键注入灵息」前自动创建 `.anima.bak` 备份，仅增删 `mcpServers.anima`（为 AstrBot 自动补充 `"active": true`）并自动登记对应容器；为 ChatGPT / Claude / Gemini 网页端提供按范围筛选的一键复制「灵魂胶囊」；手动 MCP / Stdio / 服务器模式配置默认折叠。
+
 ### 新增
+- 统一知识库（`jiurecall.core.services.knowledge`，迁移 0005）与本地 `float32` 向量索引（`jiurecall.core.services.vectors`）：内容寻址 SHA-256 文件去重、Markdown 标题感知分块、文集按角色/工具授权；支持 OpenAI 兼容 `/embeddings` 与 Ollama `/api/embed` 向量化、标准 `/rerank` 重排序 API（SiliconFlow / Jina / Cohere / vLLM），全部记入 `egress_log`。
+- 全局摘要（`snapshot`）与快/深双模联合检索引擎（`jiurecall.core.services.recall`）：新增 `raw_events_fts` 原始对话全文索引与权限隔离的跨对话历史片段召回；`fast` 模式纯本地毫秒级零外发，`deep` 模式叠加语义向量与 Rerank 精排，同时贯通 REST `/api/recall`、MCP `recall_memory(mode="fast"|"deep")` 与观测台「知识库」「召回测试」「中枢」界面。
+- 一等主体「工具与 Agent / 插件」（`jiurecall.core.services.agents`，迁移 0004）：区分「关于我（公用）」「角色对我的记忆」「角色自己的设定」「工具/插件对我的记忆」四层归属，新增 `memories.source_platform` 来源平台溯源与可吊销 `app_tokens`（`Bearer jrk_...`）。
+- 自动摘要服务 `DigestService` 与免打扰自动整理（`quiet_mode=True` 默认开启）：普通记忆与合理推断静默入库并滚动刷新各主体摘要，仅在真正冲突或触及锁定记忆时提示用户。
+- 双模实时 MCP 服务端（`jiurecall.mcp_server`）：基于标准 JSON-RPC 2.0，零 SDK 版本冲突；同时支持 HTTP `/mcp`（AstrBot / Cursor / Antigravity 直连）与 `jiurecall mcp --url ... --token ...` Stdio 桥接（本机与远程服务器共用），并提供 `/api/v1/remember`、`/api/v1/recall`、`/api/v1/events` 实时同步接口及 `--allow-remote --owner-token` 服务器鉴权模式。
+- 观测台 WebUI 重构：主导航精简为 6 项，记忆页默认「按归属」极简阅读视图 + 顶部自动摘要卡片 + 来源平台轻标；星图用圆角方形区分工具/Agent 与圆形角色；新增「连接中心」管理已接入工具、权限开关、令牌签发与本机/服务器一键接入配置。
+- 模型网关 `jiurecall.core.services.gateway` 与凭据存储 `jiurecall.core.secrets`：支持 OpenAI 兼容接口（DeepSeek / OpenRouter / SiliconFlow / LM Studio 等，自动兼容不支持 `response_format` 的本地服务端）与 Ollama 原生接口；Windows 下经 `advapi32` 写入系统凭据管理器，API Key 不落入 SQLite；每日外部模型 Token 预算守卫与完整 `egress_log` 出站透明记录。
+- 自动提取与基础做梦 `jiurecall.core.services.dreaming` + 后台工作器 `DreamWorker`：按会话 `rowid` 增量水位分段提取、对话边界转义抗提示注入、三轴状态与发言人校验（禁止模型越权标记“你确认过”或“常驻”，无用户发言支撑自动降级为“AI 推断”）、已锁定记忆保护、高置信直接入库与低置信/冲突进入“醒来后需要你决定”队列、整批变更集退回（保留退回前用户手动编辑过的记忆）。
+- 迁移 0003：`model_providers`、`settings`、`change_set_items`、`memory_candidates` 表，以及 `egress_log`、`watermarks`、`change_sets` 扩展字段。
+- WebUI 新增「梦境」工作台（夜间月弧进度轨迹、待决定候选记忆确认/冲突替代/忽略、历次梦境明细与整批退回）与「模型与整理设置」（预设快捷配置、连通性与模型列表探测、用途分配、预算与定时规则、出站日志表）；记忆详情抽屉新增原始对话片段与外部模型出站溯源。
 - 聊天记录导入器 `jiurecall.importers`：ChatGPT 官方导出（conversations.json / zip，沿当前分支、跳过工具与隐藏内容）、SillyTavern `.jsonl`、通用 JSON、纯文本"说话人：内容"；稳定会话键与消息 ID，重复或追加后的文件不产生重复。
 - `ImportService`：预览 → 说话人映射（我 / 角色 / 旁白 / 跳过 / 并入上一条）→ 一次导入一个批次；批次撤销。
 - REST API（`jiurecall.server`）：角色与人格版本、授权、记忆增删改查与版本、召回测试、上传与导入、会话与原始消息。本机访问保护：Host 校验、拒绝跨站、写请求需 `X-JiuRecall-Client` 头、CSP。
@@ -22,6 +37,7 @@
 - 同一会话中时间相同的两条相同短消息（如两条"嗯"）曾被内容去重吞掉。
 - 中文查询与记忆用词不连续时（"初雪散步" / "初雪那天去散步"）检索不到。
 - 升级后浏览器继续使用缓存的旧 WebUI。
+- 导入完成后点击“在时间线中查看”可自动定位并展开刚导入的对话。
 
 ## 2026-12-01 研究
 - Phase 0 第一轮研究报告、SillyTavern 格式核实、menglimi 生态笔记、MVP 范围、ADR-0001～0006。

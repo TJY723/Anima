@@ -2,14 +2,14 @@
 
 import pytest
 
-from jiurecall import JiuRecall
-from jiurecall.core.errors import InstanceLockedError, PermissionDenied, PolicyViolation
-from jiurecall.core.services.events import EventIn
+from anima import Anima
+from anima.core.errors import InstanceLockedError, PermissionDenied, PolicyViolation
+from anima.core.services.events import EventIn
 
 
 @pytest.fixture
 def jr(tmp_path):
-    inst = JiuRecall.open(tmp_path / "data")
+    inst = Anima.open(tmp_path / "data")
     yield inst
     inst.close()
 
@@ -49,21 +49,21 @@ def test_short_chinese_query_falls_back_without_trigram(jr):
 
 
 def test_persistence_across_restart(tmp_path):
-    with JiuRecall.open(tmp_path / "d") as jr:
+    with Anima.open(tmp_path / "d") as jr:
         cid = jr.characters.create("冷依依", persona={"personality": "清冷"})
         ns = jr.characters.get(cid)["character_namespace_id"]
         mid = jr.memories.add(cid, ns, "第一次见面是在冬天的图书馆")
         owner = jr.owner_id
-    with JiuRecall.open(tmp_path / "d") as jr:
+    with Anima.open(tmp_path / "d") as jr:
         assert jr.owner_id == owner
         assert jr.characters.get(cid)["persona"]["personality"] == "清冷"
         assert jr.memories.get(cid, mid)["content"] == "第一次见面是在冬天的图书馆"
 
 
 def test_single_authoritative_instance_lock(tmp_path):
-    with JiuRecall.open(tmp_path / "d"):
+    with Anima.open(tmp_path / "d"):
         with pytest.raises(InstanceLockedError):
-            JiuRecall.open(tmp_path / "d")
+            Anima.open(tmp_path / "d")
 
 
 def test_scenario_g_idempotent_import(jr):
@@ -102,7 +102,7 @@ def test_reality_and_fiction_are_separated(jr):
 
 
 def test_plan_is_not_completion_and_inference_cannot_be_pinned(jr):
-    mid = jr.memories.add(jr.owner_id, jr.global_namespace_id, "用户计划开发久忆", temporal="planned")
+    mid = jr.memories.add(jr.owner_id, jr.global_namespace_id, "用户计划开发Anima", temporal="planned")
     assert jr.memories.get(jr.owner_id, mid)["temporal"] == "planned"
     with pytest.raises(PolicyViolation):
         jr.memories.add(jr.owner_id, jr.global_namespace_id, "用户可能喜欢猫", epistemic="ai_inferred", pinned=True)

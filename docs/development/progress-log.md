@@ -60,3 +60,53 @@
 - 1280 宽和手机宽度只在内置浏览器中模拟检查过，没有用真机。
 - 导入结果不返回会话 ID，“在时间线中查看”不能直接展开那段对话。
 - 读取记录查看、回收站恢复、语义检索、记忆淡化、角色卡导入仍未实现。
+
+## 2026-12-07 · P0 第二段：模型网关、出站日志、自动提取与梦境工作台
+
+做了什么：
+- 实现 `0003_gateway_and_dreaming.sql`、`jiurecall.core.secrets`（Windows 凭据管理器 `CredWriteW/CredReadW` + 隔离环境本地密钥库，SQLite 零明文密钥）与 `ModelGateway`（OpenAI 兼容接口 / Ollama、连通性与模型探测、每日 Token 预算、`egress_log` 出站审计）。
+- 实现 `DreamingService` 与 `DreamWorker`：按会话 `rowid` 增量水位分段读取、对话标签转义防提示注入、发言人角色与三轴状态硬校验、已锁定记忆保护、低置信与冲突分流至 `memory_candidates`（“醒来后需要你决定”）、整批变更集退回（保留用户后来手动修改过的条目并回退水位）。
+- 接入 REST API 与观测台 WebUI「梦境」页、「模型与整理设置」页；在记忆详情抽屉展示原始对话片段与该记忆是否曾发往外部模型；顺带接通导入完成后“在时间线中查看”直接展开对应会话。
+- 自动化测试 30 → 35 项；另在隔离数据目录与本机模拟 OpenAI 服务端上，通过内置浏览器走完配置模型 → 测速发现模型 → 导入跳转时间线 → 梦境提取 → 确认候选记忆 → 查看出站记录 → 深浅色切换 → 整批退回全流程（见 verification/2026-12-07-gateway-and-dreaming.md）。
+
+发现的问题（已修复并有测试）：
+- 后台 `DreamWorker` 正在运行提取时，`change_sets` 因外键需要先建行，导致前端或轮询端可能读到尚未完成的半成品变更集——新增 `completed_at` 字段，仅在分段整理落盘完成后原子对外可见。
+
+没做（如实记录）：
+- 本轮验证使用的是本机模拟 OpenAI 兼容服务与 `httpx.MockTransport`，尚未用真实 DeepSeek / Ollama 大模型在多月长对话语料上评测提取提示词的召回率与误提率。
+- 统一知识库、完整档案备份与恢复、L0–L2 上下文预算装箱、向量嵌入索引、记忆衰减淡化、读取记录查看与回收站恢复仍未实现。
+
+## 2026-12-08 · 主体归属重构、免打扰自动总结、实时 MCP 与服务器令牌鉴权
+
+做了什么：
+- 迁移 `0004_agents_provenance_digests.sql` + `AgentService` + `DigestService`：将工具/插件/Agent 提升为一等主体（各自拥有独立的“它对我的记忆”空间，与角色彻底隔离），在 `memories` 记录真实 `source_platform` 来源，为「关于我」、每个角色、每个工具自动维护滚动摘要（`digests`）。
+- 升级梦境默认策略为 `quiet_mode=True`（免打扰自动整理：合理记忆静默入库并更新摘要，仅真正冲突时才询问用户），减少人工逐条审批负担。
+- 实现零依赖版本冲突的 JSON-RPC 2.0 MCP 服务端（`src/jiurecall/mcp_server.py`），支持 HTTP `/mcp` 与 `jiurecall mcp` 本地/远程 Stdio 桥接，并提供 `/api/v1/remember`、`/api/v1/recall`、`/api/v1/events` 实时读写接口及 `--allow-remote --owner-token` + 作用域 `app_tokens` 服务器鉴权模式。
+- 重构观测台 WebUI：记忆页默认「按归属」极简阅读（自动摘要 + 明确区分“关于我 / TA 对我的记忆 / TA 自己的设定 / 工具对我的记忆” + 轻量来源平台），星图区分圆形角色与圆角方形工具，新增「连接中心」支持本机与服务器模式一键复制 MCP 配置与令牌签发；自动化测试 35 → 38 项全通过。
+
+没做（如实记录）：
+- 尚未将 MCP 接入真实 AstrBot 进程或远程公网 HTTPS 反代环境做长连接压测；本地目录监听同步（Watch Folder）与知识库、完整档案备份仍待下一阶段。
+
+## 2026-12-08（续） · 全局摘要、统一知识库、Embedding / Rerank 与快深双模检索
+
+做了什么：
+- 调研本机 `D:\AstrBotLauncher-0.1.5.6\AstrBot` 源码与已安装记忆插件（`memory_companion`、`livingmemory`、`mnemosyne`），确认现代 AstrBot 插件统一复用 AstrBot 的 `ProviderManager`（LLM / Embedding / Rerank），而久忆独立与服务器模式需通过 `ModelGateway` 直连真实外部 API。
+- 迁移 `0005_knowledge_vectors_history_fts.sql`：新增 `raw_events_fts`（含已有原始消息回填）、`embeddings` 向量表、`sessions.share_cross_chat` 与 `collections.description`。
+- 扩展 `ModelGateway` 支持 OpenAI 兼容 `/embeddings`、Ollama `/api/embed` 与标准 `/rerank` 接口；实现零额外依赖的 `VectorService`（L2 归一化 `float32` + `math.sumprod`）与 `KnowledgeService`（SHA-256 文件去重、Markdown 分块、文集授权、混合检索）。
+- 实现 `RecallService`：提供 `fast`（本地 FTS5 零外发）与 `deep`（语义向量 + Rerank API 精排）双模联合召回（L1 全局/主体摘要 + L2 长期记忆 + L3 知识库分块 + L4 跨对话历史原文前后语境），并同步升级观测台「知识库」页、「召回测试」页、「模型与设置」Embedding/Rerank 面板与中枢「全局摘要」；自动化测试增至 40 项全通过。
+
+没做（如实记录）：
+- Embedding 与 Rerank 目前通过 `httpx.MockTransport` 与本机模拟网关验证接口协议与排序链路，尚未接入用户自己的真实硅基流动 / DeepSeek Key 评测大规模真实文档召回质量。
+- 完整档案备份与恢复（`.anima`）、AstrBot 原生插件与 Docker 镜像待下一阶段。
+
+## 2026-12-09 · 正式更名 Anima、灵魂风格 UI 重塑与容器一键注入
+
+做了什么：
+- 全量重命名工程与代码为 **Anima**（`src/anima`、`anima` CLI、`%LOCALAPPDATA%\Anima`、`anm_` 令牌、`X-Anima-Client` / `X-Anima-Owner-Token`），更新 `uv.lock` 并重装 `.venv`。
+- 新增 `VesselService`（`src/anima/core/services/vessels.py`）及 `/api/vessels/*` 接口：支持本机自动感应 Claude Code / Antigravity / Cursor / AstrBot / SillyTavern；写入 `mcpServers.anima` 前自动备份 `.anima.bak` 且保留其他 MCP 条目；支持生成面向网页端 AI 的「灵魂胶囊」。
+- 彻底重构视觉体系为 **Anima 灵魂风格**（「幽夜灵息」深色默认 + 「素瓷微光」暖瓷浅色）：实现有机呼吸灵息场 `SoulCanvas`（灵魂光核、角色光茧、容器灵灯、记忆灵尘、灵息光丝），全新发光灵滴 Logo，重构「灵枢」「灵境」「容器」页面并删除旧星图代码。
+- 自动化测试增至 42 项全通过（含 `tests/test_vessels.py`）；通过内置浏览器完成「灵枢 / 灵境 / 容器一键注入 / 灵魂胶囊 / 幽夜灵息与素瓷微光双主题 / 灵息唤起光波」实测，并微调了唤起输入框与灵魂胶囊下拉宽度。
+
+没做（如实记录）：
+- 本机没有安装 `gh` CLI，GitHub 仓库由私钥切换为 Public 及仓库名从 `JiuRecall` 改为 `Anima` 需在 GitHub Settings 页面手动点击确认。
+- 完整档案备份与恢复、真实长对话提取评测与 Docker 镜像待下一阶段。

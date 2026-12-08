@@ -5,15 +5,15 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from jiurecall import JiuRecall
-from jiurecall.server import create_app
+from anima import Anima
+from anima.server import create_app
 
-H = {"X-JiuRecall-Client": "test"}
+H = {"X-Anima-Client": "test"}
 
 
 @pytest.fixture()
 def client(tmp_path):
-    with JiuRecall.open(tmp_path / "data") as jr:
+    with Anima.open(tmp_path / "data") as jr:
         with TestClient(create_app(jr), base_url="http://127.0.0.1:8730") as c:
             yield c
 
@@ -123,8 +123,8 @@ def test_upload_preview_import_and_revert(client):
 
 
 def test_api_persists_across_restart(tmp_path):
-    with JiuRecall.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
+    with Anima.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
         cid = c.post("/api/characters", json={"name": "依依"}, headers=H).json()["id"]
-    with JiuRecall.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
+    with Anima.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
         assert [x["id"] for x in c.get("/api/characters").json()] == [cid]
         assert json.loads(json.dumps(c.get("/api/overview").json()))["stats"]["characters"] == 1

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, CircleDot, Clock, Eye, FileText, Hash, History, Layers, Lock, Pin, RotateCcw, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
+import { Check, CircleDot, Clock, Eye, FileText, Hash, History, Layers, Lock, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { api, type Memory } from "../api";
 import { useApp } from "../store";
 import { Callout, ErrorNote, Loading, NsTag, Tag, useAction } from "../bits";
-import { EPISTEMIC, EPISTEMIC_DESC, IMP_NAMES, KIND, NS_DESC, NS_KIND, TEMPORAL, TEMPORAL_DESC, fmtTime, fromDots, kindLabel, realmLabel, toDots } from "../labels";
+import { EPISTEMIC, EPISTEMIC_DESC, IMP_NAMES, KIND, NS_DESC, NS_KIND, TEMPORAL, TEMPORAL_DESC, fmtTime, fromDots, kindLabel, platformLabel, realmLabel, toDots } from "../labels";
 
 const GUESS = new Set(["ai_inferred", "speculative"]);
 
@@ -139,10 +139,41 @@ function PeekBody({ id }: { id: string }) {
         </Prop>
         <Prop icon={<Eye />} label="现实或设定"><span>{realmLabel(m.realm)}</span></Prop>
         <Prop icon={<FileText />} label="来源">
-          <span>{m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "手动添加" : s.source_kind)).join("、") : "—"}</span>
-          <span className="text-faint"> · 记录于 {fmtTime(m.created_at)}</span>
+          <span>{platformLabel(m.source_platform)}</span>
+          <span className="text-faint"> · {m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "直接写入" : s.source_kind === "event" ? "对话提取" : s.source_kind)).join("、") : "记录"} · {fmtTime(m.created_at)}</span>
+        </Prop>
+        <Prop icon={<Send />} label="出站记录">
+          {m.egress?.length ? (
+            <span className="text-[13px] text-muted-foreground">
+              曾随整理发送给 <span className="text-foreground">{m.egress[0].provider} · {m.egress[0].model}</span>（共 {m.egress.length} 次，最近 {fmtTime(m.egress[0].at)}）
+            </span>
+          ) : (
+            <span className="text-[13px] text-faint">从未发送给任何外部模型</span>
+          )}
         </Prop>
       </div>
+
+      {m.source_events && m.source_events.length > 0 && (
+        <section className="mt-6 rounded-xl border bg-muted/40 px-4 py-3 text-[13px]">
+          <div className="mb-1.5 flex items-center justify-between text-[12px] text-faint">
+            <span>原始对话片段</span>
+            <button
+              onClick={() => { const sid = m.source_events?.[0]?.session_id; setPeek(null); go(sid ? `timeline/${sid}` : "timeline"); }}
+              className="text-primary hover:underline"
+            >
+              在时间线展开整段对话 →
+            </button>
+          </div>
+          <ul className="space-y-1.5">
+            {m.source_events.map((ev) => (
+              <li key={ev.id} className="text-muted-foreground">
+                <span className="font-medium text-foreground">{ev.role === "user" ? "我" : ev.role === "assistant" ? "角色" : "旁白"}：</span>
+                {ev.content}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-8">
         <h3 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-muted-foreground"><History className="size-4" />版本历史 · {history.length}</h3>

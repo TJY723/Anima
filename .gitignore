@@ -3,11 +3,12 @@ data/
 *.db
 *.db-wal
 *.db-shm
-*.jiurecall
+*.anima
 private/
 samples/private/
 .env
 *.key
+.secrets.json
 
 # Python
 __pycache__/
@@ -30,5 +31,5 @@ Thumbs.db
 .idea/
 
 # WebUI build output (built from webui/)
-src/jiurecall/server/webui/
+src/anima/server/webui/
 *.tsbuildinfo

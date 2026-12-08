@@ -1,10 +1,10 @@
 # 第三方组件与参考来源
 
-久忆自身的许可证尚未决定（见 [ADR-0004](docs/decisions/ADR-0004-license.md)）。本文件列出随 WebUI 一起分发的第三方代码和字体，以及只参考了做法、没有复制代码的项目。
+Anima 自身的许可证尚未决定（见 [ADR-0004](docs/decisions/ADR-0004-license.md)）。本文件列出随 WebUI 一起分发的第三方代码和字体，以及只参考了做法、没有复制代码的项目。
 
 ## 随 WebUI 打包分发
 
-`webui/` 构建后，以下代码和字体会被打包进 `src/jiurecall/server/webui/`。版本号以 `webui/package-lock.json` 为准。
+`webui/` 构建后，以下代码和字体会被打包进 `src/anima/server/webui/`。版本号以 `webui/package-lock.json` 为准。
 
 | 组件 | 许可证 | 用途 |
 |---|---|---|
@@ -15,7 +15,7 @@
 | class-variance-authority | Apache-2.0 | 组件样式变体 |
 | clsx、tailwind-merge | MIT | 合并 class 名 |
 | motion | MIT | 动效 |
-| d3-force | ISC | 星图的力导向布局 |
+| d3-force | ISC | 灵息场的力导向布局 |
 | lucide-react | ISC | 图标 |
 | cmdk | MIT | Ctrl+K 搜索面板 |
 | sonner | MIT | 操作提示 |
@@ -32,4 +32,4 @@
 | menglimi / astrbot_plugin_memory_companion | MIT | 以角色为中心的工作流、召回对比（能读到的 vs 被挡住的）、导入预览 |
 | LivingMemory、Mnemosyne（AstrBot 插件） | AGPL-3.0 | 召回测试单独成页、三步导入；只学交互，没有复制任何代码 |
 
-详见 [docs/research/webui-oss-reference.md](docs/research/webui-oss-reference.md) 与 [docs/design/visual-language-v2.md](docs/design/visual-language-v2.md)。
+详见 [docs/research/webui-oss-reference.md](docs/research/webui-oss-reference.md) 与 [docs/design/soul-visual-language.md](docs/design/soul-visual-language.md)。

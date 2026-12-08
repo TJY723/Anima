@@ -15,6 +15,7 @@ export default function Timeline() {
   const [error, setError] = useState<string | null>(null);
   const openId = route.page === "timeline" ? route.id : undefined;
   const [open, setOpen] = useState<Record<string, boolean>>(openId ? { [openId]: true } : {});
+  useEffect(() => { if (openId) setOpen((x) => ({ ...x, [openId]: true })); }, [openId]);
   useEffect(() => {
     api.get<Session[]>("/sessions", { limit: 1000 }).then((x) => { setSessions(x); setError(null); }).catch((e) => setError((e as Error).message));
   }, []);

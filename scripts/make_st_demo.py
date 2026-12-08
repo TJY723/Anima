@@ -1,4 +1,4 @@
-"""Build demo SillyTavern files from a throwaway JiuRecall instance (fictional demo data only).
+"""Build demo SillyTavern files from a throwaway Anima instance (fictional demo data only).
 
 Usage: uv run python scripts/make_st_demo.py <out_dir>
 
@@ -12,25 +12,25 @@ import sys
 import tempfile
 from pathlib import Path
 
-from jiurecall import JiuRecall
-from jiurecall.formats.sillytavern import card as cardmod
-from jiurecall.formats.sillytavern.worldbook import LoreEntry, to_character_book, to_st_world
+from anima import Anima
+from anima.formats.sillytavern import card as cardmod
+from anima.formats.sillytavern.worldbook import LoreEntry, to_character_book, to_st_world
 
 
 def main(out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp, JiuRecall.open(tmp) as jr:
+    with tempfile.TemporaryDirectory() as tmp, Anima.open(tmp) as jr:
         cid = jr.characters.create(
             "依依（演示）",
             persona={
-                "description": "JiuRecall 的演示角色。银白色长发，说话简短，习惯先观察再开口。",
+                "description": "Anima 的演示角色。银白色长发，说话简短，习惯先观察再开口。",
                 "personality": "清冷、克制、细心",
                 "scenario": "冬夜的旧图书馆，{{user}} 来还一本书。",
                 "first_mes": "……你来了。书放在那边就好。",
                 "mes_example": "<START>\n{{user}}: 你在看什么？\n{{char}}: 一本关于雪的书。",
                 "speaking_style": "句子短，偶尔用省略号",
-                "tags": ["JiuRecall", "demo"],
-                "creator": "JiuRecall",
+                "tags": ["Anima", "demo"],
+                "creator": "Anima",
             },
             share_global=True,
         )

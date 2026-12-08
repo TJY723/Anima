@@ -1,40 +1,55 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Character, type Memory, type Namespace, type Overview } from "./api";
+import { api, type Agent, type Character, type Digest, type Memory, type Namespace, type Overview } from "./api";
 
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
-   so every view (graph, lists, counts) stays in step with the database. Nothing here is invented. */
+   so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
 export type Route =
   | { page: "home" }
-  | { page: "graph"; id?: string }
-  | { page: "memories"; view: MemView }
+  | { page: "soul"; id?: string }
+  | { page: "memories"; view: MemView; subject?: string }
+  | { page: "knowledge" }
+  | { page: "dream" }
   | { page: "characters" }
   | { page: "character"; id: string }
+  | { page: "vessels" }
   | { page: "recall" }
   | { page: "timeline"; id?: string }
   | { page: "import" }
+  | { page: "settings" }
   | { page: "missing"; path: string };
-export type MemView = "years" | "kinds" | "table";
+export type MemView = "owners" | "years" | "table";
 
 function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, "").split("?")[0];
-  const [p = "", a] = raw.split("/").map(decodeURIComponent);
+  const [p = "", a, b] = raw.split("/").map(decodeURIComponent);
   switch (p) {
     case "": case "home": return { page: "home" };
-    case "graph": return { page: "graph", id: a };
-    case "memories": return { page: "memories", view: a === "kinds" || a === "table" ? a : "years" };
+    case "soul": case "graph": return { page: "soul", id: a };
+    case "memories": {
+      const view: MemView = a === "years" || a === "table" ? a : "owners";
+      return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
+    }
+    case "dream": case "dreaming": return { page: "dream" };
+    case "knowledge": case "kb": return { page: "knowledge" };
     case "characters": return a ? { page: "character", id: a } : { page: "characters" };
+    case "vessels": case "connect": case "agents": return { page: "vessels" };
     case "recall": return { page: "recall" };
     case "timeline": return { page: "timeline", id: a };
     case "import": case "migrate": return { page: "import" };
+    case "settings": case "models": return { page: "settings" };
     default: return { page: "missing", path: raw };
   }
 }
 
 const MEM_PAGE = 500;
 async function loadAll() {
-  const [overview, list, namespaces] = await Promise.all([
-    api.get<Overview>("/overview"), api.get<Character[]>("/characters"), api.get<Namespace[]>("/namespaces"),
+  const [overview, list, agents, namespaces, digests] = await Promise.all([
+    api.get<Overview>("/overview"),
+    api.get<Character[]>("/characters"),
+    api.get<Agent[]>("/agents"),
+    api.get<Namespace[]>("/namespaces"),
+    api.get<Record<string, Digest>>("/digests"),
   ]);
   const chars = await Promise.all(list.map((c) => api.get<Character>(`/characters/${c.id}`)));
   const mems: Memory[] = [];
@@ -43,7 +58,7 @@ async function loadAll() {
     mems.push(...page);
     if (page.length < MEM_PAGE || offset > 20000) break;
   }
-  return { overview, chars, namespaces, mems };
+  return { overview, chars, agents, namespaces, digests, mems };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
@@ -57,21 +72,30 @@ type Ctx = Data & {
   cmd: boolean; setCmd: (v: boolean) => void;
   /* derived */
   nsById: Map<string, Namespace>;
-  readersOf: (namespaceId: string) => Character[];
+  readersOf: (namespaceId: string) => { id: string; name: string }[];
   charColor: (id: string) => string;
+  agentColor: (id: string) => string;
 };
 
 const C = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(C);
 
-/* each character keeps one colour everywhere: graph, marks, lists */
-export const CHAR_COLORS = ["#d8a4b8", "#8fc7b2", "#e2b47c", "#aaa4ea", "#7fc2d9", "#e39b8f"];
+/* each character & vessel keeps one serene soul colour everywhere */
+export const CHAR_COLORS = ["#e2b2c8", "#88ddd1", "#e6c286", "#c5b3f2", "#7fc2d9", "#e39b8f"];
+export const AGENT_COLORS = ["#7fd6ca", "#9ebeff", "#a9d6b2", "#c5b3f2", "#e6c286"];
 
-const THEME_KEY = "jiurecall.theme";
-const initialDark = () => { try { return localStorage.getItem(THEME_KEY) === "dark"; } catch { return false; } };
+const THEME_KEY = "anima.theme";
+const initialDark = () => { try { return localStorage.getItem(THEME_KEY) !== "light"; } catch { return true; } };
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<Data>({ overview: null as unknown as Overview, chars: [], namespaces: [], mems: [] });
+  const [data, setData] = useState<Data>({
+    overview: null as unknown as Overview,
+    chars: [],
+    agents: [],
+    namespaces: [],
+    digests: {},
+    mems: [],
+  });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(parse);
@@ -90,14 +114,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);
   }, []);
   useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
-  const setDark = (v: boolean) => { setDarkState(v); try { localStorage.setItem(THEME_KEY, v ? "dark" : "light"); } catch { /* theme just won't persist */ } };
+  const setDark = (v: boolean) => { setDarkState(v); try { localStorage.setItem(THEME_KEY, v ? "dark" : "light"); } catch { /* ignore */ } };
   const go = (p: string) => { location.hash = "/" + p.replace(/^[#/]+/, ""); };
 
   const derived = useMemo(() => {
     const nsById = new Map(data.namespaces.map((n) => [n.id, n]));
     const color = new Map(data.chars.map((c, i) => [c.id, CHAR_COLORS[i % CHAR_COLORS.length]]));
-    const readersOf = (namespaceId: string) => data.chars.filter((c) => c.grants?.some((g) => g.namespace_id === namespaceId && g.can_read));
-    return { nsById, readersOf, charColor: (id: string) => color.get(id) ?? "#9fb0c8" };
+    const aColor = new Map(data.agents.map((a, i) => [a.id, AGENT_COLORS[i % AGENT_COLORS.length]]));
+    const readersOf = (namespaceId: string) => [
+      ...data.chars.filter((c) => c.grants?.some((g) => g.namespace_id === namespaceId && g.can_read)).map((c) => ({ id: c.id, name: c.name })),
+      ...data.agents.filter((a) => a.namespace_id === namespaceId || (namespaceId === data.overview?.global_namespace_id && a.share_global)).map((a) => ({ id: a.id, name: a.name })),
+    ];
+    return {
+      nsById,
+      readersOf,
+      charColor: (id: string) => color.get(id) ?? "#9fb0c8",
+      agentColor: (id: string) => aColor.get(id) ?? "#64c5b1",
+    };
   }, [data]);
 
   return (

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, CornerDownLeft, EyeOff, History, Sparkles, Zap } from "lucide-react";
+import { BookOpen, Brain, CornerDownLeft, EyeOff, History, Moon, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ type Result = { who: string; data: RecallResponse; blocked: Memory[] };
 export default function Recall() {
   const { chars, agents, overview, nsById, setPeek, go } = useApp();
   const [who, setWho] = useState<string>(chars[0]?.id ?? agents[0]?.id ?? overview.owner_id);
-  const [mode, setMode] = useState<"fast" | "deep">("fast");
+  const [mode, setMode] = useState<"eco" | "deep">("eco");
   const [q, setQ] = useState("");
   const [k, setK] = useState("6");
   const [res, setRes] = useState<Result | null>(null);
@@ -39,7 +39,7 @@ export default function Recall() {
         const all = await api.post<RecallResponse>("/recall", {
           as_principal_id: overview.owner_id,
           query: text,
-          mode: "fast",
+          mode: "deep",
           limit: 20,
           include_knowledge: false,
           include_history: false,
@@ -55,8 +55,8 @@ export default function Recall() {
   return (
     <Page
       wide
-      title="召回测试"
-      desc="支持「快速检索」（纯本地毫秒级）与「深度检索」（Embedding 语义向量 + Rerank 重排 API），一次联查全局摘要、长期记忆、授权知识库与跨对话历史原话。"
+      title="双模召回对比测试"
+      desc="对比「节能模式」（短上下文 ≤750 tokens，纯本地毫秒检索，不打扰沉睡记忆）与「深度思考模式」（长上下文 ≤3200 tokens，语义向量 + 重排 + 沉睡记忆唤醒 + 跨群历史原文），并验证不同灵魂间的隔离边界。"
     >
       <div className="rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-[13.5px]">
@@ -70,21 +70,21 @@ export default function Recall() {
             </SelectContent>
           </Select>
 
-          <span className="text-muted-foreground">检索模式</span>
+          <span className="text-muted-foreground">运行模式</span>
           <div className="inline-flex rounded-full border p-0.5 text-[12px]">
             <button
               type="button"
-              onClick={() => setMode("fast")}
-              className={cn("flex items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors", mode === "fast" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+              onClick={() => setMode("eco")}
+              className={cn("flex items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors", mode === "eco" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
             >
-              <Zap className="size-3" />快速（本地）
+              <Zap className="size-3" />节能（短上下文）
             </button>
             <button
               type="button"
               onClick={() => setMode("deep")}
               className={cn("flex items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors", mode === "deep" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
             >
-              <Sparkles className="size-3" />深度（嵌入 + 重排）
+              <Brain className="size-3" />深度思考（长上下文）
             </button>
           </div>
 
@@ -108,11 +108,11 @@ export default function Recall() {
         />
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
           <span className="text-[12px] text-faint">
-            {mode === "fast" ? "本地 FTS5 毫秒响应，不调用外部 API" : "调用已配置的 Embedding 与 Rerank API 精排，记入出站日志"}
+            {mode === "eco" ? "节能模式：≤750 tokens 短上下文，纯本地 FTS5 毫秒响应，跳过沉睡记忆" : "深度思考模式：≤3200 tokens 长上下文，向量 + 重排 + 沉睡记忆唤醒 + 跨群历史原文"}
           </span>
           <span className="ml-auto hidden text-[12.5px] text-faint sm:inline"><Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd></span>
           <Button size="sm" disabled={!q.trim() || act.busy} onClick={() => void run()}>
-            <CornerDownLeft />{act.busy ? "检索中……" : mode === "deep" ? "深度检索" : "快速检索"}
+            <CornerDownLeft />{act.busy ? "检索中……" : mode === "deep" ? "深度思考检索" : "节能快速检索"}
           </Button>
         </div>
       </div>
@@ -123,10 +123,16 @@ export default function Recall() {
         <>
           {/* Meta strip */}
           <div className={cn(mono, "mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground")}>
-            <span>模式：<b className="text-foreground">{res.data.meta.mode === "deep" ? "深度检索" : "快速检索"}</b></span>
+            <span>模式：<b className="text-foreground">{res.data.meta.runtime_mode === "deep" ? "深度思考模式" : "节能模式"}</b></span>
+            {res.data.compiled_context && (
+              <span>上下文：<b className="text-foreground">{res.data.compiled_context.estimated_tokens}</b> / {res.data.compiled_context.budget_tokens} tokens</span>
+            )}
             <span>耗时 <b className="text-foreground">{res.data.meta.latency_ms} ms</b></span>
             <span>语义向量：{res.data.meta.embedding_used ? `已启用（${res.data.meta.embedding_model}）` : "未启用"}</span>
             <span>重排序：{res.data.meta.rerank_used ? `已启用（${res.data.meta.rerank_model}）` : "未启用"}</span>
+            {(res.data.meta.woken_count ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 text-primary"><Moon className="size-3" />深度唤醒 {res.data.meta.woken_count} 条沉睡记忆</span>
+            )}
           </div>
           {res.data.meta.notes.map((n) => (
             <Callout key={n} tone="yellow" className="mt-2">{n}</Callout>

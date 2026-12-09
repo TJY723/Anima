@@ -8,8 +8,7 @@ import { api, type Character, type Persona } from "../api";
 import { readable, useApp } from "../store";
 import { Reveal } from "../motion";
 import { Callout, CharMark, Empty, ErrorNote, NsTag, mono, pill, useAction } from "../bits";
-import { IMP_NAMES, NS_KIND, fmtTime, toDots } from "../labels";
-import { tone } from "../soul/model";
+import { IMP_NAMES, NS_KIND, fmtTime, toDots, tone } from "../labels";
 
 type FieldDef = { key: keyof Persona & string; label: string; list?: boolean; hint?: string; more?: boolean };
 const FIELDS: FieldDef[] = [
@@ -113,7 +112,7 @@ function CharacterBody({ c, color }: { c: Character; color: string }) {
               <span>能读 {list.length} 条</span><span>专属 {mine.length} 条</span><span>人格 v{c.persona_version}</span><span>建档 {fmtTime(c.history?.[0]?.created_at, false)}</span>
             </div>
           </div>
-          <button onClick={() => go(`soul/char:${c.id}`)} className={cn(pill, "border hover:bg-hover max-sm:w-full max-sm:justify-center")}>在灵境中查看<ArrowRight /></button>
+          <button onClick={() => go(`home/${c.id}`)} className={cn(pill, "border hover:bg-hover max-sm:w-full max-sm:justify-center")}>打开灵魂工作台<ArrowRight /></button>
         </div>
       </div>
       <div className="mx-auto grid max-w-[1200px] gap-x-12 px-5 md:px-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

@@ -1,0 +1,637 @@
+"""Multi-Soul core service: independent isolated Souls, cross-platform/group channels,
+Ebbinghaus forgetting & rehearsal engine, and traceable emotional/relational evolution.
+
+Conceptual invariants:
+- Every Character ("character" soul) and Assistant/Agent ("assistant" soul) is an
+  independent Soul with strictly isolated memories, impression of you, and emotional state.
+- One Soul can bind multiple channels across platforms & groups (e.g. QQ Group A, QQ Group B,
+  SillyTavern, Claude Code MCP); memories from all its bound channels converge into that
+  single Soul without cross-soul leakage.
+- Non-pinned, non-locked memories decay naturally over time (vivid -> fading -> dormant)
+  and regain clarity whenever recalled/rehearsed.
+- Every emotional/impression change is recorded in ``soul_affect_history``, respects
+  ``affect_locked``, and can be rolled back cleanly.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import math
+from typing import Any, Literal
+
+from anima.core.db import Database, utcnow
+from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
+from anima.core.ids import new_id
+from anima.core.services.agents import AgentService, normalize_platform
+from anima.core.services.characters import CharacterService
+from anima.core.services.digest import DigestService
+from anima.core.services.gateway import ModelGateway
+from anima.core.services.memories import (
+    DORMANT_THRESHOLD,
+    VIVID_THRESHOLD,
+    memory_clarity_state,
+)
+from anima.core.services.permissions import PermissionService
+
+SoulType = Literal["character", "assistant"]
+RuntimeMode = Literal["eco", "deep"]
+
+MOOD_PRESETS = ("平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈")
+
+_AFFECT_SYSTEM_PROMPT = """你是「Anima」的灵魂心境记录员，根据某一个独立灵魂最近与用户的真实对话，温和、克制地评估该灵魂此刻的情感与印象变化。
+严格遵守：
+1. 只基于对话里真实发生的内容判断，不编造、不夸张。
+2. `mood` 从 ["平静","温暖","愉悦","挂念","专注","欣慰","感慨","低落","委屈"] 中选一个最贴切的词。
+3. `warmth_delta` 和 `trust_delta` 必须在 [-0.08, +0.08] 之间（温和渐进）。
+4. `mood_note` 用一句不超过 40 字的中文说明此刻的心境原因。
+5. `impression` 用 1~2 句不超过 90 字的中文更新“TA 眼中的你”（若对话不足以改变印象，沿用原印象或留空）。
+6. 只输出 JSON：{"mood": "...", "mood_note": "...", "warmth_delta": 0.02, "trust_delta": 0.01, "impression": "...", "reason": "..."}"""
+
+
+def _parse_iso(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    s = ts.strip()
+    if not s:
+        return None
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _clamp01(v: float) -> float:
+    return max(0.0, min(1.0, round(float(v), 4)))
+
+
+def _infer_local_affect(texts: list[str], current: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic zero-network affect heuristic when no LLM is configured."""
+    joined = "\n".join(texts)
+    warm_words = ("谢谢", "感谢", "喜欢", "约定", "一起", "开心", "高兴", "温暖", "好看", "真好", "晚安", "想你", "画展", "初雪")
+    concern_words = ("过敏", "生病", "累", "失眠", "熬夜", "担心", "难过", "抱歉", "对不起", "辛苦")
+    focus_words = ("部署", "架构", "重构", "测试", "代码", "服务器", "方案", "文档", "检索", "接口")
+    upset_words = ("生气", "讨厌", "失望", "算了", "别烦", "烦人")
+
+    w_score = sum(1 for w in warm_words if w in joined)
+    c_score = sum(1 for w in concern_words if w in joined)
+    f_score = sum(1 for w in focus_words if w in joined)
+    u_score = sum(1 for w in upset_words if w in joined)
+
+    mood = current["mood"]
+    note = current["mood_note"]
+    w_delta = 0.0
+    t_delta = 0.0
+    reason = "近期对话平稳交流"
+
+    if u_score > 0 and u_score >= w_score:
+        mood = "低落"
+        note = "对话里带着一丝疲惫或摩擦，需要缓一缓。"
+        w_delta, t_delta = -0.04, -0.02
+        reason = "对话中出现负面情绪表达"
+    elif c_score > 0 and w_score > 0:
+        mood = "挂念"
+        note = "惦记着你的近况与提醒，想替你留意细节。"
+        w_delta, t_delta = 0.04, 0.04
+        reason = "对话包含关心与生活提醒"
+    elif w_score >= 2:
+        mood = "温暖"
+        note = "最近的交流轻松而真诚，留下了温暖的共同约定。"
+        w_delta, t_delta = 0.05, 0.04
+        reason = "对话包含积极互动与约定"
+    elif f_score >= 2:
+        mood = "专注"
+        note = "正和你一起推进具体方案与细节对齐。"
+        w_delta, t_delta = 0.01, 0.03
+        reason = "协作推进技术或任务目标"
+    elif c_score > 0:
+        mood = "挂念"
+        note = "记下了你提到的注意事项与近况。"
+        w_delta, t_delta = 0.02, 0.03
+        reason = "用户分享了近况或需要注意的细节"
+
+    return {
+        "mood": mood,
+        "mood_note": note,
+        "warmth_delta": w_delta,
+        "trust_delta": t_delta,
+        "impression": current["impression"],
+        "reason": reason,
+    }
+
+
+class SoulService:
+    def __init__(
+        self,
+        db: Database,
+        permissions: PermissionService,
+        characters: CharacterService,
+        agents: AgentService,
+        digests: DigestService,
+        gateway: ModelGateway,
+        owner_id: str,
+        global_namespace_id: str,
+    ) -> None:
+        self.db = db
+        self.permissions = permissions
+        self.characters = characters
+        self.agents = agents
+        self.digests = digests
+        self.gateway = gateway
+        self.owner_id = owner_id
+        self.global_namespace_id = global_namespace_id
+
+    # ------------------------------------------------------------------ soul profile bootstrap
+
+    def ensure_profile(self, soul_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT * FROM soul_profiles WHERE principal_id=?", (soul_id,))
+        if row:
+            return dict(row)
+        p = self.db.query_one("SELECT id, kind, display_name FROM principals WHERE id=? AND archived_at IS NULL", (soul_id,))
+        if not p or p["kind"] == "user":
+            raise NotFound(soul_id)
+        is_char = p["kind"] == "character"
+        soul_type: SoulType = "character" if is_char else "assistant"
+        now = utcnow()
+        mood = "平静" if is_char else "专注"
+        note = "静静等待下一次对话。" if is_char else "随时待命，按你的习惯协同工作。"
+        warmth = 0.60 if is_char else 0.45
+        trust = 0.62 if is_char else 0.65
+        affect_enabled = 1 if is_char else 0
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO soul_profiles"
+                " (principal_id, soul_type, default_mode, affect_enabled, mood, mood_note,"
+                "  warmth, trust, impression, affect_locked, updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (soul_id, soul_type, "eco", affect_enabled, mood, note, warmth, trust, "", 0, now),
+            )
+            # Also backfill an initial channel for agents from their primary platform if none exists.
+            if not is_char:
+                ag = c.execute("SELECT slug, platform FROM agents WHERE id=?", (soul_id,)).fetchone()
+                if ag:
+                    plat = normalize_platform(ag["platform"])
+                    c.execute(
+                        "INSERT OR IGNORE INTO soul_channels"
+                        " (id, principal_id, platform, channel_key, label, last_active_at, message_count, created_at)"
+                        " VALUES (?,?,?,?,?,?,?,?)",
+                        (new_id("channel"), soul_id, plat, f"default:{ag['slug']}", f"{p['display_name']}（默认通道）", now, 0, now),
+                    )
+        return dict(self.db.query_one("SELECT * FROM soul_profiles WHERE principal_id=?", (soul_id,)))
+
+    def _soul_namespaces(self, soul_id: str) -> tuple[str, list[str], str | None]:
+        """Return (soul_type, own_namespace_ids, self_namespace_id)."""
+        ch = self.db.query_one(
+            "SELECT character_namespace_id, self_namespace_id FROM characters WHERE id=?", (soul_id,)
+        )
+        if ch:
+            return "character", [ch["character_namespace_id"], ch["self_namespace_id"]], ch["self_namespace_id"]
+        ag = self.db.query_one("SELECT namespace_id FROM agents WHERE id=?", (soul_id,))
+        if ag:
+            return "assistant", [ag["namespace_id"]], None
+        raise NotFound(soul_id)
+
+    def _memory_counts(self, ns_ids: list[str], self_ns: str | None) -> dict[str, int]:
+        if not ns_ids:
+            return {"total": 0, "pinned": 0, "vivid": 0, "fading": 0, "dormant": 0, "own": 0, "self_lore": 0}
+        ph = ",".join("?" * len(ns_ids))
+        rows = self.db.query(
+            f"SELECT namespace_id, pinned, activation FROM memories WHERE deleted_at IS NULL AND namespace_id IN ({ph})",
+            tuple(ns_ids),
+        )
+        counts = {"total": len(rows), "pinned": 0, "vivid": 0, "fading": 0, "dormant": 0, "own": 0, "self_lore": 0}
+        for r in rows:
+            st = memory_clarity_state(dict(r))
+            counts[st] += 1
+            if self_ns and r["namespace_id"] == self_ns:
+                counts["self_lore"] += 1
+            else:
+                counts["own"] += 1
+        return counts
+
+    # ------------------------------------------------------------------ list & get souls
+
+    def get_soul(self, soul_id: str, *, include_history: bool = True) -> dict[str, Any]:
+        prof = self.ensure_profile(soul_id)
+        soul_type, own_ns, self_ns = self._soul_namespaces(soul_id)
+        channels = self.list_channels(soul_id)
+        counts = self._memory_counts(own_ns, self_ns)
+        share_global = self.permissions.can(soul_id, self.global_namespace_id, "read")
+
+        if soul_type == "character":
+            ch = self.characters.get(soul_id)
+            name = ch["name"]
+            desc = str(ch["persona"].get("description") or ch["persona"].get("personality") or "")
+            platform = channels[0]["platform"] if channels else "sillytavern"
+            category = "character"
+            digest = self.digests.refresh("character", soul_id, use_llm=False)
+            extra = {
+                "persona": ch["persona"],
+                "persona_version": ch["persona_version"],
+                "locked_fields": ch["locked_fields"],
+                "character_namespace_id": ch["character_namespace_id"],
+                "self_namespace_id": ch["self_namespace_id"],
+            }
+        else:
+            ag = self.agents.get(soul_id)
+            name = ag["name"]
+            desc = ag["description"]
+            platform = ag["platform"]
+            category = ag["category"]
+            digest = self.digests.refresh("agent", soul_id, use_llm=False)
+            extra = {
+                "slug": ag["slug"],
+                "namespace_id": ag["namespace_id"],
+                "last_seen_at": ag["last_seen_at"],
+            }
+
+        impression = prof["impression"] or (digest.get("summary") or "")
+        out: dict[str, Any] = {
+            "id": soul_id,
+            "name": name,
+            "soul_type": soul_type,
+            "platform": platform,
+            "category": category,
+            "description": desc,
+            "default_mode": prof["default_mode"],
+            "affect_enabled": bool(prof["affect_enabled"]),
+            "share_global": share_global,
+            "own_namespace_ids": own_ns,
+            "affect": {
+                "mood": prof["mood"],
+                "mood_note": prof["mood_note"],
+                "warmth": float(prof["warmth"]),
+                "trust": float(prof["trust"]),
+                "impression": impression,
+                "locked": bool(prof["affect_locked"]),
+                "updated_at": prof["updated_at"],
+            },
+            "channels": channels,
+            "memory_counts": counts,
+            "digest": digest,
+            **extra,
+        }
+        if include_history:
+            out["affect_history"] = self.list_affect_history(soul_id, limit=12)
+        return out
+
+    def list_souls(self) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT id FROM principals WHERE kind IN ('character','agent','app') AND archived_at IS NULL"
+            " ORDER BY CASE kind WHEN 'character' THEN 0 ELSE 1 END, created_at"
+        )
+        return [self.get_soul(r["id"], include_history=False) for r in rows]
+
+    def update_soul_settings(
+        self,
+        soul_id: str,
+        *,
+        default_mode: RuntimeMode | None = None,
+        affect_enabled: bool | None = None,
+        share_global: bool | None = None,
+    ) -> dict[str, Any]:
+        self.ensure_profile(soul_id)
+        sets: list[str] = []
+        params: list[Any] = []
+        if default_mode is not None:
+            if default_mode not in ("eco", "deep"):
+                raise PolicyViolation(f"未知运行模式：{default_mode}")
+            sets.append("default_mode=?")
+            params.append(default_mode)
+        if affect_enabled is not None:
+            sets.append("affect_enabled=?")
+            params.append(int(bool(affect_enabled)))
+        if sets:
+            sets.append("updated_at=?")
+            params.append(utcnow())
+            params.append(soul_id)
+            with self.db.tx() as c:
+                c.execute(f"UPDATE soul_profiles SET {', '.join(sets)} WHERE principal_id=?", tuple(params))
+        if share_global is not None:
+            if share_global:
+                self.permissions.grant(soul_id, self.global_namespace_id, read=True)
+            else:
+                self.permissions.revoke(soul_id, self.global_namespace_id)
+        return self.get_soul(soul_id)
+
+    # ------------------------------------------------------------------ cross-platform / cross-group channels
+
+    def list_channels(self, soul_id: str) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM soul_channels WHERE principal_id=? ORDER BY COALESCE(last_active_at, created_at) DESC",
+            (soul_id,),
+        )
+        return [dict(r) for r in rows]
+
+    def bind_channel(
+        self,
+        soul_id: str,
+        platform: str,
+        channel_key: str,
+        label: str = "",
+        *,
+        increment_messages: int = 0,
+    ) -> dict[str, Any]:
+        self.ensure_profile(soul_id)
+        plat = normalize_platform(platform)
+        key = channel_key.strip()[:96]
+        if not key:
+            raise PolicyViolation("渠道标识（如群号/会话键）不能为空")
+        clean_label = (label or f"{plat} · {key}").strip()[:96]
+        now = utcnow()
+        existing = self.db.query_one(
+            "SELECT * FROM soul_channels WHERE principal_id=? AND platform=? AND channel_key=?",
+            (soul_id, plat, key),
+        )
+        if existing:
+            with self.db.tx() as c:
+                c.execute(
+                    "UPDATE soul_channels SET label=?, last_active_at=?, message_count=message_count+? WHERE id=?",
+                    (clean_label if label.strip() else existing["label"], now, max(0, increment_messages), existing["id"]),
+                )
+            return dict(self.db.query_one("SELECT * FROM soul_channels WHERE id=?", (existing["id"],)))
+
+        cid = new_id("channel")
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO soul_channels"
+                " (id, principal_id, platform, channel_key, label, last_active_at, message_count, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (cid, soul_id, plat, key, clean_label, now, max(0, increment_messages), now),
+            )
+        return dict(self.db.query_one("SELECT * FROM soul_channels WHERE id=?", (cid,)))
+
+    def unbind_channel(self, soul_id: str, channel_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT id FROM soul_channels WHERE id=? AND principal_id=?", (channel_id, soul_id))
+        if not row:
+            raise NotFound(channel_id)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM soul_channels WHERE id=?", (channel_id,))
+        return {"deleted": True, "id": channel_id}
+
+    def resolve_channel(self, platform: str, channel_key: str) -> str | None:
+        plat = normalize_platform(platform)
+        row = self.db.query_one(
+            "SELECT principal_id FROM soul_channels WHERE platform=? AND channel_key=? LIMIT 1",
+            (plat, channel_key.strip()),
+        )
+        return row["principal_id"] if row else None
+
+    # ------------------------------------------------------------------ affect / emotion & history
+
+    def list_affect_history(self, soul_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM soul_affect_history WHERE principal_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (soul_id, limit),
+        )
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["source_event_ids"] = json.loads(d.pop("source_event_ids_json", "[]") or "[]")
+            out.append(d)
+        return out
+
+    def update_affect(
+        self,
+        soul_id: str,
+        *,
+        mood: str | None = None,
+        mood_note: str | None = None,
+        warmth: float | None = None,
+        trust: float | None = None,
+        impression: str | None = None,
+        locked: bool | None = None,
+        author: str = "user",
+        reason: str = "",
+        source_event_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        prof = self.ensure_profile(soul_id)
+        if author != "user" and prof["affect_locked"]:
+            return self.get_soul(soul_id)
+
+        new_mood = (mood.strip()[:24] if mood is not None and mood.strip() else prof["mood"])
+        new_note = mood_note.strip()[:160] if mood_note is not None else prof["mood_note"]
+        new_warmth = _clamp01(warmth) if warmth is not None else float(prof["warmth"])
+        new_trust = _clamp01(trust) if trust is not None else float(prof["trust"])
+        new_imp = impression.strip()[:280] if impression is not None else prof["impression"]
+        new_locked = int(bool(locked)) if locked is not None else int(prof["affect_locked"])
+        now = utcnow()
+
+        changed = (
+            new_mood != prof["mood"]
+            or new_note != prof["mood_note"]
+            or abs(new_warmth - float(prof["warmth"])) > 1e-4
+            or abs(new_trust - float(prof["trust"])) > 1e-4
+            or new_imp != prof["impression"]
+        )
+
+        with self.db.tx() as c:
+            c.execute(
+                "UPDATE soul_profiles SET mood=?, mood_note=?, warmth=?, trust=?, impression=?,"
+                " affect_locked=?, updated_at=? WHERE principal_id=?",
+                (new_mood, new_note, new_warmth, new_trust, new_imp, new_locked, now, soul_id),
+            )
+            if changed:
+                c.execute(
+                    "INSERT INTO soul_affect_history"
+                    " (id, principal_id, mood, mood_note, warmth, trust, impression, author, reason, source_event_ids_json, created_at)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        new_id("affect"), soul_id, new_mood, new_note, new_warmth, new_trust,
+                        new_imp, author, reason.strip()[:160] or ("用户手动校准" if author == "user" else "自动情感演化"),
+                        json.dumps(source_event_ids or [], ensure_ascii=False), now,
+                    ),
+                )
+        return self.get_soul(soul_id)
+
+    def revert_affect(self, soul_id: str, history_id: str) -> dict[str, Any]:
+        row = self.db.query_one(
+            "SELECT * FROM soul_affect_history WHERE id=? AND principal_id=?", (history_id, soul_id)
+        )
+        if not row:
+            raise NotFound(history_id)
+        return self.update_affect(
+            soul_id,
+            mood=row["mood"],
+            mood_note=row["mood_note"],
+            warmth=float(row["warmth"]),
+            trust=float(row["trust"]),
+            impression=row["impression"],
+            author="user",
+            reason=f"回退至 {row['created_at'][:16]} 的心境记录",
+        )
+
+    def evolve_affect_from_events(
+        self,
+        soul_id: str,
+        events: list[dict[str, Any]],
+        *,
+        use_llm: bool = True,
+    ) -> dict[str, Any] | None:
+        """Silently evolve a single Soul's affect from its own recent conversation events."""
+        prof = self.ensure_profile(soul_id)
+        if not prof["affect_enabled"] or prof["affect_locked"] or not events:
+            return None
+
+        texts = [str(e.get("content", "")).strip() for e in events if str(e.get("content", "")).strip()]
+        if not texts:
+            return None
+        eids = [str(e["id"]) for e in events if e.get("id")][:12]
+
+        delta_obj: dict[str, Any] | None = None
+        if use_llm and self.gateway.get_role("extraction"):
+            lines = [f"- [{e.get('role', 'user')}] {str(e.get('content', ''))[:240]}" for e in events[-12:]]
+            prompt = (
+                f"当前心境：{prof['mood']}（温度 {prof['warmth']:.2f}，信任 {prof['trust']:.2f}）\n"
+                f"当前对用户的印象：{prof['impression'] or '尚无'}\n\n"
+                f"<recent_dialogue>\n" + "\n".join(lines) + "\n</recent_dialogue>"
+            )
+            try:
+                res = self.gateway.complete_json(
+                    "extraction",
+                    [{"role": "system", "content": _AFFECT_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+                    purpose="soul_affect",
+                    item_refs=eids,
+                )
+                if isinstance(res.parsed, dict) and res.parsed.get("mood"):
+                    delta_obj = res.parsed
+            except ModelGatewayError:
+                delta_obj = None
+
+        if delta_obj is None:
+            delta_obj = _infer_local_affect(texts, prof)
+
+        mood = str(delta_obj.get("mood") or prof["mood"])
+        if mood not in MOOD_PRESETS:
+            mood = prof["mood"]
+        w_delta = max(-0.08, min(0.08, float(delta_obj.get("warmth_delta") or 0.0)))
+        t_delta = max(-0.08, min(0.08, float(delta_obj.get("trust_delta") or 0.0)))
+        note = str(delta_obj.get("mood_note") or prof["mood_note"])
+        imp = str(delta_obj.get("impression") or "").strip() or prof["impression"]
+        reason = str(delta_obj.get("reason") or "随近期对话自然演化")
+
+        return self.update_affect(
+            soul_id,
+            mood=mood,
+            mood_note=note,
+            warmth=float(prof["warmth"]) + w_delta,
+            trust=float(prof["trust"]) + t_delta,
+            impression=imp,
+            author="dreaming",
+            reason=reason,
+            source_event_ids=eids,
+        )
+
+    # ------------------------------------------------------------------ forgetting & rehearsal engine
+
+    def apply_decay(
+        self,
+        *,
+        soul_id: str | None = None,
+        as_of: datetime | None = None,
+    ) -> dict[str, int]:
+        """Apply real Ebbinghaus-style decay to unpinned, unlocked memories.
+
+        Half-life scales with importance, stability, rehearsal count, and emotional intensity.
+        """
+        now_dt = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        if soul_id:
+            _, ns_ids, _ = self._soul_namespaces(soul_id)
+            ph = ",".join("?" * len(ns_ids))
+            rows = self.db.query(
+                f"SELECT id, importance, stability, activation, pinned, locked, recall_count,"
+                f" emotion_intensity, last_recalled_at, updated_at, created_at"
+                f" FROM memories WHERE deleted_at IS NULL AND namespace_id IN ({ph})",
+                tuple(ns_ids),
+            )
+        else:
+            rows = self.db.query(
+                "SELECT id, importance, stability, activation, pinned, locked, recall_count,"
+                " emotion_intensity, last_recalled_at, updated_at, created_at"
+                " FROM memories WHERE deleted_at IS NULL"
+            )
+
+        scanned = len(rows)
+        decayed = 0
+        newly_fading = 0
+        newly_dormant = 0
+
+        updates: list[tuple[float, str]] = []
+        for r in rows:
+            if r["pinned"] or r["locked"]:
+                continue
+            ref_dt = _parse_iso(r["last_recalled_at"]) or _parse_iso(r["updated_at"]) or _parse_iso(r["created_at"])
+            if not ref_dt:
+                continue
+            elapsed_days = max(0.0, (now_dt - ref_dt).total_seconds() / 86400.0)
+            if elapsed_days < 1.0:
+                continue
+
+            imp = max(0.1, min(1.0, float(r["importance"])))
+            stab = max(0.1, min(1.0, float(r["stability"])))
+            rehearsals = max(0, int(r["recall_count"] or 0))
+            emo = max(0.0, min(1.0, float(r["emotion_intensity"] or 0.0)))
+
+            half_life_days = (
+                12.0
+                * (0.55 + 1.45 * imp)
+                * (0.65 + 1.65 * stab)
+                * (1.0 + 0.35 * math.log1p(rehearsals))
+                * (1.0 + 0.50 * emo)
+            )
+            cur = float(r["activation"])
+            target = max(0.08, min(1.0, round(math.pow(0.5, elapsed_days / max(2.0, half_life_days)), 4)))
+            new_act = min(cur, target)
+            if cur - new_act >= 0.01:
+                old_state = memory_clarity_state({"pinned": 0, "activation": cur})
+                new_state = memory_clarity_state({"pinned": 0, "activation": new_act})
+                updates.append((new_act, r["id"]))
+                decayed += 1
+                if old_state == "vivid" and new_state == "fading":
+                    newly_fading += 1
+                elif old_state != "dormant" and new_state == "dormant":
+                    newly_dormant += 1
+
+        if updates:
+            with self.db.tx() as c:
+                c.executemany("UPDATE memories SET activation=? WHERE id=?", updates)
+        return {
+            "scanned": scanned,
+            "decayed": decayed,
+            "newly_fading": newly_fading,
+            "newly_dormant": newly_dormant,
+        }
+
+    def rehearse_memory(self, memory_id: str, *, boost: float = 0.28) -> dict[str, Any]:
+        """Strengthen a recalled or woken memory so it becomes vivid again and decays slower next time."""
+        row = self.db.query_one(
+            "SELECT id, activation, stability, recall_count, pinned FROM memories WHERE id=? AND deleted_at IS NULL",
+            (memory_id,),
+        )
+        if not row:
+            raise NotFound(memory_id)
+        now = utcnow()
+        cur = float(row["activation"])
+        was_dormant = (not row["pinned"]) and cur < DORMANT_THRESHOLD
+        new_act = 1.0 if row["pinned"] else min(1.0, round(max(cur + boost, VIVID_THRESHOLD + 0.12 if was_dormant else cur + boost), 4))
+        new_stab = min(1.0, round(float(row["stability"]) + 0.06, 4))
+        new_cnt = int(row["recall_count"] or 0) + 1
+        with self.db.tx() as c:
+            c.execute(
+                "UPDATE memories SET activation=?, stability=?, recall_count=?, last_recalled_at=? WHERE id=?",
+                (new_act, new_stab, new_cnt, now, memory_id),
+            )
+        return {
+            "id": memory_id,
+            "previous_activation": cur,
+            "activation": new_act,
+            "stability": new_stab,
+            "recall_count": new_cnt,
+            "woken_from_dormant": was_dormant,
+            "clarity_state": memory_clarity_state({"pinned": row["pinned"], "activation": new_act}),
+        }

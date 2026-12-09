@@ -159,7 +159,15 @@ export interface Memory {
   epistemic: string;
   temporal: string;
   importance: number;
+  stability?: number;
   activation: number;
+  recall_count?: number;
+  last_recalled_at?: string | null;
+  emotion_tag?: string;
+  emotion_intensity?: number;
+  source_channel?: string;
+  clarity_state?: "pinned" | "vivid" | "fading" | "dormant";
+  woken_from_dormant?: boolean;
   pinned: number;
   locked: number;
   occurred_at: string | null;
@@ -230,6 +238,7 @@ export interface HistoryHit {
   session_id: string;
   session_title: string;
   source_platform: string;
+  channel_label?: string;
   occurred_at: string;
   matched_content: string;
   snippet: string;
@@ -237,26 +246,120 @@ export interface HistoryHit {
   rerank_score?: number;
 }
 
+export interface CompiledContextSection {
+  id: string;
+  label: string;
+  count: number;
+  tokens: number;
+  text: string;
+}
+
+export interface CompiledContext {
+  mode: "eco" | "deep";
+  budget_tokens: number;
+  estimated_tokens: number;
+  sections: CompiledContextSection[];
+  text: string;
+  woken_memory_ids: string[];
+  dormant_skipped: number;
+}
+
 export interface RecallResponse {
-  mode: "fast" | "deep";
+  mode: "eco" | "fast" | "deep";
+  runtime_mode?: "eco" | "deep";
   as_principal_id: string;
   query: string;
   readable_namespaces: string[];
   readable_collections: string[];
+  soul?: SoulProfile | null;
   summaries: { global?: Digest; own?: Digest };
   memories: Memory[];
   knowledge: KnowledgeHit[];
   history: HistoryHit[];
+  compiled_context?: CompiledContext;
   hits: Memory[];
   meta: {
-    mode: "fast" | "deep";
+    mode: "eco" | "fast" | "deep";
+    runtime_mode?: "eco" | "deep";
+    budget_tokens?: number;
+    estimated_tokens?: number;
     latency_ms: number;
     embedding_used: boolean;
     embedding_model: string | null;
     rerank_used: boolean;
     rerank_model: string | null;
+    dormant_skipped?: number;
+    woken_count?: number;
     notes: string[];
   };
+}
+
+export interface SoulChannel {
+  id: string;
+  principal_id: string;
+  platform: string;
+  channel_key: string;
+  label: string;
+  last_active_at: string | null;
+  message_count: number;
+  created_at: string;
+}
+
+export interface SoulAffect {
+  mood: string;
+  mood_note: string;
+  warmth: number;
+  trust: number;
+  impression: string;
+  locked: boolean;
+  updated_at: string;
+}
+
+export interface SoulAffectHistory {
+  id: string;
+  principal_id: string;
+  mood: string;
+  mood_note: string;
+  warmth: number;
+  trust: number;
+  impression: string;
+  author: "user" | "dreaming" | "conversation" | "system";
+  reason: string;
+  source_event_ids: string[];
+  created_at: string;
+}
+
+export interface SoulProfile {
+  id: string;
+  name: string;
+  soul_type: "character" | "assistant";
+  platform: string;
+  category: string;
+  description: string;
+  default_mode: "eco" | "deep";
+  affect_enabled: boolean;
+  share_global: boolean;
+  own_namespace_ids: string[];
+  affect: SoulAffect;
+  affect_history?: SoulAffectHistory[];
+  channels: SoulChannel[];
+  memory_counts: {
+    total: number;
+    pinned: number;
+    vivid: number;
+    fading: number;
+    dormant: number;
+    own: number;
+    self_lore: number;
+  };
+  digest?: Digest;
+  persona?: Persona;
+  persona_version?: number;
+  character_namespace_id?: string;
+  self_namespace_id?: string;
+  slug?: string;
+  namespace_id?: string;
+  last_seen_at?: string | null;
 }
 
 export interface Overview {

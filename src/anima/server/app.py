@@ -91,6 +91,9 @@ class MemoryCreate(BaseModel):
     supersedes_id: str | None = None
     reason: str = ""
     source_platform: str = "manual"
+    emotion_tag: str = ""
+    emotion_intensity: float = Field(0.0, ge=0, le=1)
+    source_channel: str = ""
 
 
 class MemoryUpdate(BaseModel):
@@ -104,11 +107,34 @@ class LockFlag(BaseModel):
 
 class RecallQuery(BaseModel):
     as_principal_id: str
-    query: str = Field(min_length=1)
-    mode: Literal["fast", "deep"] = "fast"
+    query: str = ""
+    mode: Literal["eco", "fast", "deep"] | None = None
     limit: int = Field(10, ge=1, le=50)
     include_knowledge: bool = True
     include_history: bool = True
+    rehearse: bool = False
+
+
+class SoulSettingsPatch(BaseModel):
+    default_mode: Literal["eco", "deep"] | None = None
+    affect_enabled: bool | None = None
+    share_global: bool | None = None
+
+
+class SoulAffectPatch(BaseModel):
+    mood: str | None = None
+    mood_note: str | None = None
+    warmth: float | None = Field(None, ge=0, le=1)
+    trust: float | None = Field(None, ge=0, le=1)
+    impression: str | None = None
+    locked: bool | None = None
+    reason: str = ""
+
+
+class SoulChannelBind(BaseModel):
+    platform: str = Field(min_length=1, max_length=48)
+    channel_key: str = Field(min_length=1, max_length=96)
+    label: str = ""
 
 
 class ImportRequest(BaseModel):
@@ -196,16 +222,20 @@ class RealtimeRememberRequest(BaseModel):
     temporal: Literal["timeless", "planned", "ongoing", "completed"] = "timeless"
     importance: float = Field(0.6, ge=0, le=1)
     occurred_at: str | None = None
+    emotion_tag: str = ""
+    emotion_intensity: float = Field(0.0, ge=0, le=1)
+    source_channel: str = ""
 
 
 class RealtimeRecallRequest(BaseModel):
-    query: str = Field(min_length=1)
-    mode: Literal["fast", "deep"] = "fast"
+    query: str = ""
+    mode: Literal["eco", "fast", "deep"] | None = None
     agent_slug: str | None = None
     principal_id: str | None = None
     limit: int = Field(10, ge=1, le=50)
     include_knowledge: bool = True
     include_history: bool = True
+    rehearse: bool = True
 
 
 class CollectionCreate(BaseModel):
@@ -252,6 +282,8 @@ class RealtimeEventsRequest(BaseModel):
     agent_slug: str | None = None
     agent_name: str | None = None
     character_id: str | None = None
+    channel_key: str = ""
+    channel_label: str = ""
     events: list[RealtimeEventItem] = Field(min_length=1)
 
 
@@ -612,16 +644,77 @@ def create_app(
         jr.digests.refresh_for_namespace(ns, use_llm=False)
         return {"deleted": mid}
 
+    @app.post("/api/memories/{mid}/wake")
+    def wake_memory(mid: str):
+        res = jr.souls.rehearse_memory(mid, boost=0.35)
+        return {**res, "memory": get_memory(mid)}
+
+    # ---------- independent Souls (affect, channels, forgetting & eco/deep settings)
+
+    @app.get("/api/souls")
+    def list_souls():
+        return jr.souls.list_souls()
+
+    @app.get("/api/souls/{sid}")
+    def get_soul(sid: str):
+        return jr.souls.get_soul(sid, include_history=True)
+
+    @app.patch("/api/souls/{sid}")
+    def patch_soul(sid: str, body: SoulSettingsPatch):
+        return jr.souls.update_soul_settings(
+            sid,
+            default_mode=body.default_mode,
+            affect_enabled=body.affect_enabled,
+            share_global=body.share_global,
+        )
+
+    @app.patch("/api/souls/{sid}/affect")
+    def patch_soul_affect(sid: str, body: SoulAffectPatch):
+        return jr.souls.update_affect(
+            sid,
+            mood=body.mood,
+            mood_note=body.mood_note,
+            warmth=body.warmth,
+            trust=body.trust,
+            impression=body.impression,
+            locked=body.locked,
+            author="user",
+            reason=body.reason,
+        )
+
+    @app.post("/api/souls/{sid}/affect/{hid}/revert")
+    def revert_soul_affect(sid: str, hid: str):
+        return jr.souls.revert_affect(sid, hid)
+
+    @app.post("/api/souls/{sid}/channels", status_code=201)
+    def bind_soul_channel(sid: str, body: SoulChannelBind):
+        return jr.souls.bind_channel(sid, body.platform, body.channel_key, body.label)
+
+    @app.delete("/api/souls/{sid}/channels/{cid}")
+    def unbind_soul_channel(sid: str, cid: str):
+        return jr.souls.unbind_channel(sid, cid)
+
+    @app.post("/api/souls/{sid}/decay")
+    def decay_soul(sid: str):
+        return jr.souls.apply_decay(soul_id=sid)
+
     @app.post("/api/recall")
     async def recall(body: RecallQuery):
+        mode = body.mode
+        if mode is None and body.as_principal_id != jr.owner_id:
+            try:
+                mode = jr.souls.ensure_profile(body.as_principal_id)["default_mode"]
+            except NotFound:
+                mode = "eco"
         return await asyncio.to_thread(
             jr.recall.recall,
             body.as_principal_id,
             body.query,
-            mode=body.mode,
+            mode=mode or "eco",
             limit=body.limit,
             include_knowledge=body.include_knowledge,
             include_history=body.include_history,
+            rehearse=body.rehearse,
         )
 
     # ---------- unified knowledge base & vector index
@@ -718,6 +811,9 @@ def create_app(
             temporal=body.temporal,
             importance=body.importance,
             occurred_at=body.occurred_at,
+            emotion_tag=body.emotion_tag,
+            emotion_intensity=body.emotion_intensity,
+            source_channel=body.source_channel,
         )
 
     @app.post("/api/v1/recall")
@@ -740,6 +836,7 @@ def create_app(
             mode=body.mode,
             include_knowledge=body.include_knowledge,
             include_history=body.include_history,
+            rehearse=body.rehearse,
         )
 
     @app.post("/api/v1/events", status_code=201)
@@ -764,6 +861,8 @@ def create_app(
             principal_id=None if body.character_id else pid,
             character_id=body.character_id,
             title=body.title,
+            channel_key=body.channel_key,
+            channel_label=body.channel_label,
         )
         if worker and res["inserted"] > 0:
             worker.wake()

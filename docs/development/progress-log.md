@@ -110,3 +110,12 @@
 没做（如实记录）：
 - 本机没有安装 `gh` CLI，GitHub 仓库由私钥切换为 Public 及仓库名从 `JiuRecall` 改为 `Anima` 需在 GitHub Settings 页面手动点击确认。
 - 完整档案备份与恢复、真实长对话提取评测与 Docker 镜像待下一阶段。
+
+## 2026-12-09（续） · 概念对齐：独立多灵魂内核、跨群延续、遗忘/情感与语义化工作台
+
+做了什么：
+- 按用户核心纠偏重新对齐产品本体：每个角色与助手都是独立隔离的灵魂（不同灵魂互不互通），同一个灵魂跨群/跨平台通过 `soul_channels` 无缝延续记忆；个人基础名片仅按需显式递交。
+- 迁移 `0006_souls_affect_decay_channels.sql` + `SoulService`（`src/anima/core/services/souls.py`）：实现跨群/跨平台渠道绑定与路由、Ebbinghaus 自然遗忘衰减（铭刻 / 鲜活 / 淡化中 / 已沉睡）与唤醒强化、可追溯/锁定/一键回退的灵魂情感与独立印象演化，并接入 `DreamingService` 静默运行。
+- 升级 `RecallService` 与 `mcp_server.py`：落地「节能模式（Eco · ≤750 tokens 短上下文，跳过沉睡记忆）」与「深度思考模式（Deep · ≤3200 tokens 长上下文，向量+重排+沉睡唤醒+跨群历史原文）」上下文编译器，直接返回 `compiled_context`。
+- 彻底移除装饰性星图与浮动光球 Canvas，重构主界面为「独立灵魂工作台」（`webui/src/pages/Home.tsx`），保证每一个图标与视觉组件 1:1 映射真实后端功能。
+- 自动化测试增至 45 项全通过（含 `tests/test_souls_affect_decay_and_modes.py`），并在浏览器实测验证两灵魂彻底隔离、QQ 跨群渠道、情感演化回退、节能跳过沉睡 vs 深度唤醒沉睡记忆的上下文对比。

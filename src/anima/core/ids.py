@@ -64,6 +64,8 @@ PREFIXES = {
     "provider": "prv",
     "candidate": "cnd",
     "change_item": "chi",
+    "channel": "chn",
+    "affect": "aff",
 }
 
 

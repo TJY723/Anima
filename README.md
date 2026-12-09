@@ -17,7 +17,9 @@ Anima 是一个属于你自己的跨容器 AI 记忆与灵魂载体。你的长�
 
 | 能力 | 状态 |
 |---|---|
-| 灵魂风格 WebUI（「幽夜灵息」深色 / 「素瓷微光」浅色）：灵枢（有机呼吸灵息场 Canvas + 灵息唤起 + 全局灵息摘要 + 记忆潮汐）、灵境（筛选 / 脉络聚焦 / 细节抽屉）、按归属极简记忆、知识库、角色、容器中心、梦境、时间线、导入、快/深召回测试、模型与设置 | ✅ 已实现并通过 42 项测试与浏览器实测（[灵魂视觉语言](docs/design/soul-visual-language.md)） |
+| 独立多灵魂工作台（无装饰星图，图标与功能 1:1 映射）：左侧物理隔离呈现「角色灵魂」与「助手灵魂」及独立「我的基础名片（仅按需递交）」；单灵魂工作台集成身份与运行模式开关、跨群/跨平台记忆通道、可追溯情感与「TA 眼中的你」卡、四档遗忘清晰度列表、节能/深度双模上下文透视台 | ✅ 已实现并通过 45 项测试与浏览器实测（[设计原则](docs/design/soul-visual-language.md)） |
+| 跨群 / 跨平台连续记忆、真实遗忘唤醒与情感演化（`anima.core.services.souls`，迁移 0006）：同一灵魂绑定多个 QQ 群 / SillyTavern / MCP 渠道自动汇入不失忆，不同灵魂彻底隔离；Ebbinghaus 衰减曲线（铭刻 / 鲜活 / 淡化中 / 已沉睡）与唤醒强化；独立情感温度/信任度与「TA 眼中的你」静默演化、锁定与一键回退 | ✅ 已实现，有完整单元测试覆盖（`tests/test_souls_affect_decay_and_modes.py`） |
+| 节能模式（Eco · 快速回答）vs 深度思考模式（Deep · 精准回答）上下文编译：节能模式 ≤750 tokens 短上下文、纯本地毫秒检索、跳过沉睡记忆；深度思考模式 ≤3200 tokens 长上下文、Embedding 语义向量 + `/rerank` 重排 + 沉睡记忆唤醒 + 授权知识库 + 跨群历史原文回溯，直接输出可注入的 `compiled_context` | ✅ 已实现，贯通 WebUI 透视台、REST `/api/recall` 与 MCP `recall_memory` |
 | 容器感应、一键安全注入与灵魂胶囊：自动探测本机 Claude Code / Antigravity / Cursor / AstrBot / SillyTavern；写入 `mcpServers.anima` 前自动备份 `.anima.bak` 且不改动其他条目；为 ChatGPT / Claude / Gemini 网页端一键凝练可粘贴的「灵魂胶囊」 | ✅ 已实现，有单元测试与隔离沙盒实测（`tests/test_vessels.py`） |
 | 记忆核心与四层归属：区分「关于我（公用）」「角色对我的记忆」「角色设定」「容器/插件对我的记忆」、来源平台溯源、三轴事实状态、版本/纠正/锁定、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
 | 模型网关与免打扰梦境整理：OpenAI 兼容（DeepSeek / SiliconFlow / OpenRouter / LM Studio）与 Ollama 原生接口、Windows 凭据管理器加密存 Key、每日 Token 预算、出站审计 `egress_log`、静默自动提取与全局/主体滚动摘要、可退回变更集 | ✅ 已实现，有自动化测试与模拟网关实测（待在真实多月长对话上评测提取质量） |

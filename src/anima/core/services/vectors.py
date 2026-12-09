@@ -11,6 +11,7 @@ from __future__ import annotations
 from array import array
 import hashlib
 import math
+import threading
 from typing import Any, Iterable, Literal
 
 from anima.core.db import Database, utcnow
@@ -52,6 +53,8 @@ class VectorService:
     def __init__(self, db: Database, gateway: ModelGateway) -> None:
         self.db = db
         self.gateway = gateway
+        self._lock = threading.RLock()
+        self._cache: dict[tuple[str, str], dict[str, array]] = {}
 
     def stats(self) -> dict[str, Any]:
         mk = self.gateway.embedding_model_key()
@@ -132,6 +135,8 @@ class VectorService:
                         (target_kind, tid, used_mk, len(vec), pack_unit_vector(vec), ch, now),
                     )
                     indexed += 1
+            with self._lock:
+                self._cache.pop((target_kind, used_mk), None)
         return {"indexed": indexed, "skipped": skipped}
 
     def reindex_all(self) -> dict[str, Any]:
@@ -173,24 +178,34 @@ class VectorService:
         except ModelGatewayError:
             return None
 
+    def _load_bucket(self, target_kind: TargetKind, model_key: str) -> dict[str, array]:
+        key = (target_kind, model_key)
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return cached
+        rows = self.db.query(
+            "SELECT target_id, vector_blob FROM embeddings WHERE target_kind=? AND model_key=?",
+            (target_kind, model_key),
+        )
+        bucket = {r["target_id"]: unpack_vector(r["vector_blob"]) for r in rows}
+        with self._lock:
+            self._cache[key] = bucket
+        return bucket
+
     def score_candidates(self, target_kind: TargetKind, query_vec: array, model_key: str,
                          allowed_ids: Iterable[str]) -> dict[str, float]:
         ids = list(dict.fromkeys(allowed_ids))
         if not ids:
             return {}
+        bucket = self._load_bucket(target_kind, model_key)
         scores: dict[str, float] = {}
-        for i in range(0, len(ids), 400):
-            batch = ids[i:i + 400]
-            marks = ",".join("?" * len(batch))
-            rows = self.db.query(
-                f"SELECT target_id, vector_blob FROM embeddings"
-                f" WHERE target_kind=? AND model_key=? AND target_id IN ({marks})",
-                [target_kind, model_key, *batch],
-            )
-            for r in rows:
-                sim = dot(query_vec, unpack_vector(r["vector_blob"]))
+        for tid in ids:
+            vec = bucket.get(tid)
+            if vec is not None:
+                sim = dot(query_vec, vec)
                 if sim > 0:
-                    scores[r["target_id"]] = round(sim, 4)
+                    scores[tid] = round(sim, 4)
         return scores
 
     def delete_for(self, target_kind: TargetKind, target_ids: Iterable[str]) -> None:
@@ -203,3 +218,6 @@ class VectorService:
                 marks = ",".join("?" * len(batch))
                 c.execute(f"DELETE FROM embeddings WHERE target_kind=? AND target_id IN ({marks})",
                           [target_kind, *batch])
+        with self._lock:
+            for k in [k for k in self._cache if k[0] == target_kind]:
+                self._cache.pop(k, None)

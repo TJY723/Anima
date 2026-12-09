@@ -80,6 +80,29 @@ def mcp_cmd(args: argparse.Namespace) -> int:
     )
 
 
+def backup_cmd(args: argparse.Namespace) -> int:
+    from anima.core.instance import Anima
+
+    data_dir = Path(args.data_dir).expanduser().resolve()
+    with Anima.open(data_dir) as jr:
+        res = jr.archive.export_full_backup(args.output)
+    print(f"已创建全量备份：{res['path']}（{res['size']} bytes，含 {res['files_count']} 个文件校验）")
+    return 0
+
+
+def restore_cmd(args: argparse.Namespace) -> int:
+    from anima.core.services.archive import ArchiveService
+
+    # Standalone restore without needing an open source instance
+    target = Path(args.data_dir).expanduser().resolve()
+    svc = ArchiveService(
+        target, None, None, None, None, None, None, "", "", ""  # type: ignore[arg-type]
+    )
+    res = svc.restore_full_backup(args.archive, target, overwrite=args.overwrite)
+    print(f"已校验并恢复备份到：{res['restored_to']}（counts={res['counts']}）")
+    return 0
+
+
 def _version() -> str:
     import anima
     return anima.__version__
@@ -105,6 +128,17 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--platform", default="", help="来源平台名（默认同 --agent）")
     m.add_argument("--direct-data-dir", default=None, help="跳过 HTTP 直接打开数据目录（仅单进程排障使用）")
     m.set_defaults(func=mcp_cmd)
+
+    b = sub.add_parser("backup", help="导出整库一致性备份包（含 SHA-256 校验）")
+    b.add_argument("output", help="输出备份路径（如 ./anima-backup.zip）")
+    b.add_argument("--data-dir", default=str(default_data_dir()), help="源数据目录")
+    b.set_defaults(func=backup_cmd)
+
+    r = sub.add_parser("restore", help="从备份包校验并恢复 Anima 数据目录")
+    r.add_argument("archive", help="备份压缩包路径（.zip）")
+    r.add_argument("--data-dir", default=str(default_data_dir()), help="恢复目标目录")
+    r.add_argument("--overwrite", action="store_true", help="允许覆盖已有数据库")
+    r.set_defaults(func=restore_cmd)
 
     args = parser.parse_args(argv)
     return args.func(args)

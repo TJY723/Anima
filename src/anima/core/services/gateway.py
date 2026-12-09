@@ -30,17 +30,27 @@ ProviderKind = Literal["openai_compatible", "ollama"]
 ModelRole = Literal["extraction", "chat", "embedding", "rerank"]
 
 PROVIDER_PRESETS: list[dict[str, str]] = [
-    {"id": "deepseek", "name": "DeepSeek", "kind": "openai_compatible", "base_url": "https://api.deepseek.com/v1",
+    {"id": "deepseek", "name": "DeepSeek 官方", "kind": "openai_compatible", "base_url": "https://api.deepseek.com/v1",
      "suggested_model": "deepseek-chat"},
+    {"id": "siliconflow", "name": "硅基流动 SiliconFlow（含 BGE-M3 / Reranker）", "kind": "openai_compatible",
+     "base_url": "https://api.siliconflow.cn/v1", "suggested_model": "deepseek-ai/DeepSeek-V3"},
+    {"id": "dashscope", "name": "阿里云百炼（Qwen 通义千问）", "kind": "openai_compatible",
+     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "suggested_model": "qwen-turbo"},
+    {"id": "zhipu", "name": "智谱 BigModel（含轻量 GLM-Flash）", "kind": "openai_compatible",
+     "base_url": "https://open.bigmodel.cn/api/paas/v4", "suggested_model": "glm-4-flash"},
+    {"id": "ark", "name": "火山方舟（豆包 Doubao）", "kind": "openai_compatible",
+     "base_url": "https://ark.cn-beijing.volces.com/api/v3", "suggested_model": "doubao-1-5-lite-32k"},
+    {"id": "moonshot", "name": "Moonshot（Kimi）", "kind": "openai_compatible",
+     "base_url": "https://api.moonshot.cn/v1", "suggested_model": "moonshot-v1-8k"},
+    {"id": "minimax", "name": "MiniMax", "kind": "openai_compatible",
+     "base_url": "https://api.minimax.chat/v1", "suggested_model": "MiniMax-Text-01"},
     {"id": "openai", "name": "OpenAI", "kind": "openai_compatible", "base_url": "https://api.openai.com/v1",
      "suggested_model": "gpt-4o-mini"},
     {"id": "openrouter", "name": "OpenRouter", "kind": "openai_compatible", "base_url": "https://openrouter.ai/api/v1",
      "suggested_model": "deepseek/deepseek-chat"},
-    {"id": "siliconflow", "name": "SiliconFlow（硅基流动）", "kind": "openai_compatible",
-     "base_url": "https://api.siliconflow.cn/v1", "suggested_model": "deepseek-ai/DeepSeek-V3"},
     {"id": "lmstudio", "name": "LM Studio（本机）", "kind": "openai_compatible", "base_url": "http://127.0.0.1:1234/v1",
      "suggested_model": "local-model"},
-    {"id": "ollama", "name": "Ollama（本机）", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
+    {"id": "ollama", "name": "Ollama（本机零外发）", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
      "suggested_model": "qwen2.5:7b"},
 ]
 
@@ -52,6 +62,8 @@ DEFAULT_DREAMING_POLICY: dict[str, Any] = {
     "auto_admit_confidence": 0.80,
     "nightly_enabled": False,
     "schedule_hour": 3,
+    "off_peak_only": False,          # prefer off-peak 50% discount windows (night/weekend)
+    "fallback_to_eco_on_budget": True,
 }
 
 
@@ -134,6 +146,68 @@ class ModelGateway:
                 d["key_hint"] = mask_key(secret)
             out.append(d)
         return out
+
+    def cost_summary(self, *, days: int = 30) -> dict[str, Any]:
+        """Aggregate real egress_log token counts and estimate RMB cost transparently."""
+        from datetime import datetime, timedelta, timezone
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")
+        rows = self.db.query(
+            "SELECT provider, model, purpose, COALESCE(SUM(tokens_in), 0) AS tin,"
+            " COALESCE(SUM(tokens_out), 0) AS tout, COUNT(*) AS calls"
+            " FROM egress_log WHERE at >= ? AND status='ok'"
+            " GROUP BY provider, model, purpose ORDER BY (tin + tout) DESC",
+            (cutoff,),
+        )
+
+        # Conservative reference rates (RMB per 1M tokens: (input_rmb, output_rmb))
+        def _rate(prov: str, model: str, purpose: str) -> tuple[float, float]:
+            m = model.lower()
+            p = prov.lower()
+            if "ollama" in p or "lm studio" in p or "127.0.0.1" in p or "localhost" in p:
+                return (0.0, 0.0)
+            if "bge" in m or "rerank" in m or "embed" in purpose:
+                return (0.07, 0.0)
+            if "flash" in m or "lite" in m or "turbo" in m:
+                return (0.4, 1.2)
+            if "deepseek" in m:
+                return (1.5, 6.0)
+            return (1.5, 4.5)
+
+        total_in = 0
+        total_out = 0
+        total_calls = 0
+        est_rmb = 0.0
+        breakdown = []
+        for r in rows:
+            tin, tout, calls = int(r["tin"]), int(r["tout"]), int(r["calls"])
+            ri, ro = _rate(r["provider"], r["model"], r["purpose"])
+            cost = (tin / 1_000_000.0) * ri + (tout / 1_000_000.0) * ro
+            total_in += tin
+            total_out += tout
+            total_calls += calls
+            est_rmb += cost
+            breakdown.append({
+                "provider": r["provider"],
+                "model": r["model"],
+                "purpose": r["purpose"],
+                "tokens_in": tin,
+                "tokens_out": tout,
+                "calls": calls,
+                "estimated_rmb": round(cost, 4),
+            })
+
+        return {
+            "days": days,
+            "calls": total_calls,
+            "tokens_in": total_in,
+            "tokens_out": total_out,
+            "total_tokens": total_in + total_out,
+            "estimated_rmb": round(est_rmb, 4),
+            "zero_cost_local": est_rmb == 0.0,
+            "note": "基于实际出站 Token 与公开参考费率估算，本地 Ollama / 纯本地 Eco 模式不产生费用。",
+            "breakdown": breakdown,
+        }
 
     def get_provider(self, provider_id: str) -> dict[str, Any]:
         row = self.db.query_one("SELECT * FROM model_providers WHERE id=?", (provider_id,))
@@ -269,6 +343,10 @@ class ModelGateway:
             if not (0 <= hr <= 23):
                 raise PolicyViolation("定时整理小时数需在 0 到 23 之间")
             cur["schedule_hour"] = hr
+        if "off_peak_only" in changes:
+            cur["off_peak_only"] = bool(changes["off_peak_only"])
+        if "fallback_to_eco_on_budget" in changes:
+            cur["fallback_to_eco_on_budget"] = bool(changes["fallback_to_eco_on_budget"])
         with self.db.tx() as c:
             c.execute(
                 "INSERT INTO settings(key, value_json, updated_at) VALUES ('dreaming.policy',?,?)"
@@ -310,6 +388,68 @@ class ModelGateway:
             d["item_refs"] = json.loads(d.pop("item_refs_json") or "[]")
             out.append(d)
         return out
+
+    def cost_summary(self, *, days: int = 30) -> dict[str, Any]:
+        """Aggregate real egress_log token counts and estimate RMB cost transparently."""
+        from datetime import datetime, timedelta, timezone
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")
+        rows = self.db.query(
+            "SELECT provider, model, purpose, COALESCE(SUM(tokens_in), 0) AS tin,"
+            " COALESCE(SUM(tokens_out), 0) AS tout, COUNT(*) AS calls"
+            " FROM egress_log WHERE at >= ? AND status='ok'"
+            " GROUP BY provider, model, purpose ORDER BY (tin + tout) DESC",
+            (cutoff,),
+        )
+
+        # Conservative reference rates (RMB per 1M tokens: (input_rmb, output_rmb))
+        def _rate(prov: str, model: str, purpose: str) -> tuple[float, float]:
+            m = model.lower()
+            p = prov.lower()
+            if "ollama" in p or "lm studio" in p or "127.0.0.1" in p or "localhost" in p:
+                return (0.0, 0.0)
+            if "bge" in m or "rerank" in m or "embed" in purpose:
+                return (0.07, 0.0)
+            if "flash" in m or "lite" in m or "turbo" in m:
+                return (0.4, 1.2)
+            if "deepseek" in m:
+                return (1.5, 6.0)
+            return (1.5, 4.5)
+
+        total_in = 0
+        total_out = 0
+        total_calls = 0
+        est_rmb = 0.0
+        breakdown = []
+        for r in rows:
+            tin, tout, calls = int(r["tin"]), int(r["tout"]), int(r["calls"])
+            ri, ro = _rate(r["provider"], r["model"], r["purpose"])
+            cost = (tin / 1_000_000.0) * ri + (tout / 1_000_000.0) * ro
+            total_in += tin
+            total_out += tout
+            total_calls += calls
+            est_rmb += cost
+            breakdown.append({
+                "provider": r["provider"],
+                "model": r["model"],
+                "purpose": r["purpose"],
+                "tokens_in": tin,
+                "tokens_out": tout,
+                "calls": calls,
+                "estimated_rmb": round(cost, 4),
+            })
+
+        return {
+            "days": days,
+            "calls": total_calls,
+            "tokens_in": total_in,
+            "tokens_out": total_out,
+            "total_tokens": total_in + total_out,
+            "estimated_rmb": round(est_rmb, 4),
+            "zero_cost_local": est_rmb == 0.0,
+            "note": "基于实际出站 Token 与公开参考费率估算，本地 Ollama / 纯本地 Eco 模式不产生费用。",
+            "breakdown": breakdown,
+        }
 
     def egress_for_item(self, item_id: str, extra_ids: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Return outbound LLM calls that included ``item_id`` (or any of its source event IDs)."""

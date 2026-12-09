@@ -171,11 +171,12 @@ class MemoryService:
 
     def search(self, reader_id: str, query: str, *, limit: int = 10,
                namespaces: list[str] | None = None, realms: list[str] | None = None,
-               include_expired: bool = False) -> list[dict[str, Any]]:
-        """Lexical baseline search restricted to the reader's readable namespaces.
+               include_expired: bool = False,
+               allowed_visibilities: tuple[str, ...] | None = None,
+               log_access: bool = True) -> list[dict[str, Any]]:
+        """Lexical baseline search restricted to the reader's readable namespaces & audience visibility.
 
-        Permission filtering happens in SQL before any ranking (no post-filter leaks).
-        Each hit carries an explanation: namespace, matched score, and why it passed filters.
+        Permission and audience visibility filtering happen in SQL before any ranking.
         """
         readable = set(self.permissions.readable_namespaces(reader_id))
         scope = [n for n in (namespaces or readable) if n in readable]
@@ -189,6 +190,9 @@ class MemoryService:
         if realms:
             where.append(f"m.realm IN ({','.join('?' * len(realms))})")
             params.extend(realms)
+        if allowed_visibilities:
+            where.append(f"m.visibility IN ({','.join('?' * len(allowed_visibilities))})")
+            params.extend(allowed_visibilities)
 
         candidates: dict[str, dict[str, Any]] = {}
         expr = textsearch.trigram_match_expr(query)
@@ -198,26 +202,25 @@ class MemoryService:
                 " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
                 " FROM memories_fts f JOIN memories m ON m.rowid=f.rowid"
                 " JOIN namespaces n ON n.id=m.namespace_id LEFT JOIN principals p ON p.id=n.owner_principal_id"
-                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} LIMIT 500",
+                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} LIMIT 120",
                 [expr, *params],
             ):
                 candidates[r["id"]] = dict(r)
-        # Trigrams miss Chinese queries whose words are split differently in the memory
-        # ("初雪散步" vs "初雪那天去散步"), and two-character words never hit a trigram index.
-        # When trigram recall is thin, add LIKE candidates for short terms and query bigrams.
-        like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
-        if len(candidates) < limit * 3:
-            like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
-        for term in list(dict.fromkeys(like_terms))[:16]:
-            for r in self.db.query(
-                "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
-                " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
-                " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
-                f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE m.content LIKE ? AND {' AND '.join(where)}"
-                " LIMIT 200",
-                [f"%{term}%", *params],
-            ):
-                candidates.setdefault(r["id"], dict(r))
+        # Skip expensive LIKE fallback whenever trigram already yielded a strong candidate pool.
+        if len(candidates) < max(6, limit * 2):
+            like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
+            if len(candidates) < limit:
+                like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
+            for term in list(dict.fromkeys(like_terms))[:8]:
+                for r in self.db.query(
+                    "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
+                    " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
+                    " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
+                    f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE m.content LIKE ? AND {' AND '.join(where)}"
+                    " LIMIT 80",
+                    [f"%{term}%", *params],
+                ):
+                    candidates.setdefault(r["id"], dict(r))
 
         hits = []
         for row in candidates.values():
@@ -237,8 +240,13 @@ class MemoryService:
             hits.append(row)
         hits.sort(key=lambda h: h["score"], reverse=True)
         hits = hits[:limit]
-        for h in hits:
-            self._log_access(reader_id, "recall", h["id"])
+        if log_access and hits:
+            with self.db.tx() as c:
+                now = utcnow()
+                c.executemany(
+                    "INSERT INTO access_log(id, principal_id, action, target_kind, target_id, at) VALUES (?,?,?,?,?,?)",
+                    [(new_id("access"), reader_id, "recall", "memory", h["id"], now) for h in hits],
+                )
         return hits
 
     def _log_access(self, principal_id: str, action: str, memory_id: str) -> None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
@@ -44,6 +45,8 @@ class DigestService:
         self.db = db
         self.gateway = gateway
         self.global_namespace_id = global_namespace_id
+        self._lock = threading.RLock()
+        self._mem_cache: dict[str, dict[str, Any]] = {}
 
     def _scope_meta(self, scope_kind: ScopeKind, scope_id: str) -> tuple[str, list[str], str]:
         """Return (canonical_scope_id, namespace_ids, subject_label)."""
@@ -88,12 +91,30 @@ class DigestService:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
     def get(self, scope_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            cached = self._mem_cache.get(scope_id)
+            if cached is not None:
+                return dict(cached)
         row = self.db.query_one("SELECT * FROM digests WHERE scope_id=?", (scope_id,))
         if not row:
             return None
         d = dict(row)
         d["highlights"] = json.loads(d.pop("highlights_json") or "[]")
-        return d
+        with self._lock:
+            self._mem_cache[scope_id] = d
+        return dict(d)
+
+    def get_or_local(self, scope_kind: ScopeKind, scope_id: str = "global") -> dict[str, Any]:
+        """O(1) hotpath digest read: returns cached row without rescanning 60 memories on every recall."""
+        cid = "snapshot" if (scope_kind == "global" and scope_id == "snapshot") else ("global" if scope_kind == "global" else scope_id)
+        existing = self.get(cid)
+        if existing:
+            return existing
+        return self.refresh(scope_kind, scope_id, use_llm=False)
+
+    def invalidate(self, scope_id: str) -> None:
+        with self._lock:
+            self._mem_cache.pop(scope_id, None)
 
     def list_all(self) -> dict[str, dict[str, Any]]:
         rows = self.db.query("SELECT * FROM digests")
@@ -141,6 +162,7 @@ class DigestService:
                 (cid, scope_kind, summary, json.dumps(highlights, ensure_ascii=False),
                  len(mems), src_hash, gen, now),
             )
+        self.invalidate(cid)
         return self.get(cid) or {}
 
     def refresh_for_namespace(self, namespace_id: str, *, use_llm: bool = True) -> dict[str, Any] | None:

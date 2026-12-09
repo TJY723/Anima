@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-title Anima Anima
+title Anima
 
 rem ---- find uv (https://docs.astral.sh/uv/) ----
 set "UV=uv"

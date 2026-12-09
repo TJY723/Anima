@@ -4,7 +4,24 @@
 
 ## [未发布]
 
-### 重大变更与重塑
+### M0 数据安全基线 & M1 模块化灵魂底座（2026-12-10）
+- **数据安全、全量热备与 `.anima` 开放灵魂归档（`anima.core.services.archive` + `anima backup` / `anima restore`）**：
+  - 实现 SQLite 在线一致性热备份与 SHA-256 + `PRAGMA integrity_check` 校验恢复，接通 WebUI「模型与设置」一键导出下载。
+  - 实现单灵魂 `.anima` ZIP 归档导入导出：支持 `private_full`（完整个人迁移包，含记忆/渠道/情感/意志目标）与 `share_sanitized`（公开发布脱敏包，自动剥离 `visibility=private` 私密记忆与隐私记录，内置人类可读 `readable/SOUL.md` 与 `readable/MEMORIES.md`）。
+- **模块化灵魂架构、预设体系与意志模块（`core/modules.py` + 迁移 0007）**：
+  - 将权限隔离、隐私边界、数据主权与审计（`egress_log` / `access_log` / 备份恢复）确立为**不可关闭的基础设施**；其余 8 项灵魂能力拆分为声明依赖闭环的可独立启停模块，并提供 `memory_only`、`pro_assistant`、`creative_lore`、`full_soul`、`app_backend` 5 套预设。
+  - 新增独立可选**意志模块（`will`）**：支持 `goal` / `proactive_intent` / `preference` 长期条目与 `passive` / `suggest` / `proactive` 三档自主度配置，并与价值观/自我叙事（`values_self`）共同参与上下文编译。
+- **四层记忆作用域与 SQL 场景门控（Audience Gate）**：
+  - 区分公共用户记忆（`global`）、项目共享记忆（`project`）、灵魂专属记忆（`character` / `agent`）与情境私密记忆（`visibility=private`）。
+  - `MemoryService.search` 与 `RecallService` 在 SQL 查询层强制过滤 `visibility`，在 `group` / `public` 场景物理阻断私密记忆并记录 `blocked_private_count`；`mode=auto` 支持遇到追问线索或沉睡记忆时自动从节能升级至深度模式。
+- **内置轻量灵魂交互体验台与渐进披露 WebUI**：
+  - 新增 `POST /api/souls/{sid}/simulate`，无需外部宿主即可在 WebUI「交互体验台」切换场景（私聊/群聊/公开）与模式（自动/节能/深度），实时预览编排上下文与决策证据（阻断私密条数、自动升级、唤醒条数、意志自主度）。
+  - 主界面重构为「记忆与状态 / 交互体验台 / 模块与迁移」渐进披露架构：纯记忆助手（`memory_only`）保持极简界面，完整灵魂才展开人格、情感与意志能力；支持 4 层作用域徽标与共享项目记忆呈现。
+- **国内模型生态与检索热路径 4 倍性能优化**：
+  - 新增阿里云百炼 DashScope、智谱 BigModel、火山方舟 Doubao、Moonshot Kimi、MiniMax、Cherry Studio 探测预设，加入 30 天 RMB 费用监控、夜间错峰与超预算自动降级节能模式；保留 `benchmarks/bench_core.py` 永久基准脚本。
+  - 引入摘要 O(1) 内存缓存、向量分桶缓存与 FTS5 命中跳过 `LIKE` 兜底，将 5k 规模节能模式检索从 `52.12 ms` 优化至 **`13.06 ms`**（1k 规模 `5.06 ms`）。
+
+### 重大变更与重塑（早期 Anima 重构）
 - **多灵魂独立架构、跨群渠道延续、真实遗忘唤醒、情感演化与双模上下文编译（迁移 0006 + `SoulService`）**：
   - 确立「每个角色/助手都是独立隔离的灵魂，同一灵魂跨群/跨平台延续记忆，不同灵魂彼此不互通」核心模型；新增 `soul_profiles`、`soul_affect_history`、`soul_channels` 及 `memories` 遗忘/情感/渠道字段。
   - 实现 Ebbinghaus 记忆自然衰减与唤醒强化引擎（铭刻常驻 / 鲜活清晰 / 正在淡化 / 已沉睡），支持手动唤醒与深度检索自动唤醒。

@@ -23,6 +23,7 @@ from typing import Any, Literal
 from anima.core.db import Database, utcnow
 from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
 from anima.core.ids import new_id
+from anima.core.modules import SOUL_PRESETS, default_modules_for_preset, resolve_modules
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
@@ -157,30 +158,40 @@ class SoulService:
             raise NotFound(soul_id)
         is_char = p["kind"] == "character"
         soul_type: SoulType = "character" if is_char else "assistant"
+        preset = "full_soul" if is_char else "pro_assistant"
+        modules = default_modules_for_preset(preset)
+        default_mode = SOUL_PRESETS[preset]["default_mode"]
+        if default_mode not in ("eco", "deep"):
+            default_mode = "eco"
         now = utcnow()
         mood = "平静" if is_char else "专注"
         note = "静静等待下一次对话。" if is_char else "随时待命，按你的习惯协同工作。"
         warmth = 0.60 if is_char else 0.45
         trust = 0.62 if is_char else 0.65
-        affect_enabled = 1 if is_char else 0
+        affect_enabled = int(bool(modules.get("affect", is_char)))
+        will_autonomy = SOUL_PRESETS[preset]["will_autonomy"]
         with self.db.tx() as c:
             c.execute(
                 "INSERT OR IGNORE INTO soul_profiles"
                 " (principal_id, soul_type, default_mode, affect_enabled, mood, mood_note,"
-                "  warmth, trust, impression, affect_locked, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (soul_id, soul_type, "eco", affect_enabled, mood, note, warmth, trust, "", 0, now),
+                "  warmth, trust, impression, affect_locked, preset, modules_json,"
+                "  core_values_json, self_narrative, will_autonomy, updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    soul_id, soul_type, default_mode, affect_enabled, mood, note,
+                    warmth, trust, "", 0, preset, json.dumps(modules, ensure_ascii=False),
+                    "[]", "", will_autonomy, now,
+                ),
             )
-            # Also backfill an initial channel for agents from their primary platform if none exists.
             if not is_char:
                 ag = c.execute("SELECT slug, platform FROM agents WHERE id=?", (soul_id,)).fetchone()
                 if ag:
                     plat = normalize_platform(ag["platform"])
                     c.execute(
                         "INSERT OR IGNORE INTO soul_channels"
-                        " (id, principal_id, platform, channel_key, label, last_active_at, message_count, created_at)"
-                        " VALUES (?,?,?,?,?,?,?,?)",
-                        (new_id("channel"), soul_id, plat, f"default:{ag['slug']}", f"{p['display_name']}（默认通道）", now, 0, now),
+                        " (id, principal_id, platform, channel_key, label, audience, last_active_at, message_count, created_at)"
+                        " VALUES (?,?,?,?,?,?,?,?,?)",
+                        (new_id("channel"), soul_id, plat, f"default:{ag['slug']}", f"{p['display_name']}（默认通道）", "dm", now, 0, now),
                     )
         return dict(self.db.query_one("SELECT * FROM soul_profiles WHERE principal_id=?", (soul_id,)))
 
@@ -229,7 +240,7 @@ class SoulService:
             desc = str(ch["persona"].get("description") or ch["persona"].get("personality") or "")
             platform = channels[0]["platform"] if channels else "sillytavern"
             category = "character"
-            digest = self.digests.refresh("character", soul_id, use_llm=False)
+            digest = self.digests.get_or_local("character", soul_id)
             extra = {
                 "persona": ch["persona"],
                 "persona_version": ch["persona_version"],
@@ -243,12 +254,33 @@ class SoulService:
             desc = ag["description"]
             platform = ag["platform"]
             category = ag["category"]
-            digest = self.digests.refresh("agent", soul_id, use_llm=False)
+            digest = self.digests.get_or_local("agent", soul_id)
             extra = {
                 "slug": ag["slug"],
                 "namespace_id": ag["namespace_id"],
                 "last_seen_at": ag["last_seen_at"],
             }
+
+        preset = prof.get("preset") or ("full_soul" if soul_type == "character" else "pro_assistant")
+        if preset not in SOUL_PRESETS:
+            preset = "full_soul"
+        raw_mods = json.loads(prof.get("modules_json") or "{}")
+        # Respect legacy affect_enabled flag if modules_json was still empty
+        if not raw_mods:
+            raw_mods = default_modules_for_preset(preset)
+            raw_mods["affect"] = bool(prof["affect_enabled"])
+        modules = resolve_modules(raw_mods, None, preset=preset)
+        core_values = json.loads(prof.get("core_values_json") or "[]")
+        will_goals = self.list_goals(soul_id) if modules.get("will") else []
+        will_autonomy = prof.get("will_autonomy") or "suggest"
+
+        readable_ns = set(self.permissions.readable_namespaces(soul_id))
+        own_set = set(own_ns)
+        shared_project_ns = [
+            r["id"]
+            for r in self.db.query("SELECT id FROM namespaces WHERE kind='project'")
+            if r["id"] in readable_ns and r["id"] not in own_set
+        ]
 
         impression = prof["impression"] or (digest.get("summary") or "")
         out: dict[str, Any] = {
@@ -258,10 +290,20 @@ class SoulService:
             "platform": platform,
             "category": category,
             "description": desc,
+            "preset": preset,
+            "modules": modules,
             "default_mode": prof["default_mode"],
-            "affect_enabled": bool(prof["affect_enabled"]),
+            "affect_enabled": bool(modules.get("affect", prof["affect_enabled"])),
             "share_global": share_global,
             "own_namespace_ids": own_ns,
+            "shared_project_namespace_ids": shared_project_ns,
+            "core_values": core_values,
+            "self_narrative": prof.get("self_narrative") or "",
+            "will": {
+                "enabled": bool(modules.get("will")),
+                "autonomy": will_autonomy,
+                "goals": will_goals,
+            },
             "affect": {
                 "mood": prof["mood"],
                 "mood_note": prof["mood_note"],
@@ -304,8 +346,14 @@ class SoulService:
             sets.append("default_mode=?")
             params.append(default_mode)
         if affect_enabled is not None:
+            prof = self.ensure_profile(soul_id)
+            cur_mods = json.loads(prof.get("modules_json") or "{}")
+            preset = prof.get("preset") or "full_soul"
+            resolved = resolve_modules(cur_mods, {"affect": bool(affect_enabled)}, preset=preset)
             sets.append("affect_enabled=?")
-            params.append(int(bool(affect_enabled)))
+            params.append(int(bool(resolved["affect"])))
+            sets.append("modules_json=?")
+            params.append(json.dumps(resolved, ensure_ascii=False))
         if sets:
             sets.append("updated_at=?")
             params.append(utcnow())
@@ -318,6 +366,195 @@ class SoulService:
             else:
                 self.permissions.revoke(soul_id, self.global_namespace_id)
         return self.get_soul(soul_id)
+
+    def update_modules(
+        self,
+        soul_id: str,
+        *,
+        preset: str | None = None,
+        modules: dict[str, bool] | None = None,
+    ) -> dict[str, Any]:
+        """Switch preset and/or toggle individual cognitive modules with strict dependency closure."""
+        prof = self.ensure_profile(soul_id)
+        next_preset = prof.get("preset") or "full_soul"
+        if preset is not None:
+            if preset not in SOUL_PRESETS:
+                raise PolicyViolation(f"未知灵魂预设：{preset}")
+            next_preset = preset
+            current_mods = default_modules_for_preset(next_preset)
+        else:
+            current_mods = json.loads(prof.get("modules_json") or "{}") or default_modules_for_preset(next_preset)
+
+        resolved = resolve_modules(current_mods, modules, preset=next_preset)
+        will_autonomy = (
+            SOUL_PRESETS[next_preset]["will_autonomy"]
+            if preset is not None
+            else (prof.get("will_autonomy") or "suggest")
+        )
+        with self.db.tx() as c:
+            c.execute(
+                "UPDATE soul_profiles SET preset=?, modules_json=?, affect_enabled=?, will_autonomy=?, updated_at=?"
+                " WHERE principal_id=?",
+                (next_preset, json.dumps(resolved, ensure_ascii=False), int(bool(resolved["affect"])),
+                 will_autonomy, utcnow(), soul_id),
+            )
+        return self.get_soul(soul_id)
+
+    def update_values_and_self(
+        self,
+        soul_id: str,
+        *,
+        core_values: list[dict[str, Any]] | None = None,
+        self_narrative: str | None = None,
+        will_autonomy: str | None = None,
+    ) -> dict[str, Any]:
+        prof = self.ensure_profile(soul_id)
+        sets: list[str] = []
+        params: list[Any] = []
+        if core_values is not None:
+            cleaned: list[dict[str, Any]] = []
+            for idx, v in enumerate(core_values[:12]):
+                if isinstance(v, str):
+                    rule = v.strip()[:160]
+                    if rule:
+                        cleaned.append({"id": f"val_{idx + 1}", "rule": rule, "priority": 0.8, "locked": False})
+                elif isinstance(v, dict) and str(v.get("rule", "")).strip():
+                    cleaned.append({
+                        "id": str(v.get("id") or f"val_{idx + 1}"),
+                        "rule": str(v["rule"]).strip()[:160],
+                        "priority": max(0.1, min(1.0, float(v.get("priority", 0.8)))),
+                        "locked": bool(v.get("locked", False)),
+                    })
+            sets.append("core_values_json=?")
+            params.append(json.dumps(cleaned, ensure_ascii=False))
+        if self_narrative is not None:
+            sets.append("self_narrative=?")
+            params.append(self_narrative.strip()[:400])
+        if will_autonomy is not None:
+            if will_autonomy not in ("passive", "suggest", "proactive"):
+                raise PolicyViolation(f"未知自主度级别：{will_autonomy}")
+            sets.append("will_autonomy=?")
+            params.append(will_autonomy)
+        if sets:
+            sets.append("updated_at=?")
+            params.append(utcnow())
+            params.append(soul_id)
+            with self.db.tx() as c:
+                c.execute(f"UPDATE soul_profiles SET {', '.join(sets)} WHERE principal_id=?", tuple(params))
+        return self.get_soul(soul_id)
+
+    # ------------------------------------------------------------------ Will module (goals, intentions, preferences)
+
+    def set_will_autonomy(self, soul_id: str, autonomy: Literal["passive", "suggest", "proactive"]) -> dict[str, Any]:
+        return self.update_values_and_self(soul_id, will_autonomy=autonomy)
+
+    def list_goals(self, soul_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
+        if status:
+            rows = self.db.query(
+                "SELECT * FROM soul_goals WHERE principal_id=? AND status=? ORDER BY priority DESC, created_at DESC",
+                (soul_id, status),
+            )
+        else:
+            rows = self.db.query(
+                "SELECT * FROM soul_goals WHERE principal_id=? ORDER BY"
+                " CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, priority DESC, created_at DESC",
+                (soul_id,),
+            )
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["locked"] = bool(d["locked"])
+            out.append(d)
+        return out
+
+    def create_goal(
+        self,
+        soul_id: str,
+        *,
+        kind: Literal["goal", "intention", "preference"] = "goal",
+        title: str,
+        detail: str = "",
+        priority: float = 0.6,
+        autonomy_hint: Literal["passive", "suggest", "proactive"] = "suggest",
+        locked: bool = False,
+    ) -> dict[str, Any]:
+        self.ensure_profile(soul_id)
+        if kind not in ("goal", "intention", "preference"):
+            raise PolicyViolation(f"未知意志项类型：{kind}")
+        if autonomy_hint not in ("passive", "suggest", "proactive"):
+            raise PolicyViolation(f"未知自主度提示：{autonomy_hint}")
+        clean_title = title.strip()[:120]
+        if not clean_title:
+            raise PolicyViolation("目标或意图标题不能为空")
+        gid, now = new_id("goal"), utcnow()
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO soul_goals"
+                " (id, principal_id, kind, title, detail, status, priority, autonomy_hint, locked, created_at, updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (gid, soul_id, kind, clean_title, detail.strip()[:300], "active",
+                 max(0.1, min(1.0, float(priority))), autonomy_hint, int(bool(locked)), now, now),
+            )
+        row = dict(self.db.query_one("SELECT * FROM soul_goals WHERE id=?", (gid,)))
+        row["locked"] = bool(row["locked"])
+        return row
+
+    def update_goal(
+        self,
+        soul_id: str,
+        goal_id: str,
+        *,
+        title: str | None = None,
+        detail: str | None = None,
+        status: Literal["active", "paused", "completed", "dismissed"] | None = None,
+        priority: float | None = None,
+        autonomy_hint: Literal["passive", "suggest", "proactive"] | None = None,
+        locked: bool | None = None,
+    ) -> dict[str, Any]:
+        cur = self.db.query_one("SELECT * FROM soul_goals WHERE id=? AND principal_id=?", (goal_id, soul_id))
+        if not cur:
+            raise NotFound(goal_id)
+        sets: list[str] = []
+        params: list[Any] = []
+        if title is not None and title.strip():
+            sets.append("title=?")
+            params.append(title.strip()[:120])
+        if detail is not None:
+            sets.append("detail=?")
+            params.append(detail.strip()[:300])
+        if status is not None:
+            if status not in ("active", "paused", "completed", "dismissed"):
+                raise PolicyViolation(f"未知状态：{status}")
+            sets.append("status=?")
+            params.append(status)
+        if priority is not None:
+            sets.append("priority=?")
+            params.append(max(0.1, min(1.0, float(priority))))
+        if autonomy_hint is not None:
+            if autonomy_hint not in ("passive", "suggest", "proactive"):
+                raise PolicyViolation(f"未知自主度提示：{autonomy_hint}")
+            sets.append("autonomy_hint=?")
+            params.append(autonomy_hint)
+        if locked is not None:
+            sets.append("locked=?")
+            params.append(int(bool(locked)))
+        if sets:
+            sets.append("updated_at=?")
+            params.append(utcnow())
+            params.extend([goal_id, soul_id])
+            with self.db.tx() as c:
+                c.execute(f"UPDATE soul_goals SET {', '.join(sets)} WHERE id=? AND principal_id=?", tuple(params))
+        row = dict(self.db.query_one("SELECT * FROM soul_goals WHERE id=?", (goal_id,)))
+        row["locked"] = bool(row["locked"])
+        return row
+
+    def delete_goal(self, soul_id: str, goal_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT id FROM soul_goals WHERE id=? AND principal_id=?", (goal_id, soul_id))
+        if not row:
+            raise NotFound(goal_id)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM soul_goals WHERE id=? AND principal_id=?", (goal_id, soul_id))
+        return {"deleted": True, "id": goal_id}
 
     # ------------------------------------------------------------------ cross-platform / cross-group channels
 
@@ -335,9 +572,12 @@ class SoulService:
         channel_key: str,
         label: str = "",
         *,
+        audience: Literal["dm", "group", "public"] = "dm",
         increment_messages: int = 0,
     ) -> dict[str, Any]:
         self.ensure_profile(soul_id)
+        if audience not in ("dm", "group", "public"):
+            raise PolicyViolation(f"未知渠道受众类型：{audience}")
         plat = normalize_platform(platform)
         key = channel_key.strip()[:96]
         if not key:
@@ -351,8 +591,8 @@ class SoulService:
         if existing:
             with self.db.tx() as c:
                 c.execute(
-                    "UPDATE soul_channels SET label=?, last_active_at=?, message_count=message_count+? WHERE id=?",
-                    (clean_label if label.strip() else existing["label"], now, max(0, increment_messages), existing["id"]),
+                    "UPDATE soul_channels SET label=?, audience=?, last_active_at=?, message_count=message_count+? WHERE id=?",
+                    (clean_label if label.strip() else existing["label"], audience, now, max(0, increment_messages), existing["id"]),
                 )
             return dict(self.db.query_one("SELECT * FROM soul_channels WHERE id=?", (existing["id"],)))
 
@@ -360,9 +600,9 @@ class SoulService:
         with self.db.tx() as c:
             c.execute(
                 "INSERT INTO soul_channels"
-                " (id, principal_id, platform, channel_key, label, last_active_at, message_count, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (cid, soul_id, plat, key, clean_label, now, max(0, increment_messages), now),
+                " (id, principal_id, platform, channel_key, label, audience, last_active_at, message_count, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (cid, soul_id, plat, key, clean_label, audience, now, max(0, increment_messages), now),
             )
         return dict(self.db.query_one("SELECT * FROM soul_channels WHERE id=?", (cid,)))
 
@@ -541,6 +781,10 @@ class SoulService:
         """
         now_dt = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
         if soul_id:
+            prof = self.ensure_profile(soul_id)
+            mods = resolve_modules(json.loads(prof.get("modules_json") or "{}"), preset=prof.get("preset") or "full_soul")
+            if not mods.get("forgetting", True):
+                return {"scanned": 0, "decayed": 0, "newly_fading": 0, "newly_dormant": 0}
             _, ns_ids, _ = self._soul_namespaces(soul_id)
             ph = ",".join("?" * len(ns_ids))
             rows = self.db.query(
@@ -550,11 +794,23 @@ class SoulService:
                 tuple(ns_ids),
             )
         else:
+            # Skip memories belonging to souls that explicitly disabled the forgetting module.
+            disabled_ns: set[str] = set()
+            for r_prof in self.db.query("SELECT principal_id, preset, modules_json FROM soul_profiles"):
+                mods = resolve_modules(json.loads(r_prof["modules_json"] or "{}"), preset=r_prof["preset"] or "full_soul")
+                if not mods.get("forgetting", True):
+                    try:
+                        _, ns_list, _ = self._soul_namespaces(r_prof["principal_id"])
+                        disabled_ns.update(ns_list)
+                    except NotFound:
+                        pass
             rows = self.db.query(
-                "SELECT id, importance, stability, activation, pinned, locked, recall_count,"
+                "SELECT id, namespace_id, importance, stability, activation, pinned, locked, recall_count,"
                 " emotion_intensity, last_recalled_at, updated_at, created_at"
                 " FROM memories WHERE deleted_at IS NULL"
             )
+            if disabled_ns:
+                rows = [r for r in rows if r["namespace_id"] not in disabled_ns]
 
         scanned = len(rows)
         decayed = 0

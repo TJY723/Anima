@@ -8,7 +8,7 @@ plugin hot reloads.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal
 
 import httpx
 
@@ -18,6 +18,7 @@ from anima.core.ids import new_id
 from anima.core.lock import DirectoryLock
 from anima.core.secrets import SecretStore, default_secret_store
 from anima.core.services.agents import AgentService, normalize_platform
+from anima.core.services.archive import ArchiveService
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
 from anima.core.services.dreaming import DreamingService, _norm_text
@@ -54,6 +55,10 @@ class Anima:
         self.souls = SoulService(
             db, self.permissions, self.characters, self.agents, self.digests,
             self.gateway, self.owner_id, self.global_namespace_id,
+        )
+        self.archive = ArchiveService(
+            data_dir, db, self.souls, self.memories, self.characters, self.agents,
+            self.permissions, self.owner_id, self.global_namespace_id, self.instance_id,
         )
         self.vessels = VesselService(db, self.agents, self.digests, self.permissions, self.owner_id, self.global_namespace_id)
         self.recall = RecallService(
@@ -175,9 +180,10 @@ class Anima:
         return {**self.memories.get(self.owner_id, mid), "deduplicated": False}
 
     def recall_grouped(self, principal_id: str, query: str, *, limit: int = 10,
-                       mode: RecallMode | None = None, include_knowledge: bool = True,
-                       include_history: bool = True, rehearse: bool = False) -> dict[str, Any]:
-        """Unified Eco/Deep recall strictly within ``principal_id``'s grants."""
+                       mode: RecallMode | None = None, audience: Literal["dm", "group", "public"] = "dm",
+                       include_knowledge: bool = True, include_history: bool = True,
+                       rehearse: bool = False) -> dict[str, Any]:
+        """Unified Eco/Deep/Auto recall strictly within ``principal_id``'s grants & audience gate."""
         effective_mode: RecallMode = mode or "eco"
         if mode is None and principal_id != self.owner_id:
             try:
@@ -188,6 +194,7 @@ class Anima:
             principal_id,
             query,
             mode=effective_mode,
+            audience=audience,
             limit=limit,
             include_knowledge=include_knowledge,
             include_history=include_history,
@@ -198,6 +205,134 @@ class Anima:
             **({"own": res["summaries"]["own"]} if "own" in res["summaries"] else {}),
         }
         return res
+
+    def create_project_namespace(self, title: str, member_soul_ids: list[str] | None = None, *,
+                                 can_write: bool = True) -> dict[str, Any]:
+        """Create a shared Project memory space (4-tier scope) and grant access to selected souls."""
+        clean_title = title.strip()[:100]
+        if not clean_title:
+            raise PolicyViolation("项目空间名称不能为空")
+        ns_id = new_id("namespace")
+        now = utcnow()
+        with self.db.tx() as c:
+            c.execute(
+                "INSERT INTO namespaces(id, kind, owner_principal_id, title, created_at) VALUES (?,?,?,?,?)",
+                (ns_id, "project", self.owner_id, clean_title, now),
+            )
+        self.permissions.grant(self.owner_id, ns_id, read=True, propose=True, write=True)
+        members = []
+        for sid in (member_soul_ids or []):
+            try:
+                self.souls.ensure_profile(sid)
+                self.permissions.grant(sid, ns_id, read=True, propose=True, write=can_write)
+                members.append(sid)
+            except NotFound:
+                continue
+        return {"id": ns_id, "kind": "project", "title": clean_title, "member_soul_ids": members, "created_at": now}
+
+    def simulate_soul_turn(
+        self,
+        soul_id: str,
+        message: str,
+        *,
+        audience: Literal["dm", "group", "public"] = "dm",
+        channel_label: str = "",
+        mode: RecallMode = "auto",
+        use_llm: bool = True,
+        commit_turn: bool = False,
+    ) -> dict[str, Any]:
+        """Built-in lightweight Soul Playground: test one soul turn without any external host."""
+        clean_msg = message.strip()
+        if not clean_msg:
+            raise PolicyViolation("体验消息不能为空")
+        soul = self.souls.get_soul(soul_id, include_history=False)
+        rec = self.recall.recall(
+            soul_id,
+            clean_msg,
+            mode=mode,
+            audience=audience,
+            limit=8,
+            include_knowledge=True,
+            include_history=True,
+            rehearse=commit_turn,
+        )
+        compiled = rec["compiled_context"]
+        meta = rec["meta"]
+
+        reply = ""
+        generated_by = "dry_run"
+        role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
+        if use_llm and role_used:
+            sys_prompt = (
+                f"你是 Anima 中的独立灵魂「{soul['name']}」。请严格基于以下记忆、价值观、目标与当前场合自然回应用户；"
+                "若存在未提及的记忆请保持克制，不可泄露被受众闸门隔离的内容。\n\n"
+                + (compiled.get("text") or "（暂无注入上下文）")
+            )
+            try:
+                res = self.gateway.chat(
+                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": clean_msg}],
+                    role=role_used,
+                    purpose="soul_playground",
+                    item_refs=[m["id"] for m in rec["memories"][:8]],
+                )
+                reply = res.content.strip()
+                generated_by = "llm"
+            except Exception as exc:
+                meta.setdefault("notes", []).append(f"对话模型调用失败（{exc}），已降级为本地状态预演")
+
+        if not reply:
+            mems_cnt = len(rec["memories"])
+            kb_cnt = len(rec["knowledge"])
+            blocked = meta.get("blocked_private_count", 0)
+            woken = meta.get("woken_count", 0)
+            will_goals = [g["title"] for g in (soul.get("will") or {}).get("goals", []) if g.get("status") == "active"]
+            parts = [
+                f"[{soul['name']} · 本地推演模式（未调用外部对话模型）]",
+                f"• 触发运行模式：{meta['runtime_mode']}（{'自动升档：' + meta['escalation_reason'] if meta.get('auto_escalated') else '按设定运行'}），预算 {compiled['estimated_tokens']}/{compiled['budget_tokens']} tokens",
+                f"• 受众场景：{audience}（{'已屏蔽 ' + str(blocked) + ' 条私密记忆' if blocked else '当前场景允许全部已授权记忆'}）",
+                f"• 实际召回：记忆 {mems_cnt} 条（唤醒沉睡 {woken} 条）、知识 {kb_cnt} 段、跨群历史 {len(rec['history'])} 段",
+            ]
+            if will_goals and soul["modules"].get("will"):
+                parts.append(f"• 当前活跃意志/目标（{soul['will']['autonomy']}）：{'、'.join(will_goals[:3])}")
+            reply = "\n".join(parts)
+
+        if commit_turn:
+            plat = "playground"
+            ckey = f"playground:{audience}"
+            self.log_realtime_events(
+                platform=plat,
+                external_session_id=f"pg:{soul_id}:{audience}",
+                events=[EventIn("user", clean_msg, utcnow()), EventIn("assistant", reply, utcnow())],
+                principal_id=soul_id,
+                title=f"交互体验台（{audience}）",
+                channel_key=ckey,
+                channel_label=channel_label or f"Anima 体验台 · {audience}",
+            )
+
+        return {
+            "soul_id": soul_id,
+            "soul_name": soul["name"],
+            "audience": audience,
+            "mode_requested": mode,
+            "runtime_mode": meta["runtime_mode"],
+            "generated_by": generated_by,
+            "reply": reply,
+            "decision": {
+                "runtime_mode": meta["runtime_mode"],
+                "auto_escalated": meta.get("auto_escalated", False),
+                "escalation_reason": meta.get("escalation_reason", ""),
+                "blocked_private_count": meta.get("blocked_private_count", 0),
+                "woken_count": meta.get("woken_count", 0),
+                "active_modules": [k for k, v in soul["modules"].items() if v],
+                "will_autonomy": (soul.get("will") or {}).get("autonomy"),
+                "active_goals": [g for g in (soul.get("will") or {}).get("goals", []) if g.get("status") == "active"],
+            },
+            "compiled_context": compiled,
+            "memories": rec["memories"],
+            "knowledge": rec["knowledge"],
+            "history": rec["history"],
+            "meta": meta,
+        }
 
     def log_realtime_events(
         self,

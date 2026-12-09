@@ -36,6 +36,7 @@ from anima.core.errors import (
     PolicyViolation,
 )
 from anima.core.instance import Anima
+from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
@@ -55,6 +56,7 @@ class CharacterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     persona: dict[str, Any] = {}
     share_global: bool = True
+    preset: str | None = None
 
 
 class PersonaUpdate(BaseModel):
@@ -108,7 +110,8 @@ class LockFlag(BaseModel):
 class RecallQuery(BaseModel):
     as_principal_id: str
     query: str = ""
-    mode: Literal["eco", "fast", "deep"] | None = None
+    mode: Literal["auto", "eco", "fast", "deep"] | None = None
+    audience: Literal["dm", "group", "public"] = "dm"
     limit: int = Field(10, ge=1, le=50)
     include_knowledge: bool = True
     include_history: bool = True
@@ -119,6 +122,55 @@ class SoulSettingsPatch(BaseModel):
     default_mode: Literal["eco", "deep"] | None = None
     affect_enabled: bool | None = None
     share_global: bool | None = None
+
+
+class SoulModulesPatch(BaseModel):
+    preset: str | None = None
+    modules: dict[str, bool] | None = None
+
+
+class SoulIdentityPatch(BaseModel):
+    core_values: list[Any] | None = None
+    self_narrative: str | None = None
+    will_autonomy: Literal["passive", "suggest", "proactive"] | None = None
+
+
+class SoulGoalCreate(BaseModel):
+    kind: Literal["goal", "intention", "preference"] = "goal"
+    title: str = Field(min_length=1, max_length=120)
+    detail: str = ""
+    priority: float = Field(0.6, ge=0.1, le=1.0)
+    autonomy_hint: Literal["passive", "suggest", "proactive"] = "suggest"
+    locked: bool = False
+
+
+class SoulGoalUpdate(BaseModel):
+    title: str | None = None
+    detail: str | None = None
+    status: Literal["active", "paused", "completed", "dismissed"] | None = None
+    priority: float | None = Field(None, ge=0.1, le=1.0)
+    autonomy_hint: Literal["passive", "suggest", "proactive"] | None = None
+    locked: bool | None = None
+
+
+class SoulSimulateRequest(BaseModel):
+    message: str = Field(min_length=1)
+    audience: Literal["dm", "group", "public"] = "dm"
+    channel_label: str = ""
+    mode: Literal["auto", "eco", "fast", "deep"] = "auto"
+    use_llm: bool = True
+    commit_turn: bool = False
+
+
+class ProjectNamespaceCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    member_soul_ids: list[str] = []
+    can_write: bool = True
+
+
+class SoulImportRequest(BaseModel):
+    upload_id: str
+    rename_to: str | None = None
 
 
 class SoulAffectPatch(BaseModel):
@@ -135,6 +187,7 @@ class SoulChannelBind(BaseModel):
     platform: str = Field(min_length=1, max_length=48)
     channel_key: str = Field(min_length=1, max_length=96)
     label: str = ""
+    audience: Literal["dm", "group", "public"] = "dm"
 
 
 class ImportRequest(BaseModel):
@@ -375,7 +428,8 @@ def create_app(
                 "dreaming": {"available": True, "configured": configured},
                 "mcp": {"available": True, "endpoint": "/mcp"},
                 "knowledge": {"available": True, "documents": st["documents"], "collections": st["collections"]},
-                "backup": {"available": False, "reason": "完整档案导出/恢复尚未实现"},
+                "backup": {"available": True, "formats": ["full_backup", "soul_anima"]},
+                "modules": {"available": True, "presets": list(SOUL_PRESETS.keys())},
             },
             "dreaming": dream_status,
             "vectors": jr.vectors.stats(),
@@ -414,6 +468,8 @@ def create_app(
     @app.post("/api/characters", status_code=201)
     def create_character(body: CharacterCreate):
         cid = jr.characters.create(body.name.strip(), persona=body.persona, share_global=body.share_global)
+        if body.preset:
+            jr.souls.update_modules(cid, preset=body.preset)
         return jr.characters.get(cid)
 
     @app.get("/api/characters/{cid}")
@@ -686,13 +742,116 @@ def create_app(
     def revert_soul_affect(sid: str, hid: str):
         return jr.souls.revert_affect(sid, hid)
 
+    @app.get("/api/modules/specs")
+    def module_specs():
+        return {
+            "infrastructure": list(INFRASTRUCTURE_GUARANTEES),
+            "modules": list(MODULE_SPECS.values()),
+            "presets": list(SOUL_PRESETS.values()),
+        }
+
+    @app.post("/api/namespaces/projects", status_code=201)
+    def create_project_space(body: ProjectNamespaceCreate):
+        return jr.create_project_namespace(body.title, body.member_soul_ids, can_write=body.can_write)
+
+    @app.get("/api/archive/backup")
+    async def download_full_backup():
+        import tempfile
+
+        def _build() -> bytes:
+            with tempfile.TemporaryDirectory() as td:
+                out_p = Path(td) / "anima-full-backup.zip"
+                jr.archive.export_full_backup(out_p)
+                return out_p.read_bytes()
+
+        data = await asyncio.to_thread(_build)
+        fname = f"anima-backup-{utcnow()[:10]}.zip"
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
     @app.post("/api/souls/{sid}/channels", status_code=201)
     def bind_soul_channel(sid: str, body: SoulChannelBind):
-        return jr.souls.bind_channel(sid, body.platform, body.channel_key, body.label)
+        return jr.souls.bind_channel(sid, body.platform, body.channel_key, body.label, audience=body.audience)
 
     @app.delete("/api/souls/{sid}/channels/{cid}")
     def unbind_soul_channel(sid: str, cid: str):
         return jr.souls.unbind_channel(sid, cid)
+
+    @app.patch("/api/souls/{sid}/modules")
+    def patch_soul_modules(sid: str, body: SoulModulesPatch):
+        return jr.souls.update_modules(sid, preset=body.preset, modules=body.modules)
+
+    @app.patch("/api/souls/{sid}/identity")
+    def patch_soul_identity(sid: str, body: SoulIdentityPatch):
+        return jr.souls.update_values_and_self(
+            sid,
+            core_values=body.core_values,
+            self_narrative=body.self_narrative,
+            will_autonomy=body.will_autonomy,
+        )
+
+    @app.get("/api/souls/{sid}/goals")
+    def list_soul_goals(sid: str, status: str | None = None):
+        return jr.souls.list_goals(sid, status=status)
+
+    @app.post("/api/souls/{sid}/goals", status_code=201)
+    def create_soul_goal(sid: str, body: SoulGoalCreate):
+        return jr.souls.create_goal(
+            sid, kind=body.kind, title=body.title, detail=body.detail,
+            priority=body.priority, autonomy_hint=body.autonomy_hint, locked=body.locked,
+        )
+
+    @app.patch("/api/souls/{sid}/goals/{gid}")
+    def update_soul_goal(sid: str, gid: str, body: SoulGoalUpdate):
+        return jr.souls.update_goal(
+            sid, gid, title=body.title, detail=body.detail, status=body.status,
+            priority=body.priority, autonomy_hint=body.autonomy_hint, locked=body.locked,
+        )
+
+    @app.delete("/api/souls/{sid}/goals/{gid}")
+    def delete_soul_goal(sid: str, gid: str):
+        return jr.souls.delete_goal(sid, gid)
+
+    @app.post("/api/souls/{sid}/simulate")
+    async def simulate_soul(sid: str, body: SoulSimulateRequest):
+        return await asyncio.to_thread(
+            jr.simulate_soul_turn,
+            sid,
+            body.message,
+            audience=body.audience,
+            channel_label=body.channel_label,
+            mode=body.mode,
+            use_llm=body.use_llm,
+            commit_turn=body.commit_turn,
+        )
+
+    @app.get("/api/souls/{sid}/export")
+    async def export_soul_bundle(sid: str, mode: Literal["private_full", "share_sanitized"] = "private_full"):
+        from urllib.parse import quote
+
+        soul = jr.souls.get_soul(sid, include_history=False)
+        data = await asyncio.to_thread(jr.archive.export_soul_bundle, sid, mode=mode)
+        ascii_name = "".join(ch if ch.isascii() and (ch.isalnum() or ch in ("-", "_")) else "_" for ch in soul["name"]).strip("_") or "soul"
+        suffix = "share" if mode == "share_sanitized" else "full"
+        utf8_name = quote(f"anima-{soul['name']}-{suffix}.anima")
+        return Response(
+            content=data,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f'attachment; filename="anima-{ascii_name}-{suffix}.anima"; filename*=UTF-8\'\'{utf8_name}'
+            },
+        )
+
+    @app.post("/api/souls/import", status_code=201)
+    async def import_soul_bundle(body: SoulImportRequest):
+        data, _ = _read_upload(body.upload_id)
+        res = await asyncio.to_thread(jr.archive.import_soul_bundle, data, rename_to=body.rename_to)
+        for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
+            p.unlink(missing_ok=True)
+        return res
 
     @app.post("/api/souls/{sid}/decay")
     def decay_soul(sid: str):
@@ -711,6 +870,7 @@ def create_app(
             body.as_principal_id,
             body.query,
             mode=mode or "eco",
+            audience=body.audience,
             limit=body.limit,
             include_knowledge=body.include_knowledge,
             include_history=body.include_history,
@@ -950,6 +1110,10 @@ def create_app(
     @app.get("/api/egress")
     def list_egress(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         return jr.gateway.list_egress(limit=limit, offset=offset)
+
+    @app.get("/api/models/cost")
+    def models_cost(days: int = Query(30, ge=1, le=365)):
+        return jr.gateway.cost_summary(days=days)
 
     # ---------- dreaming (extraction, review queue & reversible changesets)
 

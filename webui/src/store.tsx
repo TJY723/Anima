@@ -86,7 +86,7 @@ export const CHAR_COLORS = ["#e2b2c8", "#88ddd1", "#e6c286", "#c5b3f2", "#7fc2d9
 export const AGENT_COLORS = ["#7fd6ca", "#9ebeff", "#a9d6b2", "#c5b3f2", "#e6c286"];
 
 const THEME_KEY = "anima.theme";
-const initialDark = () => { try { return localStorage.getItem(THEME_KEY) !== "light"; } catch { return true; } };
+const initialDark = () => { try { return localStorage.getItem(THEME_KEY) === "dark"; } catch { return false; } };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>({

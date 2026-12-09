@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Agent, type Character, type Digest, type Memory, type Namespace, type Overview } from "./api";
+import { api, type Agent, type Character, type Digest, type Memory, type Namespace, type Overview, type SoulProfile } from "./api";
 
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
 export type Route =
-  | { page: "home" }
-  | { page: "soul"; id?: string }
+  | { page: "home"; soulId?: string }
   | { page: "memories"; view: MemView; subject?: string }
   | { page: "knowledge" }
   | { page: "dream" }
@@ -24,8 +23,8 @@ function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [p = "", a, b] = raw.split("/").map(decodeURIComponent);
   switch (p) {
-    case "": case "home": return { page: "home" };
-    case "soul": case "graph": return { page: "soul", id: a };
+    case "": case "home": case "soul": case "souls": case "graph":
+      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined };
     case "memories": {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
       return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
@@ -44,10 +43,11 @@ function parse(): Route {
 
 const MEM_PAGE = 500;
 async function loadAll() {
-  const [overview, list, agents, namespaces, digests] = await Promise.all([
+  const [overview, list, agents, souls, namespaces, digests] = await Promise.all([
     api.get<Overview>("/overview"),
     api.get<Character[]>("/characters"),
     api.get<Agent[]>("/agents"),
+    api.get<SoulProfile[]>("/souls"),
     api.get<Namespace[]>("/namespaces"),
     api.get<Record<string, Digest>>("/digests"),
   ]);
@@ -58,7 +58,7 @@ async function loadAll() {
     mems.push(...page);
     if (page.length < MEM_PAGE || offset > 20000) break;
   }
-  return { overview, chars, agents, namespaces, digests, mems };
+  return { overview, chars, agents, souls, namespaces, digests, mems };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
@@ -92,6 +92,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     overview: null as unknown as Overview,
     chars: [],
     agents: [],
+    souls: [],
     namespaces: [],
     digests: {},
     mems: [],

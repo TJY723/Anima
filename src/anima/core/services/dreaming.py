@@ -106,13 +106,15 @@ def _clean_date(val: Any) -> str | None:
 class DreamingService:
     def __init__(self, db: Database, gateway: ModelGateway, memories: MemoryService,
                  characters: CharacterService, owner_id: str, global_namespace_id: str,
-                 *, agents: AgentService | None = None, digests: DigestService | None = None) -> None:
+                 *, agents: AgentService | None = None, digests: DigestService | None = None,
+                 souls: Any = None) -> None:
         self.db = db
         self.gateway = gateway
         self.memories = memories
         self.characters = characters
         self.agents = agents
         self.digests = digests
+        self.souls = souls
         self.owner_id = owner_id
         self.global_namespace_id = global_namespace_id
         self._run_lock = threading.Lock()
@@ -407,6 +409,28 @@ class DreamingService:
                     self.digests.refresh_for_namespace(ns_id, use_llm=False)
                 except Exception:
                     pass
+        if self.souls:
+            try:
+                self.souls.apply_decay()
+            except Exception:
+                pass
+            if touched_sessions:
+                evolved_souls: set[str] = set()
+                for sid in touched_sessions:
+                    srow = self.db.query_one("SELECT character_id, soul_id FROM sessions WHERE id=?", (sid,))
+                    target_soul = (srow["soul_id"] or srow["character_id"]) if srow else None
+                    if not target_soul or target_soul in evolved_souls:
+                        continue
+                    evolved_souls.add(target_soul)
+                    evts = [dict(r) for r in self.db.query(
+                        "SELECT id, role, content, occurred_at FROM raw_events WHERE session_id=? ORDER BY occurred_at DESC LIMIT 12",
+                        (sid,),
+                    )]
+                    if evts:
+                        try:
+                            self.souls.evolve_affect_from_events(target_soul, list(reversed(evts)), use_llm=False)
+                        except Exception:
+                            pass
         return {"change_set_id": chg_id, "summary": summary, "stats": stats,
                 "change_set": self.get_change_set(chg_id)}
 

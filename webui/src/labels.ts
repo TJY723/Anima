@@ -25,6 +25,10 @@ export const NS_COLOR: Record<string, TagColor> = { global: "blue", character: "
 
 export const PLATFORM: Record<string, string> = {
   manual: "手动",
+  qq: "QQ",
+  wechat: "微信",
+  telegram: "Telegram",
+  discord: "Discord",
   mcp: "MCP",
   astrbot: "AstrBot",
   sillytavern: "SillyTavern",
@@ -85,3 +89,21 @@ export function fmtRel(iso: string | null | undefined): string {
   return fmtTime(iso, false);
 }
 export const fmtSize = (b: number) => (b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+
+export const MOOD_PRESETS = ["平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈"] as const;
+
+export function clarityStateOf(m: Pick<Memory, "pinned" | "activation" | "clarity_state">): "pinned" | "vivid" | "fading" | "dormant" {
+  if (m.clarity_state) return m.clarity_state;
+  if (m.pinned) return "pinned";
+  const a = m.activation ?? 1;
+  if (a >= 0.65) return "vivid";
+  if (a >= 0.25) return "fading";
+  return "dormant";
+}
+
+const INK: Record<string, string> = {
+  "#88ddd1": "#1d6f72", "#e2b2c8": "#9d466d", "#9ebeff": "#2f5db3", "#a9d6b2": "#2a7550", "#ffffff": "#191b22",
+  "#d8a4b8": "#a1496e", "#8fc7b2": "#257862", "#e2b47c": "#9c621b", "#aaa4ea": "#5249b8", "#7fc2d9": "#1c7591", "#e39b8f": "#aa4739",
+  "#7fd6ca": "#1b6e6d", "#9dbbff": "#2a5ab3", "#b8d6a8": "#337544", "#c5b3f2": "#5948b5", "#e6c286": "#9c681c",
+};
+export const tone = (hex: string, dark: boolean) => (dark ? hex : INK[hex.toLowerCase()] ?? hex);

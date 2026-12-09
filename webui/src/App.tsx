@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Menu, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sparkles, Sun, Users, Waypoints } from "lucide-react";
+import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Menu, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,7 +10,6 @@ import { Kbd } from "./bits";
 import { useApp } from "./store";
 import { EASE } from "./motion";
 import Home from "./pages/Home";
-import SoulView from "./pages/SoulView";
 import Memories from "./pages/Memories";
 import { MemoryPeek, NewMemory } from "./pages/Peek";
 import { CharacterList, CharacterPage } from "./pages/Characters";
@@ -23,18 +22,17 @@ import Connect from "./pages/Connect";
 import Knowledge from "./pages/Knowledge";
 
 const NAV: { key: string; label: string; icon: ReactNode }[] = [
-  { key: "home", label: "灵枢", icon: <Flame /> },
-  { key: "soul", label: "灵境", icon: <Sparkles /> },
+  { key: "home", label: "灵魂", icon: <Flame /> },
   { key: "memories", label: "记忆", icon: <BookMarked /> },
   { key: "knowledge", label: "知识库", icon: <BookOpen /> },
-  { key: "characters", label: "角色", icon: <Users /> },
   { key: "vessels", label: "容器", icon: <Waypoints /> },
   { key: "dream", label: "梦境", icon: <MoonStar /> },
 ];
 const TOOLS = [
+  { key: "characters", label: "角色档案与人格", icon: <Users /> },
   { key: "import", label: "导入聊天", icon: <FileUp /> },
   { key: "timeline", label: "时间线", icon: <History /> },
-  { key: "recall", label: "召回测试", icon: <ScanSearch /> },
+  { key: "recall", label: "双模召回对比", icon: <ScanSearch /> },
   { key: "settings", label: "模型与设置", icon: <Settings2 /> },
 ];
 /* features the server reports as not built yet; shown, never clickable */
@@ -91,8 +89,8 @@ function TopNav({ overlay }: { overlay: boolean }) {
   const [mob, setMob] = useState(false);
   /* Quiet by default: only surface a subtle top-nav dot when a real conflict needs human decision */
   const conflictCount = overview?.stats?.conflict_candidates ?? 0;
-  const on = (k: string) => route.page === k || (k === "characters" && route.page === "character");
-  const toolActive = TOOLS.some((t) => t.key === route.page);
+  const on = (k: string) => route.page === k;
+  const toolActive = TOOLS.some((t) => t.key === route.page) || route.page === "character";
   const to = (r: string) => { go(r); setMob(false); };
   return (
     <header className={cn("relative z-30 flex h-14 shrink-0 items-center gap-4 px-4 md:px-7", overlay ? "absolute inset-x-0 top-0" : "border-b")}>
@@ -203,12 +201,11 @@ function Status() {
 export default function App() {
   const { route, ready, go } = useApp();
   const key = route.page === "character" ? "c/" + route.id : route.page;
-  const full = ready && (route.page === "home" || route.page === "soul");
+  const full = false;
   let body: ReactNode;
   if (!ready) body = <Status />;
   else switch (route.page) {
-    case "home": body = <Home />; break;
-    case "soul": body = <SoulView />; break;
+    case "home": body = <Home initialSoulId={route.soulId} />; break;
     case "memories": body = <Memories />; break;
     case "knowledge": body = <Knowledge />; break;
     case "dream": body = <Dream />; break;
@@ -223,7 +220,7 @@ export default function App() {
       <div className="mx-auto max-w-[680px] px-5 pt-16 text-center">
         <h1 className="text-[24px] font-light">没有这个页面</h1>
         <p className="mt-2 text-muted-foreground">地址“{route.page === "missing" ? route.path : ""}”不存在。</p>
-        <button onClick={() => go("home")} className="mt-4 text-primary hover:underline">回到灵枢</button>
+        <button onClick={() => go("home")} className="mt-4 text-primary hover:underline">回到灵魂工作台</button>
       </div>
     );
   }

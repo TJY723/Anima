@@ -5,8 +5,13 @@
 ## [未发布]
 
 ### 重大变更与重塑
+- **多灵魂独立架构、跨群渠道延续、真实遗忘唤醒、情感演化与双模上下文编译（迁移 0006 + `SoulService`）**：
+  - 确立「每个角色/助手都是独立隔离的灵魂，同一灵魂跨群/跨平台延续记忆，不同灵魂彼此不互通」核心模型；新增 `soul_profiles`、`soul_affect_history`、`soul_channels` 及 `memories` 遗忘/情感/渠道字段。
+  - 实现 Ebbinghaus 记忆自然衰减与唤醒强化引擎（铭刻常驻 / 鲜活清晰 / 正在淡化 / 已沉睡），支持手动唤醒与深度检索自动唤醒。
+  - 实现可追溯、可校准、可锁定、可一键回退的灵魂情感状态与独立「TA 眼中的你」印象演化，接入后台梦境静默更新。
+  - 将检索升级为「节能模式（Eco · ≤750 tokens 短上下文、纯本地毫秒、跳过沉睡记忆）」与「深度思考模式（Deep · ≤3200 tokens 长上下文、向量+重排+沉睡唤醒+跨群历史原文）」一体化上下文编译器，贯通 WebUI、REST 与 MCP。
+  - 重构主界面为「独立灵魂工作台」，移除所有无意义装饰性星图/浮动光球画布，确保每个图标和界面元素 1:1 对应真实功能。
 - **项目正式重命名为 Anima**（*Different vessels, one soul. / 容器会换，灵魂不散*）：全量迁移 Python 包（`src/anima`）、CLI（`anima serve` / `anima mcp`）、数据目录（`%LOCALAPPDATA%\Anima` / `anima.db`）、HTTP 头（`X-Anima-Client` / `X-Anima-Owner-Token`）与令牌前缀（`anm_`）。
-- **灵魂风格 UI 重塑（「幽夜灵息」深色默认 + 「素瓷微光」浅色）**：以有机呼吸的灵息场 Canvas（`SoulCanvas`：灵魂光核、角色光茧、容器灵灯、记忆灵尘与灵息光丝）彻底取代旧版星图；全新发光灵滴 Logo、衬线诗意主标题、毛玻璃浮层与底部记忆潮汐。
 - **容器感应、一键安全注入与灵魂胶囊（`anima.core.services.vessels` + WebUI「容器」页）**：自动探测本机 Claude Code、Antigravity、Cursor、AstrBot、SillyTavern 配置；点击「一键注入灵息」前自动创建 `.anima.bak` 备份，仅增删 `mcpServers.anima`（为 AstrBot 自动补充 `"active": true`）并自动登记对应容器；为 ChatGPT / Claude / Gemini 网页端提供按范围筛选的一键复制「灵魂胶囊」；手动 MCP / Stdio / 服务器模式配置默认折叠。
 
 ### 新增

@@ -14,7 +14,23 @@ from anima.core.services.permissions import PermissionService
 EPISTEMIC = ("user_confirmed", "user_stated", "ai_inferred", "speculative")
 TEMPORAL = ("timeless", "planned", "ongoing", "completed", "expired")
 _MUTABLE = ("content", "kind", "realm", "epistemic", "temporal", "valid_from", "valid_to", "occurred_at",
-            "importance", "stability", "pinned", "visibility")
+            "importance", "stability", "activation", "pinned", "visibility",
+            "emotion_tag", "emotion_intensity", "source_channel")
+
+VIVID_THRESHOLD = 0.65
+DORMANT_THRESHOLD = 0.25
+
+
+def memory_clarity_state(mem: dict[str, Any]) -> str:
+    """Map real persistence & activation fields to the 4 clear forgetting states."""
+    if mem.get("pinned"):
+        return "pinned"
+    act = float(mem.get("activation", 1.0))
+    if act >= VIVID_THRESHOLD:
+        return "vivid"
+    if act >= DORMANT_THRESHOLD:
+        return "fading"
+    return "dormant"
 
 
 def _valid_realm(realm: str) -> bool:
@@ -45,24 +61,30 @@ class MemoryService:
 
     def add(self, actor_id: str, namespace_id: str, content: str, *, kind: str = "fact",
             realm: str = "reality", epistemic: str = "user_stated", temporal: str = "timeless",
-            importance: float = 0.5, stability: float = 0.5, pinned: bool = False,
+            importance: float = 0.5, stability: float = 0.5, activation: float = 1.0, pinned: bool = False,
             visibility: str = "private", occurred_at: str | None = None,
             valid_from: str | None = None, valid_to: str | None = None,
             sources: Iterable[tuple[str, str]] = (), supersedes_id: str | None = None,
             reason: str = "", change_set_id: str | None = None,
-            source_platform: str = "", source_agent_id: str | None = None) -> str:
+            source_platform: str = "", source_agent_id: str | None = None,
+            emotion_tag: str = "", emotion_intensity: float = 0.0,
+            source_channel: str = "") -> str:
         self.permissions.require(actor_id, namespace_id, "write")
         self._check_policy(namespace_id, realm, epistemic, temporal, pinned)
         content = content.strip()
         if not content:
             raise PolicyViolation("记忆内容不能为空")
         mid, now = new_id("memory"), utcnow()
+        act_val = max(0.05, min(1.0, float(activation)))
+        emo_int = max(0.0, min(1.0, float(emotion_intensity)))
         row = dict(id=mid, namespace_id=namespace_id, kind=kind, content=content, realm=realm,
                    epistemic=epistemic, temporal=temporal, valid_from=valid_from, valid_to=valid_to,
-                   occurred_at=occurred_at, importance=importance, stability=stability, activation=1.0,
+                   occurred_at=occurred_at, importance=importance, stability=stability, activation=act_val,
                    pinned=int(pinned), locked=0, visibility=visibility, supersedes_id=supersedes_id,
                    current_version=1, created_at=now, updated_at=now,
-                   source_platform=source_platform.strip(), source_agent_id=source_agent_id)
+                   source_platform=source_platform.strip(), source_agent_id=source_agent_id,
+                   emotion_tag=emotion_tag.strip()[:24], emotion_intensity=emo_int,
+                   source_channel=source_channel.strip()[:96])
         with self.db.tx() as c:
             cols = ",".join(row)
             c.execute(f"INSERT INTO memories({cols}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))

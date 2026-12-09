@@ -43,12 +43,12 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "recall_memory",
-        "description": "按当前工具/Agent 的授权范围联合检索「长期记忆 + 授权知识库 + 跨对话历史片段」。支持 mode='fast'（本地毫秒级）和 mode='deep'（语义向量 + 重排序精排）。",
+        "description": "按当前灵魂的授权范围联合检索「心境印象 + 记忆 + 授权知识库 + 跨群/跨平台历史原文」，并返回可直接注入的编译上下文。支持 mode='eco'（节能模式/快速回答，短上下文，不唤醒沉睡记忆）和 mode='deep'（深度思考模式/精准回答，长上下文，唤醒沉睡记忆 + 语义向量 + 重排）。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "要查询的主题、关键词或问题"},
-                "mode": {"type": "string", "enum": ["fast", "deep"], "default": "fast", "description": "fast=本地极速检索；deep=调用嵌入与重排序模型深度检索"},
+                "mode": {"type": "string", "enum": ["eco", "fast", "deep"], "description": "eco/fast=节能短上下文毫秒检索；deep=深度思考长上下文语义+重排+沉睡唤醒；不传则使用当前灵魂默认模式"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 30, "default": 8},
                 "include_knowledge": {"type": "boolean", "default": True},
                 "include_history": {"type": "boolean", "default": True},
@@ -337,7 +337,8 @@ class McpDispatcher:
         if name == "recall_memory":
             query = str(args.get("query") or "").strip()
             limit = max(1, min(30, int(args.get("limit") or 8)))
-            mode = "deep" if str(args.get("mode") or "fast") == "deep" else "fast"
+            raw_mode = args.get("mode")
+            mode = raw_mode if raw_mode in ("eco", "fast", "deep") else None
             grouped = self.jr.recall_grouped(
                 pid,
                 query,
@@ -345,6 +346,7 @@ class McpDispatcher:
                 mode=mode,
                 include_knowledge=bool(args.get("include_knowledge", True)),
                 include_history=bool(args.get("include_history", True)),
+                rehearse=True,
             )
             slim = lambda items: [  # noqa: E731
                 {
@@ -352,15 +354,21 @@ class McpDispatcher:
                     "content": m["content"],
                     "kind": m["kind"],
                     "temporal": m["temporal"],
+                    "clarity_state": m.get("clarity_state"),
+                    "woken_from_dormant": bool(m.get("woken_from_dormant")),
+                    "emotion_tag": m.get("emotion_tag") or "",
                     "source_platform": m.get("source_platform") or "manual",
+                    "source_channel": m.get("source_channel") or "",
                     "score": m.get("score"),
                 }
                 for m in items
             ]
             return {
                 "as_agent": ident["name"],
-                "mode": mode,
+                "mode": grouped["mode"],
+                "runtime_mode": grouped["runtime_mode"],
                 "query": query,
+                "compiled_context": grouped["compiled_context"],
                 "about_me": slim(grouped["about_me"]),
                 "own_memories": slim(grouped["own_memories"]),
                 "knowledge": [
@@ -370,6 +378,7 @@ class McpDispatcher:
                 ],
                 "history": [
                     {"session": h["session_title"], "platform": h["source_platform"],
+                     "channel": h.get("channel_label") or "",
                      "occurred_at": h["occurred_at"], "snippet": h["snippet"], "score": h["score"]}
                     for h in grouped.get("history", [])
                 ],

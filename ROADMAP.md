@@ -24,11 +24,23 @@
 - ⏳ 完整档案备份与恢复
 - 验收：场景 C、D、G、H
 
-## P1 跨平台闭环 ⏳
-AstrBot 外部连接插件 · MCP Server · 角色卡/世界书导入导出（格式层已完成）与记忆→世界书编译 · 身份映射 · API 权限 · Docker。验收：场景 A、B、E、F。
+## M0：数据安全基线与可复现基准 ✅
+- ✅ SQLite 在线一致性热备份、SHA-256 校验与 `PRAGMA integrity_check` 恢复（`anima backup` / `anima restore` + WebUI 下载）
+- ✅ 永久基准脚本 `benchmarks/bench_core.py`（实测 1k Eco `5.06 ms`、5k Eco `13.06 ms`、5k 备份 `188.1 ms` / 恢复 `115.3 ms`、2k 向量扫描 `41.95 ms`）
+- ✅ 权限、隐私隔离（Audience Gate）、审计日志与数据主权确立为不可关闭基础设施
 
-## P2 智能与深度集成 ⏳
-高级做梦 · 自适应权重 · 多级召回 · 冲突修正 · 历史状态检索 · AstrBot 内嵌模式 · ST 实时扩展 · 外部知识连接器。
+## M1：模块化灵魂底座、意志与 `.anima` 归档 ✅
+- ✅ 模块注册表与 5 套预设（`memory_only` / `pro_assistant` / `creative_lore` / `full_soul` / `app_backend`）+ 8 模块依赖闭环
+- ✅ 独立可选意志模块（`will`：长期目标/主动意图/偏好 + `passive`/`suggest`/`proactive` 自主度）与价值观/自我叙事（`values_self`）
+- ✅ 四层作用域（`global` / `project` / `character` / `visibility=private`）+ SQL 物理级 Audience Gate + `mode=auto` 自动升级
+- ✅ `.anima` 开放灵魂归档导入导出（`private_full` 与 `share_sanitized`，内置可读 `readable/SOUL.md`）
+- ✅ 内置灵魂交互体验台（`POST /api/souls/{sid}/simulate`）+ 渐进披露 WebUI + 国内模型预设与 30 天 RMB 费用监控（50+ 项测试全通过）
 
-## P3 产品化与生态 ⏳
-更多平台 · 移动端 · 插件机制 · 角色主题 · 社区生态 · 其他 JIU 应用。
+## M2：跨平台实时插件与混合认知引擎 ⏳
+- AstrBot 原生插件、SillyTavern 实时扩展、角色卡/世界书可视化编排与记忆→世界书自动编译
+- 混合认知记忆整理与跨群冲突消解（基于真实多月长对话评测准确率与召回率）
+- Docker 一键部署镜像与许可证确定（ADR-0004）
+
+## M3：开放生态与 ASP 协议标准化 ⏳
+- 标准化 ASP（Anima Soul Protocol）开放协议、第三方应用 SDK 接入、社区灵魂包分发与插件市场
+- 移动端轻量观测与跨端同步

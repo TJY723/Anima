@@ -13,20 +13,32 @@ Anima 是一个属于你自己的跨容器 AI 记忆与灵魂载体。你的长�
 
 ## 现在能用什么（如实）
 
-**活跃开发阶段（v0.x），核心、灵魂风格 WebUI、容器注入与 42 项自动化测试均已跑通。**
+**活跃开发阶段（M0 数据安全基线 + M1 模块化灵魂底座已完成），WebUI、容器注入、`.anima` 迁移包与 50 项自动化测试均已跑通。**
 
 | 能力 | 状态 |
 |---|---|
-| 独立多灵魂工作台（无装饰星图，图标与功能 1:1 映射）：左侧物理隔离呈现「角色灵魂」与「助手灵魂」及独立「我的基础名片（仅按需递交）」；单灵魂工作台集成身份与运行模式开关、跨群/跨平台记忆通道、可追溯情感与「TA 眼中的你」卡、四档遗忘清晰度列表、节能/深度双模上下文透视台 | ✅ 已实现并通过 45 项测试与浏览器实测（[设计原则](docs/design/soul-visual-language.md)） |
-| 跨群 / 跨平台连续记忆、真实遗忘唤醒与情感演化（`anima.core.services.souls`，迁移 0006）：同一灵魂绑定多个 QQ 群 / SillyTavern / MCP 渠道自动汇入不失忆，不同灵魂彻底隔离；Ebbinghaus 衰减曲线（铭刻 / 鲜活 / 淡化中 / 已沉睡）与唤醒强化；独立情感温度/信任度与「TA 眼中的你」静默演化、锁定与一键回退 | ✅ 已实现，有完整单元测试覆盖（`tests/test_souls_affect_decay_and_modes.py`） |
-| 节能模式（Eco · 快速回答）vs 深度思考模式（Deep · 精准回答）上下文编译：节能模式 ≤750 tokens 短上下文、纯本地毫秒检索、跳过沉睡记忆；深度思考模式 ≤3200 tokens 长上下文、Embedding 语义向量 + `/rerank` 重排 + 沉睡记忆唤醒 + 授权知识库 + 跨群历史原文回溯，直接输出可注入的 `compiled_context` | ✅ 已实现，贯通 WebUI 透视台、REST `/api/recall` 与 MCP `recall_memory` |
-| 容器感应、一键安全注入与灵魂胶囊：自动探测本机 Claude Code / Antigravity / Cursor / AstrBot / SillyTavern；写入 `mcpServers.anima` 前自动备份 `.anima.bak` 且不改动其他条目；为 ChatGPT / Claude / Gemini 网页端一键凝练可粘贴的「灵魂胶囊」 | ✅ 已实现，有单元测试与隔离沙盒实测（`tests/test_vessels.py`） |
-| 记忆核心与四层归属：区分「关于我（公用）」「角色对我的记忆」「角色设定」「容器/插件对我的记忆」、来源平台溯源、三轴事实状态、版本/纠正/锁定、单实例锁 | ✅ 已实现，有自动化测试（`tests/`） |
-| 模型网关与免打扰梦境整理：OpenAI 兼容（DeepSeek / SiliconFlow / OpenRouter / LM Studio）与 Ollama 原生接口、Windows 凭据管理器加密存 Key、每日 Token 预算、出站审计 `egress_log`、静默自动提取与全局/主体滚动摘要、可退回变更集 | ✅ 已实现，有自动化测试与模拟网关实测（待在真实多月长对话上评测提取质量） |
-| 统一知识库 + 向量嵌入与重排序 + 快/深双模检索：SHA-256 文件去重仓、Markdown 分块、文集授权、OpenAI/Ollama Embedding API、标准 `/rerank` 重排序 API、快速（纯本地 FTS5）与深度（向量 + Rerank）联合检索（含权限隔离的跨对话历史原文片段） | ✅ 已实现，有自动化测试覆盖 |
-| 实时接入与远程服务器模式：零依赖版本冲突的 JSON-RPC 2.0 Streamable HTTP MCP (`/mcp`)、Stdio 桥接 (`anima mcp`)、`/api/v1/*` 实时读写接口、`--allow-remote --owner-token` + 可吊销作用域令牌（`Bearer anm_...`） | ✅ 已实现，有自动化测试覆盖 |
-| SillyTavern 角色卡（V1/V2/V3 JSON/PNG）与世界书、多平台聊天记录导入（ChatGPT json/zip、ST `.jsonl`、通用 JSON、纯文本、批次撤销） | ✅ 已实现；ST 卡与聊天已在真实 SillyTavern 1.19.0 验证 |
-| 完整档案备份与恢复（`.anima` 打包）、记忆淡化、回收站恢复、角色卡导入 UI、记忆 → 世界书自动编译、AstrBot 原生插件、Docker 镜像 | ⏳ 未实现。WebUI 不放假按钮；备份在“工具”菜单中明确标为未完成 |
+| 不可关闭的安全与主权底座（审计 · 隐私隔离 · 数据主权） | ✅ 权限边界、`audience × visibility` 场景隔离门（Audience Gate）、`egress_log`/`access_log` 审计与全量备份恢复属于核心基础设施，不依赖任何可选人格模块 |
+| 模块化灵魂预设与独立**意志（Will）**引擎（迁移 0007 + `core/modules.py`） | ✅ 5 套开箱预设（`memory_only` / `pro_assistant` / `creative_lore` / `full_soul` / `app_backend`）+ 8 个可独立启停的依赖闭环模块（记忆/遗忘/知识库/人格侧面/情感/价值自叙事/意志/模式切换），支持长期目标、主动意图与 3 档自主度（`passive` / `suggest` / `proactive`） |
+| 4 层记忆作用域与 SQL 物理级场景门控（Audience Gate） | ✅ 区分公共用户记忆（`global`）、项目共享记忆（`project`）、灵魂专属记忆（`character`/`agent`）与情境私密记忆（`visibility=private`）；在 `group` / `public` 对话中从 SQL 查询层物理屏蔽私密记忆，杜绝模型误泄 |
+| 内置轻量灵魂交互体验台与决策透视台（`POST /api/souls/{sid}/simulate`） | ✅ 无需外部宿主即可在 Anima 内模拟「私聊 DM / 群聊 Group / 公开」与「自动 / 节能 / 深度」对话，实时透视编译上下文与 `blocked_private_count` / 自动升级 / 唤醒 / 活跃意志决策 |
+| 全量灾难恢复与 `.anima` 开放灵魂归档（`anima.core.services.archive`） | ✅ SQLite 在线一致性热备份（`anima backup` / `anima restore`，SHA-256 校验 + 完整性检查），以及单灵魂 `.anima` 归档导入导出（完整私密备份 `private_full` 与脱敏分享包 `share_sanitized`，内置可读 `readable/SOUL.md`） |
+| 国内模型生态接入与成本守卫（`anima.core.services.gateway`） | ✅ 内置 DeepSeek / 阿里云百炼 / SiliconFlow / 智谱 BigModel / 火山方舟 / Moonshot Kimi / MiniMax / OpenAI / OpenRouter / Ollama / LM Studio 预设、30 天 RMB 费用估算看板、夜间错峰开关与超预算自动降级节能模式（Eco） |
+| 独立多灵魂工作台（渐进披露 UI，无装饰星图） | ✅ `memory_only` 助手呈现极简干净的记忆界面；`full_soul` / `pro_assistant` 灵魂工作台分为「记忆与状态 / 交互体验台 / 模块与迁移」三页签，集成跨群渠道、情感演化、意志目标、Ebbinghaus 遗忘唤醒、4 层作用域徽标与 `.anima` 导入导出 |
+| 容器感应、一键安全注入与灵魂胶囊（`anima.core.services.vessels`） | ✅ 自动探测本机 Claude Code / Antigravity / Cursor / AstrBot / SillyTavern / Cherry Studio；注入前自动备份 `.anima.bak`；为网页端 AI 一键生成可粘贴「灵魂胶囊」 |
+| 记忆核心、知识库、向量重排与跨平台导入 | ✅ 统一知识库（SHA-256 去重 + 分块 + Embedding + `/rerank`）、Streamable HTTP `/mcp` + `anima mcp` Stdio 桥接、`--allow-remote` 远程服务、SillyTavern V1/V2/V3 角色卡与世界书、ChatGPT/ST/TXT/JSON 聊天导入 |
+| 待推进阶段（M2～M3） | ⏳ AstrBot / SillyTavern 原生实时插件包、混合认知规则+语义提取深度评测、WebUI 角色卡/世界书可视化编排、Docker 镜像 |
+
+### 实测性能基线（`benchmarks/bench_core.py`，单机本地实测）
+
+可通过 `uv run python benchmarks/bench_core.py --json` 随时复现：
+
+| 评测项 | 实测结果 | 说明 |
+|---|---|---|
+| 写入 1,000 条记忆（含 FTS5 trigram 索引） | **615.6 ms**（库体积 2132 KB / ~2.1 MB） | 纯本地 SQLite WAL |
+| 1,000 条规模 · 节能模式（Eco）检索与上下文编译 | **5.06 ms**（输出 159 tokens） | O(1) 摘要缓存 + FTS5 命中快路径 |
+| 5,000 条规模 · 节能模式（Eco）检索与上下文编译 | **13.06 ms**（库体积 8.52 MB） | 纯本地毫秒级响应 |
+| 1024 维 `float32` 内存向量余弦扫描（2,000 / 10,000 向量） | **41.95 ms** / **281.38 ms** | 零外部向量库依赖（标准库 `array` + `math.sumprod`） |
+| 5,000 条库全量在线备份 / SHA-256 校验恢复 | **188.1 ms** / **115.3 ms** | SQLite 在线 `backup()` API + 完整性检查 |
 
 路线见 [ROADMAP.md](ROADMAP.md)。
 

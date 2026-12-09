@@ -35,10 +35,20 @@ from anima.core.services.vectors import VectorService
 if TYPE_CHECKING:
     from anima.core.services.souls import SoulService
 
-RecallMode = Literal["eco", "fast", "deep"]
+RecallMode = Literal["auto", "eco", "fast", "deep"]
+Audience = Literal["dm", "group", "public"]
 
 ECO_TOKEN_BUDGET = 750
 DEEP_TOKEN_BUDGET = 3200
+_DEEP_CUES = ("上次", "记得", "之前", "那次", "以前", "曾经", "文档", "资料", "记录", "原文", "约定", "为什么", "目标")
+
+
+def _allowed_visibilities(audience: Audience) -> tuple[str, ...] | None:
+    if audience == "group":
+        return ("shareable", "public")
+    if audience == "public":
+        return ("public",)
+    return None
 
 
 def estimate_tokens(text: str) -> int:
@@ -96,6 +106,7 @@ class RecallService:
         query: str,
         *,
         mode: RecallMode = "eco",
+        audience: Audience = "dm",
         limit: int = 10,
         include_knowledge: bool = True,
         include_history: bool = True,
@@ -104,19 +115,67 @@ class RecallService:
         rehearse: bool = False,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
-        use_deep = mode == "deep"
-        runtime_mode: Literal["eco", "deep"] = "deep" if use_deep else "eco"
-        budget_tokens = DEEP_TOKEN_BUDGET if use_deep else ECO_TOKEN_BUDGET
         clean_q = (query or "").strip()
         notes: list[str] = []
+        allowed_vis = _allowed_visibilities(audience)
 
-        # 0. Soul state (affect, impression, bound channels)
+        # 0. Soul state (modules, values, will, affect, channels)
         soul_info: dict[str, Any] | None = None
         if self.souls and principal_id != self.owner_id:
             try:
                 soul_info = self.souls.get_soul(principal_id, include_history=False)
             except NotFound:
                 soul_info = None
+
+        mods = (soul_info or {}).get("modules") or {
+            "memory": True, "forgetting": True, "knowledge": True,
+            "persona_facets": True, "affect": True, "values_self": True,
+            "will": False, "deliberation": True,
+        }
+        forgetting_on = bool(mods.get("forgetting", True))
+        knowledge_on = bool(mods.get("knowledge", True)) and include_knowledge
+
+        # 0b. Hybrid Sentinel: auto escalation (Eco <-> Deep) + budget fallback
+        auto_escalated = False
+        escalation_reason = ""
+        if mode == "auto":
+            if mods.get("deliberation", True):
+                if clean_q and any(cue in clean_q for cue in _DEEP_CUES):
+                    runtime_mode: Literal["eco", "deep"] = "deep"
+                    auto_escalated = True
+                    escalation_reason = "检测到历史/文档精确回溯意图，自动升档为深度思考"
+                elif clean_q and forgetting_on:
+                    # Quick local probe: would an exact match hit a dormant memory?
+                    probe = self.memories.search(
+                        principal_id, clean_q, limit=6, allowed_visibilities=allowed_vis, log_access=False
+                    )
+                    if any(memory_clarity_state(p) == "dormant" for p in probe):
+                        runtime_mode = "deep"
+                        auto_escalated = True
+                        escalation_reason = "检测到沉睡记忆命中候选，自动升档唤醒"
+                    else:
+                        runtime_mode = "eco"
+                else:
+                    runtime_mode = "eco"
+            else:
+                runtime_mode = "eco"
+        elif mode == "deep":
+            runtime_mode = "deep"
+        else:
+            runtime_mode = "eco"
+
+        use_deep = runtime_mode == "deep"
+        if use_deep:
+            policy = self.gateway.get_policy()
+            budget = int(policy.get("daily_token_budget") or 0)
+            if budget > 0 and self.gateway.tokens_used_today()["total_tokens"] >= budget:
+                if policy.get("fallback_to_eco_on_budget", True):
+                    use_deep = False
+                    runtime_mode = "eco"
+                    auto_escalated = False
+                    notes.append("今日外部模型预算已达上限，已自动优雅降级为纯本地节能模式")
+
+        budget_tokens = DEEP_TOKEN_BUDGET if use_deep else ECO_TOKEN_BUDGET
 
         # 1. Optional query embedding in Deep mode
         query_vec = None
@@ -129,34 +188,46 @@ class RecallService:
             else:
                 notes.append("未配置 Embedding 模型，深度思考本次未启用语义向量")
 
-        # 2. L1: Subject summary + optional authorized personal base card
+        # 2. L1: Subject summary + optional authorized personal base card (O(1) cached read)
         summaries: dict[str, Any] = {}
         if self.permissions.can(principal_id, self.global_namespace_id, "read"):
-            summaries["global"] = self.digests.refresh("global", "global", use_llm=False)
-        try:
-            ag = self.agents.get(principal_id)
-            summaries["own"] = self.digests.refresh("agent", ag["id"], use_llm=False)
-        except NotFound:
+            summaries["global"] = self.digests.get_or_local("global", "global")
+        if soul_info and soul_info.get("digest"):
+            summaries["own"] = soul_info["digest"]
+        elif principal_id != self.owner_id:
             try:
-                ch = self.characters.get(principal_id)
-                summaries["own"] = self.digests.refresh("character", ch["id"], use_llm=False)
+                ag = self.agents.get(principal_id)
+                summaries["own"] = self.digests.get_or_local("agent", ag["id"])
             except NotFound:
-                pass
+                try:
+                    ch = self.characters.get(principal_id)
+                    summaries["own"] = self.digests.get_or_local("character", ch["id"])
+                except NotFound:
+                    pass
 
-        # 3. L2: Structured memories (Eco skips dormant; Deep wakes dormant + semantic vector)
+        # 3. L2: Structured memories (Audience Gate + Eco skips dormant; Deep wakes dormant + semantic vector)
         mem_pool_limit = max(limit * 3, 24) if use_deep else max(limit * 2, 16)
         if clean_q:
-            raw_mem_hits = self._search_memories(principal_id, clean_q, limit=mem_pool_limit, query_vec=query_vec)
+            raw_mem_hits = self._search_memories(
+                principal_id, clean_q, limit=mem_pool_limit, query_vec=query_vec, allowed_visibilities=allowed_vis
+            )
         else:
-            raw_mem_hits = self._standing_memories(principal_id, limit=mem_pool_limit, include_dormant=use_deep)
+            raw_mem_hits = self._standing_memories(
+                principal_id,
+                limit=mem_pool_limit,
+                include_dormant=(use_deep or not forgetting_on),
+                allowed_visibilities=allowed_vis,
+            )
+
+        blocked_private_count = self._count_shielded_memories(principal_id, allowed_vis)
 
         dormant_skipped = 0
         mem_hits: list[dict[str, Any]] = []
         woken_memory_ids: list[str] = []
         for h in raw_mem_hits:
-            state = memory_clarity_state(h)
+            state = memory_clarity_state(h) if forgetting_on else ("pinned" if h.get("pinned") else "vivid")
             h["clarity_state"] = state
-            if state == "dormant":
+            if forgetting_on and state == "dormant":
                 if not use_deep:
                     dormant_skipped += 1
                     continue
@@ -168,16 +239,18 @@ class RecallService:
 
         if dormant_skipped > 0 and not use_deep:
             notes.append(f"节能模式跳过了 {dormant_skipped} 条已沉睡记忆，切换至「深度思考模式」可将其重新唤醒")
+        if blocked_private_count > 0:
+            notes.append(f"受众隐私闸门已拦截 {blocked_private_count} 条仅限私密（private）场景的记忆")
 
         # 4. L3: Authorized knowledge base chunks
         kb_hits: list[dict[str, Any]] = []
-        if include_knowledge and clean_q:
+        if knowledge_on and clean_q:
             kb_pool_limit = max(knowledge_limit * 3, 18) if use_deep else min(knowledge_limit, 3)
             kb_hits = self.knowledge.search_chunks(principal_id, clean_q, limit=kb_pool_limit, query_vec=query_vec)
 
-        # 5. L4: Cross-group / cross-platform raw history snippets for THIS Soul (strictly isolated)
+        # 5. L4: Cross-group / cross-platform raw history snippets for THIS Soul (blocked in public audience)
         hist_hits: list[dict[str, Any]] = []
-        if include_history and clean_q:
+        if include_history and clean_q and audience != "public":
             hist_pool_limit = max(history_limit * 3, 12) if use_deep else min(history_limit, 2)
             hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit)
 
@@ -210,7 +283,7 @@ class RecallService:
                     r_info = self.souls.rehearse_memory(h["id"])
                     h["activation"] = r_info["activation"]
                     h["recall_count"] = r_info["recall_count"]
-                    h["clarity_state"] = r_info["clarity_state"]
+                    h["clarity_state"] = r_info["clarity_state"] if forgetting_on else ("pinned" if h.get("pinned") else "vivid")
                 except NotFound:
                     pass
 
@@ -220,6 +293,7 @@ class RecallService:
 
         compiled = self._compile_context(
             runtime_mode=runtime_mode,
+            audience=audience,
             budget_tokens=budget_tokens,
             soul_info=soul_info,
             summaries=summaries,
@@ -234,6 +308,7 @@ class RecallService:
         return {
             "mode": mode,
             "runtime_mode": runtime_mode,
+            "audience": audience,
             "as_principal_id": principal_id,
             "query": clean_q,
             "readable_namespaces": self.permissions.readable_namespaces(principal_id),
@@ -252,6 +327,10 @@ class RecallService:
             "meta": {
                 "mode": mode,
                 "runtime_mode": runtime_mode,
+                "audience": audience,
+                "auto_escalated": auto_escalated,
+                "escalation_reason": escalation_reason,
+                "blocked_private_count": blocked_private_count,
                 "budget_tokens": budget_tokens,
                 "estimated_tokens": compiled["estimated_tokens"],
                 "latency_ms": latency_ms,
@@ -271,6 +350,7 @@ class RecallService:
         self,
         *,
         runtime_mode: Literal["eco", "deep"],
+        audience: Audience,
         budget_tokens: int,
         soul_info: dict[str, Any] | None,
         summaries: dict[str, Any],
@@ -281,6 +361,7 @@ class RecallService:
         dormant_skipped: int,
     ) -> dict[str, Any]:
         is_deep = runtime_mode == "deep"
+        mods = (soul_info or {}).get("modules") or {}
         sections: list[dict[str, Any]] = []
         used = 0
 
@@ -300,25 +381,53 @@ class RecallService:
             sections.append({"id": sec_id, "label": label, "count": count, "tokens": tok, "text": block})
             used += tok
 
-        # 1. Soul Affect & Impression (only for this Soul!)
+        # 1. Soul Affect & Impression (only if module enabled, strictly isolated!)
         if soul_info:
             aff = soul_info.get("affect") or {}
             lines: list[str] = []
-            if soul_info.get("affect_enabled"):
+            if mods.get("affect", soul_info.get("affect_enabled")):
                 lines.append(
                     f"当前心境：{aff.get('mood', '平静')}（亲近 {int(round(aff.get('warmth', 0.5) * 100))}% · "
                     f"信任 {int(round(aff.get('trust', 0.5) * 100))}%）"
                     + (f" — {aff['mood_note']}" if aff.get("mood_note") else "")
                 )
             imp = aff.get("impression") or (summaries.get("own", {}) or {}).get("summary", "")
-            if imp:
+            if imp and (mods.get("affect", True) or mods.get("persona_facets", True)):
                 lines.append(f"你眼中的用户：{imp if is_deep else imp[:140]}")
             if is_deep and soul_info.get("channels"):
                 ch_labels = [c["label"] for c in soul_info["channels"][:4]]
                 lines.append(f"已连通渠道：{'、'.join(ch_labels)}")
-            push("soul_state", f"{soul_info['name']} · 心境与印象", "\n".join(lines), len(lines))
+            if audience != "dm":
+                lines.append(f"当前场合：{audience}（受众隐私闸门开启，严禁泄露私密记忆）")
+            if lines:
+                push("soul_state", f"{soul_info['name']} · 状态与印象", "\n".join(lines), len(lines))
         elif summaries.get("own", {}).get("summary"):
             push("soul_state", "灵魂印象摘要", summaries["own"]["summary"], 1)
+
+        # 1b. Core Values & Self Narrative (only if values_self module enabled)
+        if soul_info and mods.get("values_self"):
+            vlines: list[str] = []
+            if soul_info.get("self_narrative"):
+                vlines.append(f"自我认知：{soul_info['self_narrative']}")
+            vals = soul_info.get("core_values") or []
+            for v in vals[:5 if is_deep else 3]:
+                rule = v.get("rule") if isinstance(v, dict) else str(v)
+                if rule:
+                    vlines.append(f"- 原则：{rule}")
+            if vlines:
+                push("values_self", "价值观与自我认知", "\n".join(vlines), len(vlines))
+
+        # 1c. Will Module: Active Goals, Intentions & Preferences
+        if soul_info and mods.get("will"):
+            will = soul_info.get("will") or {}
+            autonomy = will.get("autonomy", "suggest")
+            active_goals = [g for g in (will.get("goals") or []) if g.get("status") == "active"]
+            if active_goals:
+                autonomy_zh = {"passive": "仅回应提及（被动）", "suggest": "适时温和建议", "proactive": "主动推进与提醒"}.get(autonomy, autonomy)
+                wlines = [f"自主意愿档位：{autonomy_zh}"]
+                for g in active_goals[:5 if is_deep else 3]:
+                    wlines.append(f"- [{g.get('kind', 'goal')}] {g['title']}" + (f"（{g['detail']}）" if is_deep and g.get("detail") else ""))
+                push("will_goals", "长期目标与主动意图（Will）", "\n".join(wlines), len(active_goals))
 
         # 2. Vivid / Pinned / Fading Memories
         normal_mems = [m for m in mem_hits if not m.get("woken_from_dormant")]
@@ -329,7 +438,7 @@ class RecallService:
                 tags = []
                 if m.get("pinned"):
                     tags.append("铭刻")
-                if m.get("emotion_tag"):
+                if m.get("emotion_tag") and mods.get("affect", True):
                     tags.append(m["emotion_tag"])
                 if m.get("source_channel"):
                     tags.append(m["source_channel"])
@@ -348,7 +457,7 @@ class RecallService:
         # 4. Optional Authorized Personal Card (only if user explicitly granted)
         if summaries.get("global", {}).get("summary") and (is_deep or not normal_mems):
             gsum = summaries["global"]["summary"]
-            push("personal_card", "用户主动递交的基础名片", gsum if is_deep else gsum[:120], 1)
+            push("personal_card", "用户主动递交的公共名片", gsum if is_deep else gsum[:120], 1)
 
         # 5. Authorized Knowledge Base
         if kb_hits:
@@ -370,6 +479,7 @@ class RecallService:
         full_text = "\n\n".join(s["text"] for s in sections)
         return {
             "mode": runtime_mode,
+            "audience": audience,
             "budget_tokens": budget_tokens,
             "estimated_tokens": estimate_tokens(full_text) if full_text else 0,
             "sections": sections,
@@ -380,12 +490,33 @@ class RecallService:
 
     # ------------------------------------------------------------------ internals
 
-    def _standing_memories(self, principal_id: str, *, limit: int, include_dormant: bool) -> list[dict[str, Any]]:
+    def _count_shielded_memories(self, principal_id: str, allowed_visibilities: tuple[str, ...] | None) -> int:
+        if not allowed_visibilities:
+            return 0
+        readable = self.permissions.readable_namespaces(principal_id)
+        if not readable:
+            return 0
+        marks = ",".join("?" * len(readable))
+        vmarks = ",".join("?" * len(allowed_visibilities))
+        row = self.db.query_one(
+            f"SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL AND temporal != 'expired'"
+            f" AND namespace_id IN ({marks}) AND visibility NOT IN ({vmarks})",
+            [*readable, *allowed_visibilities],
+        )
+        return int(row[0]) if row else 0
+
+    def _standing_memories(self, principal_id: str, *, limit: int, include_dormant: bool,
+                           allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
         readable = self.permissions.readable_namespaces(principal_id)
         if not readable:
             return []
         marks = ",".join("?" * len(readable))
         cond = "" if include_dormant else f" AND (m.pinned=1 OR m.activation >= {DORMANT_THRESHOLD})"
+        params: list[Any] = list(readable)
+        if allowed_visibilities:
+            vmarks = ",".join("?" * len(allowed_visibilities))
+            cond += f" AND m.visibility IN ({vmarks})"
+            params.extend(allowed_visibilities)
         rows = self.db.query(
             "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
             " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
@@ -394,7 +525,7 @@ class RecallService:
             f" WHERE m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired'{cond}"
             " ORDER BY m.pinned DESC, (m.importance * 0.55 + m.activation * 0.45) DESC, m.updated_at DESC"
             " LIMIT ?",
-            [*readable, limit],
+            [*params, limit],
         )
         out = []
         for r in rows:
@@ -411,8 +542,10 @@ class RecallService:
         return out
 
     def _search_memories(self, principal_id: str, query: str, *, limit: int,
-                         query_vec) -> list[dict[str, Any]]:
-        base_hits = self.memories.search(principal_id, query, limit=limit)
+                         query_vec, allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+        base_hits = self.memories.search(
+            principal_id, query, limit=limit, allowed_visibilities=allowed_visibilities
+        )
         if query_vec is None:
             return base_hits
 
@@ -421,13 +554,19 @@ class RecallService:
         if not readable:
             return base_hits
         marks = ",".join("?" * len(readable))
+        params: list[Any] = list(readable)
+        vis_cond = ""
+        if allowed_visibilities:
+            vmarks = ",".join("?" * len(allowed_visibilities))
+            vis_cond = f" AND m.visibility IN ({vmarks})"
+            params.extend(allowed_visibilities)
         allowed_rows = self.db.query(
             "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
             " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
             " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
             " LEFT JOIN principals p ON p.id=n.owner_principal_id"
-            f" WHERE m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired' LIMIT 2000",
-            readable,
+            f" WHERE m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired'{vis_cond} LIMIT 2000",
+            params,
         )
         allowed_map = {r["id"]: dict(r) for r in allowed_rows}
         sem_scores = self.vectors.score_candidates("memory", q_arr, mk, allowed_map.keys())

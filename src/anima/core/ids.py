@@ -66,6 +66,7 @@ PREFIXES = {
     "change_item": "chi",
     "channel": "chn",
     "affect": "aff",
+    "goal": "gol",
 }
 
 

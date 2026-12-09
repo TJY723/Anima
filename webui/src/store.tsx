@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Agent, type Character, type Digest, type Memory, type Namespace, type Overview, type SoulProfile } from "./api";
+import { api, type Agent, type Character, type Digest, type Memory, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
 
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
@@ -43,13 +43,14 @@ function parse(): Route {
 
 const MEM_PAGE = 500;
 async function loadAll() {
-  const [overview, list, agents, souls, namespaces, digests] = await Promise.all([
+  const [overview, list, agents, souls, namespaces, digests, moduleSpecs] = await Promise.all([
     api.get<Overview>("/overview"),
     api.get<Character[]>("/characters"),
     api.get<Agent[]>("/agents"),
     api.get<SoulProfile[]>("/souls"),
     api.get<Namespace[]>("/namespaces"),
     api.get<Record<string, Digest>>("/digests"),
+    api.get<ModuleSpecsResponse>("/modules/specs"),
   ]);
   const chars = await Promise.all(list.map((c) => api.get<Character>(`/characters/${c.id}`)));
   const mems: Memory[] = [];
@@ -58,7 +59,7 @@ async function loadAll() {
     mems.push(...page);
     if (page.length < MEM_PAGE || offset > 20000) break;
   }
-  return { overview, chars, agents, souls, namespaces, digests, mems };
+  return { overview, chars, agents, souls, namespaces, digests, moduleSpecs, mems };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
@@ -95,6 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     souls: [],
     namespaces: [],
     digests: {},
+    moduleSpecs: { infrastructure: [], modules: [], presets: [] },
     mems: [],
   });
   const [ready, setReady] = useState(false);

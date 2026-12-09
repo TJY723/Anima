@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Check, PlugZap, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, Download, PlugZap, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { api, type EgressEntry, type ModelPreset, type ModelProvider, type ModelsConfig, type ProviderKind } from "../api";
+import { api, type CostSummary, type EgressEntry, type ModelPreset, type ModelProvider, type ModelsConfig, type ProviderKind } from "../api";
 import { useApp } from "../store";
 import { Callout, Empty, ErrorNote, H2, Loading, Page, Tag, mono, useAction } from "../bits";
 import { fmtTime } from "../labels";
@@ -18,13 +18,16 @@ const PURPOSE_LABEL: Record<string, string> = {
   embed_chunk: "知识块向量化",
   query_embed: "深度检索向量",
   deep_rerank: "深度重排序",
+  soul_affect: "情感演化",
+  soul_playground: "交互体验台",
   extract: "记忆提取",
   chat: "辅助对话",
 };
 
 export default function Settings() {
-  const { reload } = useApp();
+  const { reload, overview } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
+  const [cost, setCost] = useState<CostSummary | null>(null);
   const [egress, setEgress] = useState<EgressEntry[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<{ name: string; kind: ProviderKind; base_url: string; api_key: string; model: string }>({
@@ -39,12 +42,14 @@ export default function Settings() {
 
   const load = async () => {
     try {
-      const [c, eg] = await Promise.all([
+      const [c, eg, cs] = await Promise.all([
         api.get<ModelsConfig>("/models/config"),
         api.get<EgressEntry[]>("/egress", { limit: 60 }),
+        api.get<CostSummary>("/models/cost", { days: 30 }),
       ]);
       setCfg(c);
       setEgress(eg);
+      setCost(cs);
     } catch (e) {
       act.setError((e as Error).message);
     }
@@ -130,6 +135,61 @@ export default function Settings() {
       desc="配置用于自动提取记忆的模型接口、每日 Token 预算，并审计每一次向外部模型发送的数据记录。API Key 保存在本机凭据库中，不写入数据库。"
     >
       <ErrorNote error={act.error} />
+
+      {/* 0. Data Sovereignty & Full Backup + Cost Control Strip */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="flex flex-col justify-between rounded-2xl border bg-card p-5">
+          <div>
+            <div className="flex items-center gap-2 text-[15px] font-medium">
+              <ShieldCheck className="size-4 text-primary" />数据主权与整库完整备份
+            </div>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+              使用 SQLite 在线一致性快照打包 <code className="font-mono">anima.db</code>、知识库文件及每项 SHA-256 校验，可用于跨机器迁移与灾备恢复。
+            </p>
+            <div className="mt-2 font-mono text-[11px] text-faint">数据目录：{overview.data_dir}</div>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <a
+              href="/api/archive/backup"
+              download
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[12.5px] text-background transition-transform active:scale-95"
+            >
+              <Download className="size-3.5" />下载整库备份（.zip）
+            </a>
+            <span className="text-[11.5px] text-faint">CLI 恢复：<code className="font-mono">anima restore &lt;zip&gt;</code></span>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-2xl border bg-card p-5">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-[15px] font-medium">
+                <Wallet className="size-4 text-[#c78d42] dark:text-[#e6c286]" />近 30 天外部模型成本监控
+              </span>
+              <span className="font-mono text-[11px] text-primary">
+                {cost?.zero_cost_local ? "当前 ¥0（纯本地）" : `估算约 ¥${cost?.estimated_rmb.toFixed(4) ?? "0.0000"}`}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+              {cost?.note ?? "自动统计每次外部模型出站调用与 Token 消耗。"}
+            </p>
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border bg-muted/35 p-2.5 text-center font-mono text-[11.5px]">
+            <div>
+              <div className="text-faint">调用次数</div>
+              <div className="mt-0.5 text-[14px] text-foreground">{cost?.calls ?? 0}</div>
+            </div>
+            <div>
+              <div className="text-faint">总 Tokens</div>
+              <div className="mt-0.5 text-[14px] text-foreground">{(cost?.total_tokens ?? 0).toLocaleString()}</div>
+            </div>
+            <div>
+              <div className="text-faint">估算费用</div>
+              <div className="mt-0.5 text-[14px] text-foreground">¥{cost?.estimated_rmb.toFixed(3) ?? "0.000"}</div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* 1. Providers */}
       <H2
@@ -309,6 +369,22 @@ export default function Settings() {
             <div className="text-[12.5px] text-muted-foreground">开启且服务保持运行时，新导入的聊天记录会在后台自动整理。</div>
           </div>
           <Switch checked={cfg.policy.auto_extract} onCheckedChange={(v) => void savePolicy({ auto_extract: v })} />
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-3.5">
+          <div>
+            <div className="text-[14.5px]">优先在闲时（夜间/周末 5 折窗口）执行后台整理</div>
+            <div className="text-[12.5px] text-muted-foreground">适配 DeepSeek 闲时半价与百炼低峰折扣，显著压低月度模型账单。</div>
+          </div>
+          <Switch checked={!!cfg.policy.off_peak_only} onCheckedChange={(v) => void savePolicy({ off_peak_only: v })} />
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-3.5">
+          <div>
+            <div className="text-[14.5px]">超预算时自动降级为纯本地节能模式</div>
+            <div className="text-[12.5px] text-muted-foreground">触发每日 Token 上限后，自动切换本地 FTS5 毫秒检索，不报错也不中断对话。</div>
+          </div>
+          <Switch checked={cfg.policy.fallback_to_eco_on_budget ?? true} onCheckedChange={(v) => void savePolicy({ fallback_to_eco_on_budget: v })} />
         </div>
 
         <div className="flex items-center justify-between gap-4 py-3.5">

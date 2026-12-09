@@ -129,6 +129,9 @@ class VesselService:
 
         st_found, st_dir = _find_sillytavern(home) if self._scan_drives else (False, None)
 
+        cherry_dir = home / ".cherrystudio"
+        cherry_found = cherry_dir.is_dir()
+
         return [
             {
                 "id": "claude-code",
@@ -180,6 +183,19 @@ class VesselService:
                 "config_path": str(astr_cfg) if astr_cfg else "",
                 "can_infuse": bool(astr_cfg),
                 "infused": _has_anima_mcp(astr_cfg) if astr_cfg else False,
+                "transport": "http_mcp",
+            },
+            {
+                "id": "cherry-studio",
+                "name": "Cherry Studio",
+                "platform": "cherry-studio",
+                "category": "app",
+                "kind_label": "桌面工作台",
+                "description": "国内常用全能桌面 AI 客户端，支持直接填写 Anima HTTP MCP 地址接入。",
+                "detected": cherry_found,
+                "config_path": str(cherry_dir) if cherry_found else "",
+                "can_infuse": False,
+                "infused": False,
                 "transport": "http_mcp",
             },
             {

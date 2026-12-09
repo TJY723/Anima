@@ -168,6 +168,7 @@ export interface Memory {
   source_channel?: string;
   clarity_state?: "pinned" | "vivid" | "fading" | "dormant";
   woken_from_dormant?: boolean;
+  visibility?: "private" | "shareable" | "public";
   pinned: number;
   locked: number;
   occurred_at: string | null;
@@ -256,6 +257,7 @@ export interface CompiledContextSection {
 
 export interface CompiledContext {
   mode: "eco" | "deep";
+  audience?: "dm" | "group" | "public";
   budget_tokens: number;
   estimated_tokens: number;
   sections: CompiledContextSection[];
@@ -264,9 +266,115 @@ export interface CompiledContext {
   dormant_skipped: number;
 }
 
+export type Audience = "dm" | "group" | "public";
+
+export interface ModuleSpec {
+  id: string;
+  version: number;
+  label: string;
+  description: string;
+  depends_on: string[];
+  toggleable: boolean;
+}
+
+export interface SoulPreset {
+  id: string;
+  label: string;
+  tagline: string;
+  soul_type: "character" | "assistant";
+  default_mode: "eco" | "deep";
+  will_autonomy: "passive" | "suggest" | "proactive";
+  modules: Record<string, boolean>;
+}
+
+export interface InfraGuarantee {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ModuleSpecsResponse {
+  infrastructure: InfraGuarantee[];
+  modules: ModuleSpec[];
+  presets: SoulPreset[];
+}
+
+export interface SoulGoal {
+  id: string;
+  principal_id: string;
+  kind: "goal" | "intention" | "preference";
+  title: string;
+  detail: string;
+  status: "active" | "paused" | "completed" | "dismissed";
+  priority: number;
+  autonomy_hint: "passive" | "suggest" | "proactive";
+  locked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WillState {
+  enabled: boolean;
+  autonomy: "passive" | "suggest" | "proactive";
+  goals: SoulGoal[];
+}
+
+export interface CoreValueItem {
+  id: string;
+  rule: string;
+  priority: number;
+  locked: boolean;
+}
+
+export interface SimulateResult {
+  soul_id: string;
+  soul_name: string;
+  audience: Audience;
+  mode_requested: "auto" | "eco" | "deep";
+  runtime_mode: "eco" | "deep";
+  generated_by: "llm" | "dry_run";
+  reply: string;
+  decision: {
+    runtime_mode: "eco" | "deep";
+    auto_escalated: boolean;
+    escalation_reason: string;
+    blocked_private_count: number;
+    woken_count: number;
+    active_modules: string[];
+    will_autonomy?: "passive" | "suggest" | "proactive";
+    active_goals: SoulGoal[];
+  };
+  compiled_context: CompiledContext;
+  memories: Memory[];
+  knowledge: KnowledgeHit[];
+  history: HistoryHit[];
+  meta: RecallResponse["meta"];
+}
+
+export interface CostSummary {
+  days: number;
+  calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  total_tokens: number;
+  estimated_rmb: number;
+  zero_cost_local: boolean;
+  note: string;
+  breakdown: {
+    provider: string;
+    model: string;
+    purpose: string;
+    tokens_in: number;
+    tokens_out: number;
+    calls: number;
+    estimated_rmb: number;
+  }[];
+}
+
 export interface RecallResponse {
-  mode: "eco" | "fast" | "deep";
+  mode: "auto" | "eco" | "fast" | "deep";
   runtime_mode?: "eco" | "deep";
+  audience?: Audience;
   as_principal_id: string;
   query: string;
   readable_namespaces: string[];
@@ -279,8 +387,12 @@ export interface RecallResponse {
   compiled_context?: CompiledContext;
   hits: Memory[];
   meta: {
-    mode: "eco" | "fast" | "deep";
+    mode: "auto" | "eco" | "fast" | "deep";
     runtime_mode?: "eco" | "deep";
+    audience?: Audience;
+    auto_escalated?: boolean;
+    escalation_reason?: string;
+    blocked_private_count?: number;
     budget_tokens?: number;
     estimated_tokens?: number;
     latency_ms: number;
@@ -300,6 +412,7 @@ export interface SoulChannel {
   platform: string;
   channel_key: string;
   label: string;
+  audience: Audience;
   last_active_at: string | null;
   message_count: number;
   created_at: string;
@@ -336,10 +449,16 @@ export interface SoulProfile {
   platform: string;
   category: string;
   description: string;
+  preset: string;
+  modules: Record<string, boolean>;
   default_mode: "eco" | "deep";
   affect_enabled: boolean;
   share_global: boolean;
   own_namespace_ids: string[];
+  shared_project_namespace_ids?: string[];
+  core_values: CoreValueItem[];
+  self_narrative: string;
+  will: WillState;
   affect: SoulAffect;
   affect_history?: SoulAffectHistory[];
   channels: SoulChannel[];
@@ -470,6 +589,8 @@ export interface DreamPolicy {
   auto_admit_confidence: number;
   nightly_enabled: boolean;
   schedule_hour: number;
+  off_peak_only?: boolean;
+  fallback_to_eco_on_budget?: boolean;
 }
 
 export interface TodayUsage {

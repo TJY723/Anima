@@ -119,3 +119,9 @@
 - 升级 `RecallService` 与 `mcp_server.py`：落地「节能模式（Eco · ≤750 tokens 短上下文，跳过沉睡记忆）」与「深度思考模式（Deep · ≤3200 tokens 长上下文，向量+重排+沉睡唤醒+跨群历史原文）」上下文编译器，直接返回 `compiled_context`。
 - 彻底移除装饰性星图与浮动光球 Canvas，重构主界面为「独立灵魂工作台」（`webui/src/pages/Home.tsx`），保证每一个图标与视觉组件 1:1 映射真实后端功能。
 - 自动化测试增至 45 项全通过（含 `tests/test_souls_affect_decay_and_modes.py`），并在浏览器实测验证两灵魂彻底隔离、QQ 跨群渠道、情感演化回退、节能跳过沉睡 vs 深度唤醒沉睡记忆的上下文对比。
+
+## 2026-12-10 · M0 数据安全基线 + M1 模块化灵魂底座、意志、四层作用域、体验台与 `.anima` 归档
+- 完成 M0：`ArchiveService` 在线一致性备份与 SHA-256 校验恢复（CLI + WebUI）；新增永久基准测试 `benchmarks/bench_core.py`，并将 `DigestService` 内存缓存、`VectorService` 桶缓存与 FTS5 快路径引入核心，将 5k 记忆节能检索延迟由 `52.12 ms` 降至 `13.06 ms`（1k 为 `5.06 ms`），5k 备份 `188.1 ms` / 恢复 `115.3 ms`。
+- 完成 M1 后端（迁移 `0007_modules_will_and_scopes.sql`、`core/modules.py`）：确立不可关闭的权限/隐私/审计基础设施；落地 5 套开箱预设与 8 模块独立启停；实现独立意志模块（`will`）长期目标与 3 档自主度；落地四层记忆作用域（公共/项目共享/灵魂专属/情境私密）与 SQL 物理级 Audience Gate；支持 `mode=auto` 自动模式升级、`.anima` 归档导出（含脱敏 `share_sanitized` 与可读 `SOUL.md`）、内置体验台 `/api/souls/{sid}/simulate` 与国内大模型预设 + 30 天 RMB 费用看板。
+- 完成 M1 前端渐进披露重构：`Home.tsx` 划分为「记忆与状态 / 交互体验台 / 模块与迁移」三页签，保持 `memory_only` 界面极简清爽，支持项目共享记忆、4 层作用域徽标、意志目标卡、预设新建灵魂与 `.anima` 一键导出/导入。
+- 新增 `tests/test_archive_and_bundles.py` 与 `tests/test_modules_will_scopes_playground.py`，全量自动化测试通过（50/50）并完成浏览器端视觉与交互验证。

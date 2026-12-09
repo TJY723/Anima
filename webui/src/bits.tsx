@@ -3,20 +3,20 @@ import { cn } from "@/lib/utils";
 import { NS_COLOR, NS_KIND, type TagColor } from "./labels";
 
 export function Tag({ color = "gray", children, className, title }: { color?: TagColor; children: ReactNode; className?: string; title?: string }) {
-  return <span title={title} className={cn("tag", className)} style={{ color: `var(--tag-${color}-fg)` }}>{children}</span>;
+  return <span title={title} className={cn("tag", className)} style={{ backgroundColor: `var(--tag-${color})`, color: `var(--tag-${color}-fg)` }}>{children}</span>;
 }
 export const NsTag = ({ kind, title }: { kind: string; title?: string }) => (
   <Tag color={NS_COLOR[kind] ?? "gray"} title={title}>{title ?? NS_KIND[kind] ?? kind}</Tag>
 );
 
-/* Anima page frame: one serene serif title, one sentence, actions on the right */
+/* Anima page frame: crisp clean title, one sentence, actions on the right */
 export function Page({ title, desc, actions, children, wide }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <div className={cn("mx-auto w-full px-5 pb-24 pt-7 md:px-10", wide ? "max-w-[1200px]" : "max-w-[1000px]")}>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-[28px] font-light leading-tight tracking-[-0.02em]">{title}</h1>
-          {desc && <p className="mt-1.5 max-w-[680px] text-[14px] text-muted-foreground">{desc}</p>}
+          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
+          {desc && <p className="mt-1.5 max-w-[680px] text-[14.5px] text-muted-foreground">{desc}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
@@ -37,7 +37,7 @@ export function Callout({ icon, children, tone = "default", className }: { icon?
 }
 
 export function H2({ children, right, className }: { children: ReactNode; right?: ReactNode; className?: string }) {
-  return <div className={cn("mb-2 mt-9 flex items-baseline justify-between gap-3 border-b pb-2", className)}><h2 className="text-[17px] font-light tracking-[-0.01em]">{children}</h2>{right}</div>;
+  return <div className={cn("mb-2.5 mt-9 flex items-baseline justify-between gap-3 border-b pb-2", className)}><h2 className="text-[16.5px] font-semibold tracking-[-0.01em]">{children}</h2>{right}</div>;
 }
 
 export const Kbd = ({ children }: { children: ReactNode }) => (

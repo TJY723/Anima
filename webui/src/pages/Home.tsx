@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowRight,
   ArrowUpRight,
   Bot,
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudFog,
   Compass,
   Download,
@@ -47,28 +50,36 @@ import {
   type SoulProfile,
 } from "../api";
 import { useApp } from "../store";
-import { Empty, ErrorNote, Tag, mono, useAction } from "../bits";
+import { Empty, ErrorNote, Tag, useAction } from "../bits";
 import { MOOD_PRESETS, clarityStateOf, fmtRel, fmtTime, kindLabel, memDate, platformLabel, tone } from "../labels";
 
-type WorkbenchTab = "overview" | "playground" | "modules";
+type WorkbenchTab = "memory" | "playground" | "personality" | "settings";
 type ClarityFilter = "all" | "pinned" | "vivid" | "fading" | "dormant";
 
 const CLARITY_META = {
-  pinned: { label: "铭刻常驻", desc: "永不遗忘", Icon: Pin, cls: "text-[#c78d42] dark:text-[#e6c286]" },
-  vivid: { label: "鲜活清晰", desc: "日常优先进入上下文", Icon: Sun, cls: "text-primary" },
-  fading: { label: "正在淡化", desc: "久未提及，清晰度自然下降", Icon: CloudFog, cls: "text-muted-foreground" },
-  dormant: { label: "已沉睡", desc: "节能模式跳过，深度思考可唤醒", Icon: Moon, cls: "text-faint" },
+  pinned: { label: "铭刻常驻", desc: "永不遗忘", Icon: Pin, tagColor: "yellow" as const, cls: "text-[#a6691b] dark:text-[#e6c286]" },
+  vivid: { label: "鲜活清晰", desc: "日常优先想起", Icon: Sun, tagColor: "green" as const, cls: "text-primary" },
+  fading: { label: "正在淡化", desc: "久未提起，慢慢变淡", Icon: CloudFog, tagColor: "gray" as const, cls: "text-muted-foreground" },
+  dormant: { label: "已沉睡", desc: "平时不占篇幅，深度回忆可唤醒", Icon: Moon, tagColor: "gray" as const, cls: "text-faint" },
 } as const;
 
 const AUDIENCE_LABEL: Record<Audience, string> = {
-  dm: "私聊 DM",
+  dm: "私聊",
   group: "群聊",
   public: "公开场合",
 };
 
+const PRESET_SHORT: Record<string, string> = {
+  memory_only: "极简备忘",
+  pro_assistant: "专业协作",
+  creative_lore: "创作角色",
+  full_soul: "完整陪伴",
+  app_backend: "应用底座",
+};
+
 function memoryScopeBadge(m: Memory, globalNsId: string): { label: string; color: "blue" | "purple" | "orange" | "yellow" | "green" } {
   if (m.visibility === "private" && m.namespace_id !== globalNsId) {
-    return { label: "情境私密", color: "yellow" };
+    return { label: "私密心事", color: "yellow" };
   }
   if (m.namespace_id === globalNsId || m.namespace_kind === "global") {
     return { label: "公共名片", color: "blue" };
@@ -89,14 +100,14 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
 
   const [selectedId, setSelectedId] = useState<string>(defaultSelected);
   const [detail, setDetail] = useState<SoulProfile | null>(null);
-  const [tab, setTab] = useState<WorkbenchTab>("overview");
+  const [tab, setTab] = useState<WorkbenchTab>("memory");
 
   /* Quick New Soul creator (preset-driven) */
   const [creatingSoul, setCreatingSoul] = useState(false);
   const [newSoulName, setNewSoulName] = useState("");
   const [newSoulPreset, setNewSoulPreset] = useState<string>("full_soul");
 
-  /* Overview tab states */
+  /* Memory & Affect states */
   const [clarity, setClarity] = useState<ClarityFilter>("all");
   const [addingChannel, setAddingChannel] = useState(false);
   const [chForm, setChForm] = useState<{ platform: string; channel_key: string; label: string; audience: Audience }>({
@@ -128,7 +139,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
   const [pgCommit, setPgCommit] = useState(false);
   const [pgInput, setPgInput] = useState("");
   const [pgHistory, setPgHistory] = useState<{ q: string; res: SimulateResult }[]>([]);
-  const [showPgContext, setShowPgContext] = useState(true);
+  const [showRawContext, setShowRawContext] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const act = useAction();
@@ -170,6 +181,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
       setAddingChannel(false);
       setClarity("all");
       setPgHistory([]);
+      setShowRawContext(false);
       void fetchSoulDetail(selectedId);
     } else {
       setDetail(null);
@@ -177,6 +189,27 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
   }, [selectedId, fetchSoulDetail]);
 
   const soul = detail && detail.id === selectedId ? detail : activeSummary;
+
+  const hasPersonalityModules = Boolean(
+    soul && (soul.modules?.affect || soul.modules?.values_self || soul.modules?.will || soul.modules?.persona_facets),
+  );
+
+  useEffect(() => {
+    if (soul && tab === "personality" && !hasPersonalityModules) {
+      setTab("memory");
+    }
+  }, [soul, tab, hasPersonalityModules]);
+
+  const countMemoriesForSoul = useCallback(
+    (s: SoulProfile) => {
+      const ownSet = new Set(s.own_namespace_ids);
+      const sharedSet = new Set(s.shared_project_namespace_ids ?? []);
+      return mems.filter(
+        (m) => ownSet.has(m.namespace_id) || (m.namespace_kind === "project" && sharedSet.has(m.namespace_id)),
+      ).length;
+    },
+    [mems],
+  );
 
   const readableNsSet = useMemo(() => {
     if (!soul) return new Set<string>();
@@ -197,6 +230,14 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.activation ?? 1) - (a.activation ?? 1) || b.importance - a.importance);
   }, [mems, overview.global_namespace_id, selectedId, soul, readableNsSet]);
 
+  const clarityCounts = useMemo(() => {
+    const counts = { pinned: 0, vivid: 0, fading: 0, dormant: 0 };
+    for (const m of soulMemories) {
+      counts[clarityStateOf(m)] += 1;
+    }
+    return counts;
+  }, [soulMemories]);
+
   const filteredMemories = useMemo(() => {
     if (!soul?.modules?.forgetting || clarity === "all") return soulMemories;
     return soulMemories.filter((m) => clarityStateOf(m) === clarity);
@@ -214,41 +255,55 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     const clean = newSoulName.trim();
     if (!clean) return;
     const preset = moduleSpecs.presets.find((p) => p.id === newSoulPreset);
-    const isChar = (preset?.soul_type ?? "character") === "character";
-    const created = await act.run(async () => {
+    const isChar = newSoulPreset === "full_soul" || newSoulPreset === "creative_lore";
+    const createdId = await act.run(async () => {
+      let sid: string;
       if (isChar) {
-        return api.post<{ id: string }>("/characters", { name: clean, share_global: false, preset: newSoulPreset });
+        const res = await api.post<{ id: string }>("/characters", {
+          name: clean,
+          persona: { description: preset?.tagline || "" },
+          share_global: false,
+        });
+        sid = res.id;
+      } else {
+        const res = await api.post<{ id: string }>("/agents", {
+          name: clean,
+          platform: "manual",
+          category: newSoulPreset === "app_backend" ? "app" : "assistant",
+          description: preset?.tagline || "",
+          share_global: newSoulPreset !== "memory_only",
+        });
+        sid = res.id;
       }
-      const a = await api.post<{ id: string }>("/agents", { name: clean, platform: "mcp", category: "agent", share_global: false });
-      await api.patch(`/souls/${a.id}/modules`, { preset: newSoulPreset });
-      return a;
+      await api.patch(`/souls/${sid}/modules`, { preset: newSoulPreset });
+      return sid;
     });
-    if (created) {
+    if (createdId) {
       toast(`已创建「${clean}」（${preset?.label ?? newSoulPreset}）`);
       setNewSoulName("");
       setCreatingSoul(false);
       await reload();
-      setSelectedId(created.id);
-      setTab("overview");
+      setSelectedId(createdId);
+      setTab("memory");
     }
   };
 
   const switchDefaultMode = async (mode: "eco" | "deep") => {
-    if (!soul) return;
-    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}`, { default_mode: mode }));
+    if (!soul || soul.default_mode === mode) return;
+    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/settings`, { default_mode: mode }));
     if (updated) {
       setDetail(updated);
-      toast(`已切换默认运行模式：${mode === "deep" ? "深度思考模式" : "节能模式"}`);
+      toast(mode === "eco" ? "已切换为快速省流模式" : "已切换为深度回忆模式");
       await reload();
     }
   };
 
   const toggleShareGlobal = async (share: boolean) => {
     if (!soul) return;
-    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}`, { share_global: share }));
+    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/settings`, { share_global: share }));
     if (updated) {
       setDetail(updated);
-      toast(share ? `已允许「${soul.name}」读取公共名片` : `已收回「${soul.name}」对公共名片的读取权`);
+      toast(share ? `已允许「${soul.name}」读取我的基础名片` : `已收回「${soul.name}」对基础名片的读取权`);
       await reload();
     }
   };
@@ -258,7 +313,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/modules`, { preset: presetId }));
     if (updated) {
       setDetail(updated);
-      toast(`已切换为「${presetLabel(presetId)}」模块组合`);
+      toast(`已切换为「${presetLabel(presetId)}」功能方案`);
       await reload();
     }
   };
@@ -268,7 +323,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/modules`, { modules: { [modId]: enabled } }));
     if (updated) {
       setDetail(updated);
-      toast(`已${enabled ? "开启" : "关闭"}模块（依赖关系已自动同步）`);
+      toast(`已${enabled ? "开启" : "关闭"}模块（关联依赖已自动同步）`);
       await reload();
     }
   };
@@ -283,13 +338,13 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
         trust: affForm.trust / 100,
         impression: affForm.impression,
         locked: affForm.locked,
-        reason: "用户在灵魂工作台校准心境与印象",
+        reason: "用户在工作台校准状态与印象",
       }),
     );
     if (updated) {
       setDetail(updated);
       setEditingAffect(false);
-      toast(`已更新「${soul.name}」的情感与印象`);
+      toast(`已更新「${soul.name}」的状态与印象`);
       await reload();
     }
   };
@@ -299,7 +354,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     const updated = await act.run(() => api.post<SoulProfile>(`/souls/${soul.id}/affect/${hid}/revert`, {}));
     if (updated) {
       setDetail(updated);
-      toast("已回退至所选历史心境");
+      toast("已恢复至所选历史状态");
       await reload();
     }
   };
@@ -310,7 +365,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     if (updated) {
       setDetail(updated);
       setEditingIdentity(false);
-      toast("已更新自我认知");
+      toast("已更新自我介绍");
       await reload();
     }
   };
@@ -325,7 +380,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     if (updated) {
       setDetail(updated);
       setNewRule("");
-      toast("已添加核心原则");
+      toast("已添加坚守原则");
       await reload();
     }
   };
@@ -345,7 +400,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/identity`, { will_autonomy: autonomy }));
     if (updated) {
       setDetail(updated);
-      toast("已更新意志自主度");
+      toast("已更新主动习惯");
       await reload();
     }
   };
@@ -362,7 +417,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     if (g) {
       setGoalForm({ kind: "goal", title: "", detail: "" });
       setAddingGoal(false);
-      toast("已添加至 Will 意志列表");
+      toast("已添加新目标");
       await Promise.all([fetchSoulDetail(soul.id), reload()]);
     }
   };
@@ -393,7 +448,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
       }),
     );
     if (created) {
-      toast(`已绑定「${AUDIENCE_LABEL[chForm.audience]}」通道`);
+      toast(`已连接「${AUDIENCE_LABEL[chForm.audience]}」位置`);
       setChForm({ platform: "qq", channel_key: "", label: "", audience: "group" });
       setAddingChannel(false);
       await Promise.all([fetchSoulDetail(soul.id), reload()]);
@@ -403,7 +458,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
   const unbindChannel = async (cid: string, label: string) => {
     if (!soul) return;
     if (await act.run(() => api.del(`/souls/${soul.id}/channels/${cid}`))) {
-      toast(`已解绑「${label}」`);
+      toast(`已移除「${label}」`);
       await Promise.all([fetchSoulDetail(soul.id), reload()]);
     }
   };
@@ -412,7 +467,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     if (!soul) return;
     const res = await act.run(() => api.post<{ scanned: number; decayed: number; newly_dormant: number }>(`/souls/${soul.id}/decay`, {}));
     if (res) {
-      toast(`扫描 ${res.scanned} 条记忆：${res.decayed} 条衰减，${res.newly_dormant} 条进入沉睡`);
+      toast(`已整理 ${res.scanned} 条记忆：${res.decayed} 条略微变淡，${res.newly_dormant} 条转入沉睡`);
       await Promise.all([fetchSoulDetail(soul.id), reload()]);
     }
   };
@@ -420,26 +475,29 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
   const wakeMemory = async (m: Memory) => {
     const res = await act.run(() => api.post<{ activation: number; woken_from_dormant: boolean }>(`/memories/${m.id}/wake`, {}));
     if (res) {
-      toast(res.woken_from_dormant ? `已唤醒沉睡记忆，清晰度恢复至 ${Math.round(res.activation * 100)}%` : `已强化记忆（${Math.round(res.activation * 100)}%）`);
+      toast(res.woken_from_dormant ? `已唤醒记忆，清晰度恢复至 ${Math.round(res.activation * 100)}%` : `已加深记忆印象（${Math.round(res.activation * 100)}%）`);
       await Promise.all([soul ? fetchSoulDetail(soul.id) : Promise.resolve(), reload()]);
     }
   };
 
-  const sendPlayground = async () => {
-    if (!soul || !pgInput.trim()) return;
-    const msg = pgInput.trim();
+  const sendPlayground = async (overrideMsg?: string, overrideAudience?: Audience, overrideMode?: "auto" | "eco" | "deep") => {
+    if (!soul) return;
+    const msg = (overrideMsg ?? pgInput).trim();
+    if (!msg) return;
+    const targetAud = overrideAudience ?? pgAudience;
+    const targetMode = overrideMode ?? pgMode;
     const res = await act.run(() =>
       api.post<SimulateResult>(`/souls/${soul.id}/simulate`, {
         message: msg,
-        audience: pgAudience,
-        mode: pgMode,
+        audience: targetAud,
+        mode: targetMode,
         use_llm: true,
         commit_turn: pgCommit,
       }),
     );
     if (res) {
       setPgHistory((prev) => [...prev, { q: msg, res }]);
-      setPgInput("");
+      if (!overrideMsg) setPgInput("");
       if (pgCommit) void reload();
     }
   };
@@ -450,10 +508,10 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
     if (!up) return;
     const res = await act.run(() => api.post<{ soul_id: string; name: string; imported_memories: number }>("/souls/import", { upload_id: up.upload_id }));
     if (res) {
-      toast(`已导入灵魂「${res.name}」（${res.imported_memories} 条记忆）`);
+      toast(`已导入「${res.name}」（共 ${res.imported_memories} 条记忆）`);
       await reload();
       setSelectedId(res.soul_id);
-      setTab("overview");
+      setTab("memory");
     }
   };
 
@@ -462,71 +520,66 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
   const renderSoulRow = (s: SoulProfile) => {
     const active = selectedId === s.id;
     const accent = soulAccent(s);
-    const mc = s.memory_counts;
-    const totalBar = Math.max(1, mc.total);
+    const totalCount = countMemoriesForSoul(s);
+    const shortMode = PRESET_SHORT[s.preset] ?? presetLabel(s.preset).slice(0, 4);
+    const subtitle = s.modules?.affect ? `${shortMode} · ${s.affect.mood}` : shortMode;
     return (
       <button
         key={s.id}
         type="button"
         onClick={() => setSelectedId(s.id)}
         className={cn(
-          "w-full rounded-xl border p-3 text-left transition-colors",
-          active ? "border-primary/55 bg-primary/[0.08]" : "border-transparent bg-card/70 hover:border-border hover:bg-card",
+          "flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
+          active ? "border-primary/45 bg-primary/10 shadow-2xs" : "border-transparent hover:border-border hover:bg-muted/50",
         )}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="grid size-7 shrink-0 place-items-center rounded-lg border"
-              style={{ borderColor: accent + "88", color: accent }}
-            >
-              {s.soul_type === "character" ? <UserRound className="size-3.5" /> : <Bot className="size-3.5" />}
-            </span>
-            <span className="truncate text-[14.5px] font-medium text-foreground">{s.name}</span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="grid size-9 shrink-0 place-items-center rounded-xl border"
+            style={{
+              borderColor: accent + "55",
+              backgroundColor: accent + "18",
+              color: accent,
+            }}
+          >
+            {s.soul_type === "character" ? <UserRound className="size-4" /> : <Bot className="size-4" />}
+          </span>
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-medium text-foreground">{s.name}</div>
+            <div className="truncate text-[12px] text-muted-foreground">{subtitle}</div>
           </div>
-          <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {presetLabel(s.preset).slice(0, 4)}
-          </span>
         </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-muted-foreground">
-          {s.modules?.affect && (
-            <span className="inline-flex items-center gap-1">
-              <Heart className="size-3 text-[#c78d42] dark:text-[#e6c286]" />
-              {s.affect.mood}
-            </span>
-          )}
-          <span className="inline-flex items-center gap-1">
-            <Radio className="size-3" />
-            {s.channels.length} 渠道
-          </span>
-          <span className="ml-auto font-mono text-[11px] tabular-nums">{mc.total} 条</span>
-        </div>
-
-        <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          {mc.pinned > 0 && <span style={{ width: `${(mc.pinned / totalBar) * 100}%`, background: "var(--soul-warm)" }} />}
-          {mc.vivid > 0 && <span style={{ width: `${(mc.vivid / totalBar) * 100}%`, background: "var(--primary)" }} />}
-          {mc.fading > 0 && <span style={{ width: `${(mc.fading / totalBar) * 100}%`, background: "color-mix(in srgb, var(--foreground) 28%, transparent)" }} />}
-          {mc.dormant > 0 && <span style={{ width: `${(mc.dormant / totalBar) * 100}%`, background: "color-mix(in srgb, var(--foreground) 10%, transparent)" }} />}
-        </div>
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">
+          {totalCount} 条
+        </span>
       </button>
     );
   };
 
   const latestPg = pgHistory[pgHistory.length - 1]?.res ?? null;
+  const activeGoals = (soul?.will?.goals || []).filter((g) => g.status === "active");
 
   return (
-    <div className="mx-auto grid w-full max-w-[1320px] gap-6 px-4 pb-24 pt-6 md:px-7 lg:grid-cols-[276px_minmax(0,1fr)]">
-      {/* LEFT RAIL */}
+    <div className="mx-auto grid w-full max-w-[1280px] gap-6 px-4 pb-24 pt-6 md:px-7 lg:grid-cols-[276px_minmax(0,1fr)]">
+      {/* LEFT SIDEBAR */}
       <aside className="flex flex-col gap-4">
-        <div className="rounded-2xl border bg-card/85 p-3.5">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[12.5px] font-medium text-muted-foreground">我的灵魂与助手</span>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => importInputRef.current?.click()} className="text-[11.5px] text-muted-foreground hover:text-primary" title="导入 .anima 灵魂包">
+        <div className="surface-card rounded-2xl border p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13.5px] font-semibold text-foreground">我的伙伴与助手</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="rounded-full px-2 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                title="导入 .anima 档案包"
+              >
                 导入
               </button>
-              <button type="button" onClick={() => setCreatingSoul((v) => !v)} className="text-[11.5px] font-medium text-primary hover:underline">
+              <button
+                type="button"
+                onClick={() => setCreatingSoul((v) => !v)}
+                className="rounded-full bg-primary/10 px-2.5 py-1 text-[12px] font-medium text-primary transition-colors hover:bg-primary/15"
+              >
                 + 新建
               </button>
             </div>
@@ -548,80 +601,93 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                 e.preventDefault();
                 void createSoulFromPreset();
               }}
-              className="mt-3 flex flex-col gap-2 rounded-xl border bg-muted/35 p-2.5"
+              className="mt-3 flex flex-col gap-2.5 rounded-xl border bg-muted/40 p-3"
             >
               <Input
-                className="h-8 text-[12.5px]"
-                placeholder="起个名字（如 我的学习助手 / 依依）"
+                className="h-9 bg-card text-[13px]"
+                placeholder="起个名字（如 我的备忘 / 依依）"
                 value={newSoulName}
                 onChange={(e) => setNewSoulName(e.target.value)}
                 required
               />
               <Select value={newSoulPreset} onValueChange={setNewSoulPreset}>
-                <SelectTrigger className="h-8 text-[12px]"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-9 bg-card text-[12.5px]"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {moduleSpecs.presets.map((p) => (
                     <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] leading-snug text-faint">
+              <p className="text-[11.5px] leading-snug text-muted-foreground">
                 {moduleSpecs.presets.find((p) => p.id === newSoulPreset)?.tagline}
               </p>
               <div className="flex justify-end gap-1.5">
-                <Button size="sm" type="button" variant="ghost" className="h-7 text-[11.5px]" onClick={() => setCreatingSoul(false)}>取消</Button>
-                <Button size="sm" type="submit" className="h-7 text-[11.5px]" disabled={act.busy || !newSoulName.trim()}>创建</Button>
+                <Button size="sm" type="button" variant="ghost" className="h-8 text-[12px]" onClick={() => setCreatingSoul(false)}>取消</Button>
+                <Button size="sm" type="submit" className="h-8 text-[12px]" disabled={act.busy || !newSoulName.trim()}>创建</Button>
               </div>
             </form>
           )}
 
-          <div className="mt-3.5">
-            <div className="mb-1.5 flex items-center justify-between px-1 text-[11.5px] text-faint">
-              <span className="inline-flex items-center gap-1"><UserRound className="size-3" />角色与数字伙伴</span>
-              <span className={mono}>{charSouls.length}</span>
+          <div className="mt-4">
+            <div className="mb-1.5 flex items-center justify-between px-1 text-[12px] font-medium text-faint">
+              <span>数字伙伴</span>
+              <span>{charSouls.length}</span>
             </div>
             {charSouls.length ? (
-              <div className="flex flex-col gap-1.5">{charSouls.map(renderSoulRow)}</div>
+              <div className="flex flex-col gap-1">{charSouls.map(renderSoulRow)}</div>
             ) : (
-              <button onClick={() => { setNewSoulPreset("full_soul"); setCreatingSoul(true); }} className="w-full rounded-xl border border-dashed py-3 text-[12px] text-muted-foreground hover:border-primary/50 hover:text-foreground">
-                + 创建一个角色灵魂
+              <button
+                type="button"
+                onClick={() => { setNewSoulPreset("full_soul"); setCreatingSoul(true); }}
+                className="w-full rounded-xl border border-dashed py-3 text-[12.5px] text-muted-foreground hover:border-primary/50 hover:text-foreground"
+              >
+                + 新建一个数字伙伴
               </button>
             )}
           </div>
 
           <div className="mt-4 border-t pt-3.5">
-            <div className="mb-1.5 flex items-center justify-between px-1 text-[11.5px] text-faint">
-              <span className="inline-flex items-center gap-1"><Bot className="size-3" />个人与专业助手</span>
-              <button onClick={() => go("vessels")} className="text-primary hover:underline">容器</button>
+            <div className="mb-1.5 flex items-center justify-between px-1 text-[12px] font-medium text-faint">
+              <span>个人与专业助手</span>
+              <button type="button" onClick={() => go("vessels")} className="text-primary hover:underline">管理连接</button>
             </div>
             {assistSouls.length ? (
-              <div className="flex flex-col gap-1.5">{assistSouls.map(renderSoulRow)}</div>
+              <div className="flex flex-col gap-1">{assistSouls.map(renderSoulRow)}</div>
             ) : (
-              <button onClick={() => { setNewSoulPreset("memory_only"); setCreatingSoul(true); }} className="w-full rounded-xl border border-dashed py-3 text-[12px] text-muted-foreground hover:border-primary/50 hover:text-foreground">
-                + 创建极简助手 / 接入工具
+              <button
+                type="button"
+                onClick={() => { setNewSoulPreset("memory_only"); setCreatingSoul(true); }}
+                className="w-full rounded-xl border border-dashed py-3 text-[12.5px] text-muted-foreground hover:border-primary/50 hover:text-foreground"
+              >
+                + 新建极简个人助手
               </button>
             )}
           </div>
         </div>
 
         {/* Separated Public Base Card */}
-        <div className="rounded-2xl border bg-card/75 p-3">
+        <div className="surface-card rounded-2xl border p-3">
           <button
             type="button"
             onClick={() => setSelectedId("owner_card")}
             className={cn(
               "w-full rounded-xl border p-2.5 text-left transition-colors",
-              selectedId === "owner_card" ? "border-primary/55 bg-primary/[0.08]" : "border-transparent hover:bg-[var(--hover)]",
+              selectedId === "owner_card" ? "border-primary/45 bg-primary/10" : "border-transparent hover:bg-muted/50",
             )}
           >
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium">
-                <ShieldCheck className="size-3.5 text-primary" />公共用户记忆（名片）
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[14px] font-medium text-foreground">
+                <span className="grid size-7 place-items-center rounded-lg bg-primary/12 text-primary">
+                  <ShieldCheck className="size-4" />
+                </span>
+                我的基础名片
               </span>
-              <span className={cn(mono, "text-faint")}>{ownerCardMems.length} 条</span>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">
+                {ownerCardMems.length} 条
+              </span>
             </div>
-            <p className="mt-1 text-[11.5px] text-muted-foreground">
-              仅存放可跨角色复用的客观基础事实，默认隔离，只递交给你授权的灵魂。
+            <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+              存放过敏源、作息等基础事实，仅发给你点头的伙伴。
             </p>
           </button>
         </div>
@@ -632,313 +698,236 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
         <ErrorNote error={act.error} className="mb-4" />
 
         {selectedId === "owner_card" ? (
-          <section className="rounded-2xl border bg-card p-6">
+          <section className="surface-card rounded-2xl border p-6">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
               <div>
-                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-primary">
-                  <ShieldCheck className="size-3.5" />四层作用域 · 公共用户记忆
-                </div>
-                <h1 className="soul-serif mt-1 text-[26px] font-normal">公共用户记忆（基础名片）</h1>
-                <p className="mt-1 text-[13.5px] text-muted-foreground">
-                  记录你希望在授权后共享给不同助手与角色的客观信息（如过敏源、常用语言）。未获授权的灵魂完全无法读取。
+                <Tag color="blue">跨助手可授权共享</Tag>
+                <h1 className="mt-2 text-[24px] font-semibold">我的基础名片</h1>
+                <p className="mt-1 text-[14px] text-muted-foreground">
+                  记录希望在授权后共享给不同助手的客观信息（如过敏源、作息、常用语言）。未获许可的助手完全无法看到。
                 </p>
               </div>
               <Button size="sm" onClick={() => setCreating(true)}>
-                <Plus />添加公共事实
+                <Plus />添加一条名片信息
               </Button>
             </div>
             {digests.global?.summary && (
-              <div className="mt-4 rounded-xl border bg-muted/35 px-4 py-3 text-[13.5px] text-foreground">
-                <span className="mr-2 font-mono text-[11px] text-faint">名片摘要</span>
+              <div className="mt-4 rounded-xl bg-muted/60 px-4 py-3 text-[13.5px] text-foreground">
+                <span className="mr-2 font-medium text-primary">自动名片摘要</span>
                 {digests.global.summary}
               </div>
             )}
             <div className="mt-5 flex flex-col divide-y">
               {ownerCardMems.length === 0 ? (
-                <Empty title="公共名片为空">写下第一条你的基础背景或偏好。</Empty>
+                <Empty title="基础名片还是空的">写下第一条基础偏好，以后切换不同工具或角色都无需重复自我介绍。</Empty>
               ) : (
                 ownerCardMems.map((m) => (
-                  <div key={m.id} className="flex items-start justify-between gap-4 py-3">
+                  <div key={m.id} className="flex items-start justify-between gap-4 py-3.5">
                     <div className="min-w-0">
-                      <button onClick={() => setPeek(m.id)} className="text-left text-[15px] hover:text-primary">{m.content}</button>
-                      <div className="mt-1 flex flex-wrap gap-2 text-[11.5px] text-faint">
+                      <button onClick={() => setPeek(m.id)} className="text-left text-[15.5px] font-normal hover:text-primary">{m.content}</button>
+                      <div className="mt-1 flex flex-wrap gap-2 text-[12px] text-faint">
                         <span>{kindLabel(m.kind)}</span>·<span>来自 {platformLabel(m.source_platform)}</span>·<span>{fmtTime(memDate(m), false)}</span>
                       </div>
                     </div>
-                    {m.pinned ? <Pin className="mt-1 size-3.5 shrink-0 text-[#c78d42] dark:text-[#e6c286]" /> : null}
+                    {m.pinned ? <Pin className="mt-1 size-4 shrink-0 text-[#c78d42] dark:text-[#e6c286]" /> : null}
                   </div>
                 ))
               )}
             </div>
           </section>
         ) : !soul ? (
-          <Empty title="欢迎使用 Anima">在左侧新建你的第一个个人助手或角色灵魂，无需外部软件即可在体验台中试用。</Empty>
+          <Empty title="欢迎使用 Anima">在左侧新建你的第一个个人助手或数字伙伴，无需任何外部配置即可开始体验。</Empty>
         ) : (
           <div className="flex flex-col gap-5">
-            {/* TOP HEADER CARD */}
-            <section className="rounded-2xl border bg-card p-5">
+            {/* HERO CARD */}
+            <section className="surface-card rounded-2xl border p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex min-w-0 items-start gap-3.5">
+                <div className="flex min-w-0 items-start gap-4">
                   <span
-                    className="grid size-12 shrink-0 place-items-center rounded-2xl border-[1.5px]"
-                    style={{ borderColor: soulAccent(soul) + "aa", color: soulAccent(soul) }}
+                    className="grid size-14 shrink-0 place-items-center rounded-2xl border"
+                    style={{
+                      borderColor: soulAccent(soul) + "55",
+                      backgroundColor: soulAccent(soul) + "16",
+                      color: soulAccent(soul),
+                    }}
                   >
-                    {soul.soul_type === "character" ? <UserRound className="size-5" /> : <Bot className="size-5" />}
+                    {soul.soul_type === "character" ? <UserRound className="size-6" /> : <Bot className="size-6" />}
                   </span>
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h1 className="soul-serif text-[26px] font-normal leading-tight">{soul.name}</h1>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h1 className="text-[24px] font-semibold leading-tight text-foreground">{soul.name}</h1>
                       <Tag color={soul.soul_type === "character" ? "pink" : "green"}>{presetLabel(soul.preset)}</Tag>
                       {soul.soul_type === "character" && soul.modules?.persona_facets && (
-                        <button onClick={() => go(`characters/${soul.id}`)} className="inline-flex items-center gap-0.5 text-[12px] text-muted-foreground hover:text-primary">
-                          人格与角色卡<ArrowUpRight className="size-3" />
+                        <button
+                          type="button"
+                          onClick={() => go(`characters/${soul.id}`)}
+                          className="inline-flex items-center gap-0.5 text-[12.5px] text-muted-foreground hover:text-primary"
+                        >
+                          角色卡设定<ArrowUpRight className="size-3.5" />
                         </button>
                       )}
                     </div>
-                    <p className="mt-1 text-[13.5px] text-muted-foreground">
-                      {soul.description || "独立隔离空间：此灵魂下的记忆、情感与目标仅属于它自己。"}
+                    <p className="mt-1 text-[14px] text-muted-foreground">
+                      {soul.description || "拥有独立记忆与边界的数字空间，和其他伙伴彼此隔离。"}
                     </p>
+                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#e0f3ee] px-2.5 py-0.5 text-[12px] font-medium text-[#156358] dark:bg-[#7fd6ca]/15 dark:text-[#9ce8dc]">
+                      <ShieldCheck className="size-3.5" />
+                      隐私保护已开启 · 群聊自动屏蔽私密心事
+                    </div>
                   </div>
                 </div>
 
-                {/* Clean View Tabs + Quick Mode Switch */}
-                <div className="flex flex-col items-end gap-2">
-                  <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-[12.5px]">
+                {/* Primary Consumer Actions */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" className="h-9 px-3.5" onClick={() => setCreating(true)}>
+                    <Plus className="size-4" />记一件事
+                  </Button>
+                  <Button size="sm" className="h-9 px-4" onClick={() => setTab("playground")}>
+                    <MessageSquareText className="size-4" />跟 TA 聊一句
+                  </Button>
+                </div>
+              </div>
+
+              {/* Clean Tab Navigation & Compact Mode Controls */}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                <div className="flex flex-wrap gap-1.5" role="tablist">
+                  {[
+                    { id: "memory" as const, label: "记忆", Icon: Sparkles, show: true },
+                    { id: "playground" as const, label: "试聊", Icon: MessageSquareText, show: true },
+                    { id: "personality" as const, label: "性格与目标", Icon: Compass, show: hasPersonalityModules },
+                    { id: "settings" as const, label: "功能与备份", Icon: SlidersHorizontal, show: true },
+                  ]
+                    .filter((t) => t.show)
+                    .map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === t.id}
+                        onClick={() => setTab(t.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition-colors",
+                          tab === t.id
+                            ? "bg-primary/12 text-primary"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        <t.Icon className="size-3.5" />
+                        {t.label}
+                      </button>
+                    ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex rounded-full border bg-muted/60 p-0.5 text-[12px]">
                     <button
                       type="button"
                       onClick={() => void switchDefaultMode("eco")}
-                      className={cn("flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors", soul.default_mode === "eco" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
-                      title="节能模式：短上下文（≤750t），纯本地毫秒检索"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
+                        soul.default_mode === "eco" ? "bg-card font-medium text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
+                      )}
+                      title="快速模式：简短上下文、纯本地毫秒检索、省流快速回复"
                     >
-                      <Zap className="size-3.5" />节能
+                      <Zap className="size-3" />快速
                     </button>
                     <button
                       type="button"
                       onClick={() => void switchDefaultMode("deep")}
-                      className={cn("flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors", soul.default_mode === "deep" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
-                      title="深度思考：长上下文（≤3200t），向量+重排+沉睡唤醒"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
+                        soul.default_mode === "deep" ? "bg-primary font-medium text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
+                      )}
+                      title="深度模式：唤醒沉睡记忆、联系资料库与长历史上下文"
                     >
-                      <Brain className="size-3.5" />深度
+                      <Brain className="size-3" />深度
                     </button>
                   </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted-foreground">
+
+                  <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
                     {soul.share_global ? <ShieldCheck className="size-3.5 text-primary" /> : <ShieldOff className="size-3.5 text-faint" />}
-                    <span>读取公共名片</span>
+                    <span>共享名片</span>
                     <Switch checked={soul.share_global} onCheckedChange={(v) => void toggleShareGlobal(v)} />
                   </label>
                 </div>
               </div>
-
-              {/* Sub-Navigation Tabs inside Soul Workbench */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-                <div className="flex gap-1.5" role="tablist">
-                  {[
-                    { id: "overview" as const, label: "记忆与状态", Icon: Sparkles },
-                    { id: "playground" as const, label: "交互体验台", Icon: MessageSquareText },
-                    { id: "modules" as const, label: "模块与迁移", Icon: SlidersHorizontal },
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === t.id}
-                      onClick={() => setTab(t.id)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12.5px] transition-colors",
-                        tab === t.id ? "border-primary/55 bg-primary/12 font-medium text-foreground" : "border-transparent text-muted-foreground hover:bg-[var(--hover)] hover:text-foreground",
-                      )}
-                    >
-                      <t.Icon className="size-3.5" />
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono text-[11px] text-faint">
-                  受众隐私闸门已常驻开启 · {Object.values(soul.modules || {}).filter(Boolean).length} 个模块启用中
-                </span>
-              </div>
             </section>
 
-            {/* ================= TAB 1: OVERVIEW ================= */}
-            {tab === "overview" && (
+            {/* ================= TAB 1: MEMORY & STATUS ================= */}
+            {tab === "memory" && (
               <>
-                {/* Channels Strip */}
-                <section className="rounded-2xl border bg-card px-5 py-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                      <Radio className="size-3.5 text-primary" />
-                      <span className="font-medium text-foreground">跨群 / 跨平台渠道（{soul.channels.length}）</span>
-                      <span className="hidden text-faint sm:inline">· 群聊渠道会自动开启隐私闸门屏蔽私密记忆</span>
-                    </div>
-                    <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setAddingChannel((v) => !v)}>
-                      <Plus className="size-3" />绑定通道
-                    </Button>
-                  </div>
-
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {soul.channels.length === 0 ? (
-                      <span className="text-[12px] text-faint">尚未绑定外部渠道，可直接打开「交互体验台」测试对话。</span>
-                    ) : (
-                      soul.channels.map((c) => {
-                        const pLabel = platformLabel(c.platform);
-                        const showPlat = !c.label.toLowerCase().startsWith(pLabel.toLowerCase());
-                        return (
-                          <span key={c.id} className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 py-1 pl-2.5 pr-2 text-[12px]">
-                            <span className="rounded-full border px-1.5 py-0 text-[10px] text-primary">{AUDIENCE_LABEL[c.audience ?? "dm"]}</span>
-                            {showPlat && <span className="font-mono text-[10.5px] text-muted-foreground">{pLabel}</span>}
-                            <span className="text-foreground">{c.label}</span>
-                            <button
-                              type="button"
-                              aria-label={`解绑 ${c.label}`}
-                              onClick={() => void unbindChannel(c.id, c.label)}
-                              className="rounded-full p-0.5 text-faint hover:bg-[var(--hover)] hover:text-destructive"
-                            >
-                              <X className="size-3" />
-                            </button>
-                          </span>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {addingChannel && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void bindChannel();
-                      }}
-                      className="mt-3 grid gap-2.5 rounded-xl border bg-muted/30 p-3 sm:grid-cols-[120px_110px_1fr_1fr_auto]"
-                    >
-                      <Select value={chForm.platform} onValueChange={(v) => setChForm({ ...chForm, platform: v })}>
-                        <SelectTrigger className="h-8 text-[12px]"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="qq">QQ</SelectItem>
-                          <SelectItem value="wechat">微信</SelectItem>
-                          <SelectItem value="sillytavern">SillyTavern</SelectItem>
-                          <SelectItem value="astrbot">AstrBot</SelectItem>
-                          <SelectItem value="claude-code">Claude Code</SelectItem>
-                          <SelectItem value="mcp">MCP</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Select value={chForm.audience} onValueChange={(v) => setChForm({ ...chForm, audience: v as Audience })}>
-                        <SelectTrigger className="h-8 text-[12px]"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="dm">私聊 DM</SelectItem>
-                          <SelectItem value="group">公开群聊</SelectItem>
-                          <SelectItem value="public">公开场合</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        className="h-8 font-mono text-[12px]"
-                        placeholder="渠道键（如 group:102488）"
-                        value={chForm.channel_key}
-                        onChange={(e) => setChForm({ ...chForm, channel_key: e.target.value })}
-                        required
-                      />
-                      <Input
-                        className="h-8 text-[12px]"
-                        placeholder="显示名称"
-                        value={chForm.label}
-                        onChange={(e) => setChForm({ ...chForm, label: e.target.value })}
-                      />
-                      <Button size="sm" type="submit" className="h-8" disabled={act.busy || !chForm.channel_key.trim()}>
-                        <Check className="size-3.5" />绑定
-                      </Button>
-                    </form>
-                  )}
-                </section>
-
-                {/* AFFECT CARD (Progressive: ONLY if affect module enabled) */}
+                {/* Compact Single-Layer Affect Strip (only when affect enabled) */}
                 {soul.modules?.affect && (
-                  <section className="rounded-2xl border bg-card p-5">
+                  <section className="surface-card rounded-2xl border px-5 py-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <Heart className="size-4 text-[#c78d42] dark:text-[#e6c286]" />
-                        <h2 className="text-[16px] font-medium">情感状态与「TA 眼中的你」</h2>
-                        <span className="rounded-full border border-[#c78d42]/45 bg-[#c78d42]/12 px-2.5 py-0.5 text-[12px] font-medium text-[#9c621b] dark:text-[#e6c286]">
-                          {soul.affect.mood}
+                        <span className="text-[15px] font-semibold text-foreground">此刻状态</span>
+                        <Tag color="orange">{soul.affect.mood}</Tag>
+                        <span className="text-[13px] text-muted-foreground">
+                          亲近 <strong className="font-medium tabular-nums text-foreground">{Math.round(soul.affect.warmth * 100)}%</strong>
+                          <span className="mx-1.5 text-faint">·</span>
+                          信任 <strong className="font-medium tabular-nums text-foreground">{Math.round(soul.affect.trust * 100)}%</strong>
                         </span>
                         {soul.affect.locked && (
-                          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
                             <Lock className="size-3" />已锁定
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setShowAffectHistory((v) => !v)}>
-                          <History className="size-3" />演化记录（{soul.affect_history?.length ?? 0}）
+                          <History className="size-3" />演化记录 ({soul.affect_history?.length ?? 0})
                         </Button>
                         <Button size="sm" variant="outline" className="h-7 text-[12px]" onClick={() => setEditingAffect((v) => !v)}>
-                          <SlidersHorizontal className="size-3" />校准
+                          校准
                         </Button>
                       </div>
                     </div>
 
-                    <div className="mt-3.5 grid gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
-                      <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-3.5">
-                        <div>
-                          <div className="flex justify-between text-[12px]">
-                            <span className="text-muted-foreground">情感温度</span>
-                            <span className="font-mono tabular-nums">{Math.round(soul.affect.warmth * 100)}%</span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full rounded-full" style={{ width: `${Math.round(soul.affect.warmth * 100)}%`, background: "var(--soul-warm)" }} />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[12px]">
-                            <span className="text-muted-foreground">关系信任度</span>
-                            <span className="font-mono tabular-nums">{Math.round(soul.affect.trust * 100)}%</span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(soul.affect.trust * 100)}%` }} />
-                          </div>
-                        </div>
-                        {soul.affect.mood_note && <p className="border-t pt-2.5 text-[12.5px] leading-relaxed text-muted-foreground">{soul.affect.mood_note}</p>}
+                    <div className="mt-2.5 flex flex-col gap-1 border-t pt-2.5 text-[13.5px]">
+                      <div>
+                        <span className="mr-2 text-[12px] font-medium text-faint">TA 眼中的你：</span>
+                        <span className="text-foreground">
+                          {soul.affect.impression || "再多聊几次后，这里会自动形成 TA 对你的专属印象。"}
+                        </span>
                       </div>
-
-                      <div className="flex flex-col justify-between rounded-xl border bg-muted/20 p-3.5">
-                        <div>
-                          <div className="text-[12px] text-faint">TA 眼中的你</div>
-                          <p className="mt-1.5 text-[14px] leading-relaxed text-foreground">
-                            {soul.affect.impression || "还没有积累足够对话；交互后会自动凝练出此灵魂对你的独立印象。"}
-                          </p>
+                      {soul.affect.mood_note && (
+                        <div className="text-[12.5px] text-muted-foreground">
+                          {soul.affect.mood_note}
+                          <span className="ml-2 text-faint">· 更新于 {fmtRel(soul.affect.updated_at)}</span>
                         </div>
-                        <div className="mt-3 flex items-center justify-between border-t pt-2 font-mono text-[11px] text-faint">
-                          <span>独立演化 · 绝不串台</span>
-                          <span>更新于 {fmtRel(soul.affect.updated_at)}</span>
-                        </div>
-                      </div>
+                      )}
                     </div>
 
                     {editingAffect && (
-                      <div className="mt-4 rounded-xl border bg-muted/30 p-4">
+                      <div className="mt-3 rounded-xl border bg-muted/40 p-4">
                         <div className="grid gap-3 md:grid-cols-3">
                           <label className="text-[12.5px]">
-                            <span className="text-muted-foreground">心境</span>
+                            <span className="text-muted-foreground">当前心情</span>
                             <Select value={affForm.mood} onValueChange={(v) => setAffForm({ ...affForm, mood: v })}>
-                              <SelectTrigger className="mt-1 h-8"><SelectValue /></SelectTrigger>
+                              <SelectTrigger className="mt-1 h-8 bg-card"><SelectValue /></SelectTrigger>
                               <SelectContent>{MOOD_PRESETS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                             </Select>
                           </label>
                           <label className="text-[12.5px]">
-                            <span className="flex justify-between text-muted-foreground"><span>温度</span><span className="font-mono">{affForm.warmth}%</span></span>
+                            <span className="flex justify-between text-muted-foreground"><span>亲近程度</span><span className="font-mono">{affForm.warmth}%</span></span>
                             <input type="range" min={0} max={100} value={affForm.warmth} onChange={(e) => setAffForm({ ...affForm, warmth: +e.target.value })} className="mt-2 w-full accent-[var(--soul-warm)]" />
                           </label>
                           <label className="text-[12.5px]">
-                            <span className="flex justify-between text-muted-foreground"><span>信任度</span><span className="font-mono">{affForm.trust}%</span></span>
+                            <span className="flex justify-between text-muted-foreground"><span>信任程度</span><span className="font-mono">{affForm.trust}%</span></span>
                             <input type="range" min={0} max={100} value={affForm.trust} onChange={(e) => setAffForm({ ...affForm, trust: +e.target.value })} className="mt-2 w-full accent-[var(--primary)]" />
                           </label>
                         </div>
                         <div className="mt-3 grid gap-3 md:grid-cols-2">
-                          <Input className="h-8" value={affForm.mood_note} onChange={(e) => setAffForm({ ...affForm, mood_note: e.target.value })} placeholder="心境说明" />
-                          <Input className="h-8" value={affForm.impression} onChange={(e) => setAffForm({ ...affForm, impression: e.target.value })} placeholder="TA 眼中的你" />
+                          <Input className="h-8 bg-card" value={affForm.mood_note} onChange={(e) => setAffForm({ ...affForm, mood_note: e.target.value })} placeholder="近况说明" />
+                          <Input className="h-8 bg-card" value={affForm.impression} onChange={(e) => setAffForm({ ...affForm, impression: e.target.value })} placeholder="TA 眼中的你" />
                         </div>
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                           <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
                             {affForm.locked ? <Lock className="size-3.5 text-primary" /> : <LockOpen className="size-3.5" />}
                             <Switch checked={affForm.locked} onCheckedChange={(v) => setAffForm({ ...affForm, locked: v })} />
-                            锁定心境
+                            锁定状态，暂不随对话自动变化
                           </label>
                           <div className="flex gap-2">
                             <Button size="sm" variant="ghost" onClick={() => setEditingAffect(false)}>取消</Button>
@@ -949,21 +938,21 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                     )}
 
                     {showAffectHistory && (
-                      <div className="mt-4 border-t pt-3">
-                        <div className="text-[12px] text-faint">情感演化历史</div>
+                      <div className="mt-3 border-t pt-3">
+                        <div className="text-[12px] font-medium text-faint">状态变化记录</div>
                         {!soul.affect_history?.length ? (
-                          <p className="mt-2 text-[12.5px] text-muted-foreground">尚无历史变化记录。</p>
+                          <p className="mt-1.5 text-[12.5px] text-muted-foreground">暂无变化记录。</p>
                         ) : (
-                          <ul className="mt-2 flex flex-col divide-y">
+                          <ul className="mt-1.5 flex flex-col divide-y">
                             {soul.affect_history.map((h) => (
                               <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px]">
                                 <div className="min-w-0">
                                   <span className="font-medium text-foreground">{h.mood}</span>
-                                  <span className="mx-1.5 font-mono text-[11px] text-faint">{Math.round(h.warmth * 100)}%/{Math.round(h.trust * 100)}%</span>
+                                  <span className="mx-1.5 font-mono text-[11.5px] text-faint">{Math.round(h.warmth * 100)}%/{Math.round(h.trust * 100)}%</span>
                                   <span className="text-muted-foreground">{h.reason}</span>
                                 </div>
-                                <Button size="sm" variant="ghost" className="h-6 text-[11.5px]" onClick={() => void revertAffect(h.id)}>
-                                  <RotateCcw className="size-3" />回退
+                                <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void revertAffect(h.id)}>
+                                  <RotateCcw className="size-3" />恢复到这条
                                 </Button>
                               </li>
                             ))}
@@ -974,201 +963,59 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                   </section>
                 )}
 
-                {/* VALUES & SELF NARRATIVE + WILL MODULE GRID (Progressive: ONLY if enabled!) */}
-                {(soul.modules?.values_self || soul.modules?.will) && (
-                  <div className={cn("grid gap-5", soul.modules?.values_self && soul.modules?.will ? "lg:grid-cols-2" : "")}>
-                    {soul.modules?.values_self && (
-                      <section className="rounded-2xl border bg-card p-5">
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="flex items-center gap-2 text-[15.5px] font-medium">
-                            <ShieldCheck className="size-4 text-primary" />价值观底线与自我认知
-                          </h2>
-                          <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setEditingIdentity((v) => !v)}>
-                            {editingIdentity ? "完成" : "编辑自我"}
-                          </Button>
-                        </div>
-
-                        {editingIdentity ? (
-                          <div className="mt-3 flex flex-col gap-2">
-                            <textarea
-                              rows={2}
-                              value={narrativeDraft}
-                              onChange={(e) => setNarrativeDraft(e.target.value)}
-                              placeholder="我是谁、我用什么方式陪伴/协助用户……"
-                              className="w-full rounded-xl border bg-muted/30 px-3 py-2 text-[13px] outline-none focus:border-primary"
-                            />
-                            <div className="flex justify-end">
-                              <Button size="sm" className="h-7 text-[12px]" onClick={() => void saveIdentity()}>保存叙事</Button>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">
-                            {soul.self_narrative || "尚未填写自我认知叙事。"}
-                          </p>
-                        )}
-
-                        <div className="mt-3.5 border-t pt-3">
-                          <div className="text-[12px] text-faint">坚守原则（对话决策时会优先对齐）</div>
-                          <ul className="mt-2 flex flex-col gap-1.5">
-                            {(soul.core_values || []).map((v, idx) => (
-                              <li key={v.id} className="flex items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-1.5 text-[12.5px]">
-                                <span>{v.rule}</span>
-                                <button type="button" onClick={() => void removeValueRule(idx)} className="text-faint hover:text-destructive" title="移除">
-                                  <X className="size-3.5" />
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void addValueRule();
-                            }}
-                            className="mt-2.5 flex gap-2"
-                          >
-                            <Input
-                              className="h-8 text-[12.5px]"
-                              placeholder="添加一条原则（如：修改核心逻辑前必须先写测试）"
-                              value={newRule}
-                              onChange={(e) => setNewRule(e.target.value)}
-                            />
-                            <Button size="sm" type="submit" variant="outline" className="h-8 shrink-0" disabled={!newRule.trim()}>
-                              <Plus className="size-3.5" />添加
-                            </Button>
-                          </form>
-                        </div>
-                      </section>
-                    )}
-
-                    {soul.modules?.will && (
-                      <section className="rounded-2xl border bg-card p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="flex items-center gap-2 text-[15.5px] font-medium">
-                            <Compass className="size-4 text-[#c78d42] dark:text-[#e6c286]" />意志与长期目标（Will）
-                          </h2>
-                          <div className="flex items-center gap-2">
-                            <Select value={soul.will?.autonomy ?? "suggest"} onValueChange={(v) => void setWillAutonomy(v as "passive" | "suggest" | "proactive")}>
-                              <SelectTrigger className="h-7 w-[124px] text-[11.5px]"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="passive">被动（仅回应）</SelectItem>
-                                <SelectItem value="suggest">适时建议（默认）</SelectItem>
-                                <SelectItem value="proactive">主动推进</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setAddingGoal((v) => !v)}>
-                              <Plus className="size-3" />新目标
-                            </Button>
-                          </div>
-                        </div>
-                        <p className="mt-1 text-[12px] text-muted-foreground">
-                          长期目标、主动意图与稳定偏好会随自主度参与对话行动选择。
-                        </p>
-
-                        {addingGoal && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void createGoal();
-                            }}
-                            className="mt-3 flex flex-col gap-2 rounded-xl border bg-muted/30 p-3"
-                          >
-                            <div className="flex gap-2">
-                              <Select value={goalForm.kind} onValueChange={(v) => setGoalForm({ ...goalForm, kind: v as "goal" | "intention" | "preference" })}>
-                                <SelectTrigger className="h-8 w-[108px] text-[12px]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="goal">长期目标</SelectItem>
-                                  <SelectItem value="intention">主动意图</SelectItem>
-                                  <SelectItem value="preference">稳定偏好</SelectItem>
-                                </SelectContent>
-                              </Select>
-                              <Input
-                                className="h-8 flex-1 text-[12.5px]"
-                                placeholder="例如：陪用户完成本周论文初稿 / 留意休息提醒"
-                                value={goalForm.title}
-                                onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })}
-                                required
-                              />
-                            </div>
-                            <div className="flex gap-2">
-                              <Input
-                                className="h-8 flex-1 text-[12px]"
-                                placeholder="补充说明（可选）"
-                                value={goalForm.detail}
-                                onChange={(e) => setGoalForm({ ...goalForm, detail: e.target.value })}
-                              />
-                              <Button size="sm" type="submit" className="h-8" disabled={!goalForm.title.trim()}>保存</Button>
-                            </div>
-                          </form>
-                        )}
-
-                        <ul className="mt-3 flex flex-col divide-y">
-                          {(soul.will?.goals || []).length === 0 ? (
-                            <p className="py-4 text-center text-[12.5px] text-faint">暂无意志或目标项；点击右上角添加。</p>
-                          ) : (
-                            (soul.will?.goals || []).map((g) => (
-                              <li key={g.id} className="flex items-center justify-between gap-2 py-2.5">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => void toggleGoalStatus(g)}
-                                    className={cn("shrink-0", g.status === "completed" ? "text-primary" : "text-muted-foreground hover:text-primary")}
-                                    title={g.status === "completed" ? "标记为活跃" : "标记已完成"}
-                                  >
-                                    <CheckCircle2 className="size-4" />
-                                  </button>
-                                  <div className="min-w-0">
-                                    <div className={cn("truncate text-[13.5px]", g.status === "completed" && "line-through text-faint")}>
-                                      <span className="mr-1.5 font-mono text-[10.5px] text-primary">
-                                        {g.kind === "goal" ? "目标" : g.kind === "intention" ? "意图" : "偏好"}
-                                      </span>
-                                      {g.title}
-                                    </div>
-                                    {g.detail && <div className="truncate text-[11.5px] text-faint">{g.detail}</div>}
-                                  </div>
-                                </div>
-                                <button type="button" onClick={() => void deleteGoal(g.id)} className="text-faint hover:text-destructive" title="删除">
-                                  <Trash2 className="size-3.5" />
-                                </button>
-                              </li>
-                            ))
-                          )}
-                        </ul>
-                      </section>
-                    )}
+                {/* Slim Active Goal Strip (if Will has active goals) */}
+                {soul.modules?.will && activeGoals.length > 0 && (
+                  <div className="surface-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-5 py-3 text-[13px]">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Compass className="size-4 shrink-0 text-[#c78d42] dark:text-[#e6c286]" />
+                      <span className="shrink-0 font-medium text-muted-foreground">当前惦记：</span>
+                      <span className="truncate font-medium text-foreground">{activeGoals[0].title}</span>
+                      {activeGoals.length > 1 && <span className="shrink-0 text-[12px] text-faint">等 {activeGoals.length} 项</span>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab("personality")}
+                      className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium text-primary hover:underline"
+                    >
+                      查看全部目标<ArrowRight className="size-3.5" />
+                    </button>
                   </div>
                 )}
 
-                {/* MEMORIES LIST (4-tier Scope Badges + Optional Forgetting Tiers) */}
-                <section className="rounded-2xl border bg-card p-5">
+                {/* MAIN MEMORIES LIST (Immediately visible above the fold!) */}
+                <section className="surface-card rounded-2xl border p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-[16px] font-medium">「{soul.name}」的记忆列表</h2>
-                      <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-[17px] font-semibold text-foreground">「{soul.name}」记住的事</h2>
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-muted-foreground">
+                          共 {soulMemories.length} 条
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[13px] text-muted-foreground">
                         {soul.modules?.forgetting
-                          ? "按自然遗忘清晰度自动分层；情境私密记忆会在群聊场景下被隐私闸门自动拦截。"
-                          : "已关闭自然遗忘，所有记忆持久保持清晰可读。"}
+                          ? "随时间自然分出深浅；标注「私密心事」的内容在群聊里会自动隐藏。"
+                          : "已关闭自然遗忘，所有记录都会始终保持清晰。"}
                       </p>
                     </div>
-                    <div className="flex gap-2">
-                      {soul.modules?.forgetting && (
-                        <Button size="sm" variant="outline" className="h-8 text-[12px]" disabled={act.busy} onClick={() => void runDecay()}>
-                          <RefreshCw className="size-3" />更新遗忘度
-                        </Button>
-                      )}
-                      <Button size="sm" className="h-8 text-[12px]" onClick={() => setCreating(true)}>
-                        <Plus className="size-3" />写入记忆
+                    {soul.modules?.forgetting && (
+                      <Button size="sm" variant="outline" className="h-8 text-[12px]" disabled={act.busy} onClick={() => void runDecay()}>
+                        <RefreshCw className="size-3.5" />更新记忆深浅
                       </Button>
-                    </div>
+                    )}
                   </div>
 
                   {soul.modules?.forgetting && (
-                    <div className="mt-3.5 flex flex-wrap gap-1.5 border-b pb-3">
+                    <div className="mt-4 flex flex-wrap gap-1.5 border-b pb-3.5">
                       <button
                         type="button"
                         onClick={() => setClarity("all")}
-                        className={cn("rounded-full border px-3 py-1 text-[12px]", clarity === "all" ? "border-primary/55 bg-primary/12 text-foreground" : "text-muted-foreground hover:text-foreground")}
+                        className={cn(
+                          "rounded-full px-3.5 py-1 text-[12.5px] font-medium transition-colors",
+                          clarity === "all" ? "bg-primary/12 text-primary" : "bg-muted/60 text-muted-foreground hover:text-foreground",
+                        )}
                       >
-                        全部 {soul.memory_counts.total}
+                        全部 {soulMemories.length}
                       </button>
                       {(["pinned", "vivid", "fading", "dormant"] as const).map((k) => {
                         const meta = CLARITY_META[k];
@@ -1179,12 +1026,12 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                             type="button"
                             onClick={() => setClarity(k)}
                             className={cn(
-                              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors",
-                              clarity === k ? "border-primary/55 bg-primary/12 text-foreground" : "text-muted-foreground hover:text-foreground",
+                              "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12.5px] font-medium transition-colors",
+                              clarity === k ? "bg-primary/12 text-primary" : "bg-muted/60 text-muted-foreground hover:text-foreground",
                             )}
                           >
-                            <Icon className={cn("size-3", meta.cls)} />
-                            {meta.label} {soul.memory_counts[k]}
+                            <Icon className={cn("size-3.5", meta.cls)} />
+                            {meta.label} {clarityCounts[k]}
                           </button>
                         );
                       })}
@@ -1192,48 +1039,46 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                   )}
 
                   {filteredMemories.length === 0 ? (
-                    <Empty title="当前暂无记忆" className="mt-4">写下一条记忆，或在上方切换到「交互体验台」直接对话尝试。</Empty>
+                    <Empty title="还没有相关记录" className="mt-4">点击右上角「记一件事」，或切到「试聊」跟 TA 说两句。</Empty>
                   ) : (
                     <ul className="mt-2 flex flex-col divide-y">
                       {filteredMemories.map((m) => {
                         const st = clarityStateOf(m);
                         const meta = CLARITY_META[st];
-                        const Icon = meta.Icon;
                         const scope = memoryScopeBadge(m, overview.global_namespace_id);
                         const pct = Math.round((m.pinned ? 1 : m.activation ?? 1) * 100);
                         return (
-                          <li key={m.id} className={cn("flex flex-wrap items-start justify-between gap-3 py-3.5", soul.modules?.forgetting && st === "dormant" && "opacity-75")}>
+                          <li key={m.id} className={cn("flex flex-wrap items-start justify-between gap-4 py-4", soul.modules?.forgetting && st === "dormant" && "opacity-75")}>
                             <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <Tag color={scope.color}>{scope.label}</Tag>
                                 {soul.modules?.forgetting && (
-                                  <span className={cn("inline-flex items-center gap-1 font-medium", meta.cls)}>
-                                    <Icon className="size-3" />{meta.label} {pct}%
+                                  <span className={cn("text-[12px] font-medium", meta.cls)}>
+                                    {meta.label} {pct}%
                                   </span>
                                 )}
                                 {m.emotion_tag && soul.modules?.affect && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#c78d42]/40 px-2 py-0 text-[10.5px] text-[#9c621b] dark:text-[#e6c286]">
-                                    <Heart className="size-2.5" />{m.emotion_tag}
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#fbeee2] px-2 py-0.5 text-[11.5px] font-medium text-[#8c471b] dark:bg-[#e6c286]/15 dark:text-[#e6c286]">
+                                    <Heart className="size-3" />{m.emotion_tag}
                                   </span>
                                 )}
-                                <span className="text-faint">{m.source_channel || platformLabel(m.source_platform)}</span>
-                                {m.locked ? <Lock className="size-3 text-faint" /> : null}
+                                {m.locked ? <Lock className="size-3.5 text-faint" /> : null}
                               </div>
-                              <button onClick={() => setPeek(m.id)} className="mt-1.5 text-left text-[15px] leading-relaxed text-foreground hover:text-primary">
+                              <button onClick={() => setPeek(m.id)} className="mt-2 text-left text-[15.5px] leading-relaxed text-foreground hover:text-primary">
                                 {m.content}
                               </button>
-                              <div className="mt-1 flex flex-wrap gap-2 text-[11.5px] text-faint">
-                                <span>{kindLabel(m.kind)}</span>·<span>{fmtTime(memDate(m), false)}</span>
+                              <div className="mt-1.5 flex flex-wrap gap-2 text-[12px] text-faint">
+                                <span>{kindLabel(m.kind)}</span>·<span>来自 {m.source_channel || platformLabel(m.source_platform)}</span>·<span>{fmtTime(memDate(m), false)}</span>
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-1.5">
+                            <div className="flex shrink-0 items-center gap-1.5 pt-1">
                               {soul.modules?.forgetting && (st === "fading" || st === "dormant") && (
-                                <Button size="sm" variant="outline" className="h-7 text-[12px]" disabled={act.busy} onClick={() => void wakeMemory(m)}>
-                                  <RotateCcw className="size-3" />{st === "dormant" ? "唤醒" : "强化"}
+                                <Button size="sm" variant="outline" className="h-8 text-[12px]" disabled={act.busy} onClick={() => void wakeMemory(m)}>
+                                  <RotateCcw className="size-3.5" />{st === "dormant" ? "唤醒" : "加深"}
                                 </Button>
                               )}
-                              <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setPeek(m.id)}>详情</Button>
+                              <Button size="sm" variant="ghost" className="h-8 text-[12px] text-muted-foreground" onClick={() => setPeek(m.id)}>查看</Button>
                             </div>
                           </li>
                         );
@@ -1244,55 +1089,82 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
               </>
             )}
 
-            {/* ================= TAB 2: BUILT-IN SOUL PLAYGROUND ================= */}
+            {/* ================= TAB 2: PLAYGROUND ================= */}
             {tab === "playground" && (
               <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                <section className="flex flex-col rounded-2xl border bg-card p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                    <div>
-                      <h2 className="text-[16px] font-medium">轻量交互体验台</h2>
-                      <p className="text-[12px] text-muted-foreground">无需接入 QQ 或酒馆，直接在 Anima 内测试人格、受众隐私闸门与双模召回。</p>
-                    </div>
-                    <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setShowPgContext((v) => !v)}>
-                      {showPgContext ? "收起上下文透视" : "展开上下文透视"}
-                    </Button>
+                <section className="surface-card flex flex-col rounded-2xl border p-5">
+                  <div className="border-b pb-3.5">
+                    <h2 className="text-[17px] font-semibold">和「{soul.name}」试聊几句</h2>
+                    <p className="mt-0.5 text-[13px] text-muted-foreground">
+                      不用接入 QQ 或任何外部软件，在这里直接测试 TA 的记忆、隐私保护与回答风格。
+                    </p>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2.5 text-[12.5px]">
                     <Select value={pgAudience} onValueChange={(v) => setPgAudience(v as Audience)}>
-                      <SelectTrigger className="h-8 w-[124px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-9 min-w-[152px] bg-card"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="dm">场景：私聊 DM</SelectItem>
-                        <SelectItem value="group">场景：公开群聊</SelectItem>
+                        <SelectItem value="dm">场景：私聊</SelectItem>
+                        <SelectItem value="group">场景：群聊</SelectItem>
                         <SelectItem value="public">场景：公开场合</SelectItem>
                       </SelectContent>
                     </Select>
                     <Select value={pgMode} onValueChange={(v) => setPgMode(v as "auto" | "eco" | "deep")}>
-                      <SelectTrigger className="h-8 w-[144px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-9 min-w-[172px] bg-card"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="auto">模式：智能自动</SelectItem>
-                        <SelectItem value="eco">模式：节能（≤750t）</SelectItem>
-                        <SelectItem value="deep">模式：深度（≤3200t）</SelectItem>
+                        <SelectItem value="auto">模式：智能切换</SelectItem>
+                        <SelectItem value="eco">模式：快速省流</SelectItem>
+                        <SelectItem value="deep">模式：深度回忆</SelectItem>
                       </SelectContent>
                     </Select>
-                    <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+                    <label className="ml-auto flex cursor-pointer items-center gap-2 text-muted-foreground">
                       <Switch checked={pgCommit} onCheckedChange={setPgCommit} />
-                      <span>记录对话</span>
+                      <span>保存本次对话</span>
                     </label>
                   </div>
 
-                  <div className="mt-4 flex min-h-[260px] flex-1 flex-col gap-3 rounded-xl border bg-muted/25 p-4">
+                  <div className="mt-4 flex min-h-[280px] flex-1 flex-col gap-3 rounded-xl border bg-muted/35 p-4">
                     {pgHistory.length === 0 ? (
-                      <div className="m-auto max-w-[340px] text-center text-[13px] text-muted-foreground">
-                        试着输入一句提问：切换到「公开群聊」观察私密记忆如何被物理拦截，或问“上次那个桂花拿铁怎么样”观察自动升档唤醒沉睡记忆。
+                      <div className="m-auto flex max-w-[400px] flex-col items-center gap-3 text-center">
+                        <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                          随时发一句话试试，也可以点下方快捷体验按钮，看隐私保护与沉睡记忆唤醒效果：
+                        </p>
+                        <div className="flex flex-col gap-2 w-full">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-auto justify-between bg-card px-3.5 py-2 text-left text-[13px]"
+                            disabled={act.busy}
+                            onClick={() => {
+                              setPgAudience("group");
+                              setPgMode("auto");
+                              void sendPlayground("桂花拿铁", "group", "auto");
+                            }}
+                          >
+                            <span>切到「群聊」测试隐私保护（问桂花拿铁）</span>
+                            <ArrowRight className="size-3.5 shrink-0 text-primary" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-auto justify-between bg-card px-3.5 py-2 text-left text-[13px]"
+                            disabled={act.busy}
+                            onClick={() => void sendPlayground("还记得上次那杯桂花拿铁吗？")}
+                          >
+                            <span>问问「上次那杯桂花拿铁怎么样？」</span>
+                            <ArrowRight className="size-3.5 shrink-0 text-primary" />
+                          </Button>
+                        </div>
                       </div>
                     ) : (
                       pgHistory.map((item, idx) => (
                         <div key={idx} className="flex flex-col gap-2">
-                          <div className="self-end rounded-2xl rounded-br-sm bg-foreground px-3.5 py-2 text-[13.5px] text-background">
+                          <div className="self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-[14px] text-primary-foreground">
                             {item.q}
                           </div>
-                          <div className="self-start whitespace-pre-wrap rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
+                          <div className="self-start whitespace-pre-wrap rounded-2xl rounded-bl-sm border bg-card px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-2xs">
                             {item.res.reply}
                           </div>
                         </div>
@@ -1310,85 +1182,358 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                     <Input
                       value={pgInput}
                       onChange={(e) => setPgInput(e.target.value)}
-                      placeholder={`以当前场景和 ${soul.name} 试聊一句……`}
-                      className="h-9"
+                      placeholder={`跟 ${soul.name} 说一句……`}
+                      className="h-10 bg-card text-[14px]"
                     />
-                    <Button size="sm" type="submit" className="h-9 shrink-0" disabled={act.busy || !pgInput.trim()}>
-                      <Send className="size-3.5" />发送体验
+                    <Button size="sm" type="submit" className="h-10 shrink-0 px-4" disabled={act.busy || !pgInput.trim()}>
+                      <Send className="size-3.5" />发送
                     </Button>
                   </form>
                 </section>
 
-                {/* Context & Decision Inspector */}
-                {showPgContext && (
-                  <section className="rounded-2xl border bg-card p-5">
-                    <h2 className="text-[15.5px] font-medium">决策与上下文透视</h2>
-                    {!latestPg ? (
-                      <p className="mt-3 text-[13px] text-muted-foreground">发送一条消息后，这里会实时拆解触发的运行模式、受众闸门拦截情况与喂给模型的完整上下文。</p>
-                    ) : (
-                      <div className="mt-3 flex flex-col gap-3">
-                        <div className="grid grid-cols-2 gap-2 text-[12px]">
-                          <div className="rounded-xl border bg-muted/30 p-2.5">
-                            <div className="text-faint">实际运行模式</div>
-                            <div className="mt-0.5 font-medium text-foreground">
-                              {latestPg.runtime_mode === "deep" ? "深度思考模式" : "节能模式"}
-                              {latestPg.decision.auto_escalated && <span className="ml-1 text-[11px] text-primary">（自动升档）</span>}
-                            </div>
-                          </div>
-                          <div className="rounded-xl border bg-muted/30 p-2.5">
-                            <div className="text-faint">受众隐私闸门</div>
-                            <div className="mt-0.5 font-medium text-foreground">
-                              {latestPg.decision.blocked_private_count > 0
-                                ? `已拦截 ${latestPg.decision.blocked_private_count} 条私密`
-                                : "无私密受限拦截"}
-                            </div>
-                          </div>
-                        </div>
-                        {latestPg.decision.escalation_reason && (
-                          <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-[12px] text-primary">
-                            {latestPg.decision.escalation_reason}
-                          </div>
+                {/* Plain-language Behind-the-scenes Panel */}
+                <section className="surface-card rounded-2xl border p-5">
+                  <h2 className="text-[17px] font-semibold">背后是怎么运作的</h2>
+                  {!latestPg ? (
+                    <p className="mt-3 text-[13.5px] leading-relaxed text-muted-foreground">
+                      发出一句话后，这里会用大白话告诉你：这次是否拦截了私密心事、是快速模式还是深度唤醒，以及参考了哪些记忆。
+                    </p>
+                  ) : (
+                    <div className="mt-4 flex flex-col gap-3">
+                      <div
+                        className={cn(
+                          "rounded-xl border p-3.5",
+                          latestPg.decision.blocked_private_count > 0
+                            ? "border-[#156358]/25 bg-[#e0f3ee]/70 dark:border-[#7fd6ca]/25 dark:bg-[#7fd6ca]/10"
+                            : "bg-muted/40",
                         )}
-                        <div className="flex justify-between font-mono text-[11px] text-muted-foreground">
-                          <span>上下文占用：{latestPg.compiled_context.estimated_tokens} / {latestPg.compiled_context.budget_tokens} tokens</span>
-                          <span>{latestPg.meta.latency_ms} ms</span>
+                      >
+                        <div className="flex items-center gap-2 text-[13.5px] font-medium text-foreground">
+                          <ShieldCheck className="size-4 text-primary" />
+                          {latestPg.decision.blocked_private_count > 0
+                            ? `群聊隐私保护：已自动藏起 ${latestPg.decision.blocked_private_count} 条私密心事`
+                            : latestPg.audience === "dm"
+                              ? "私聊场景：个人私密心事正常可用"
+                              : "当前群聊/公开场合没有需要隐藏的私密记录"}
                         </div>
-                        <pre className="max-h-[300px] overflow-auto whitespace-pre-wrap rounded-xl border bg-muted/35 p-3 font-sans text-[12.5px] leading-relaxed">
-                          {latestPg.compiled_context.text || "（当前场景无可注入上下文）"}
-                        </pre>
                       </div>
+
+                      <div className="rounded-xl border bg-primary/[0.06] p-3.5">
+                        <div className="flex items-center justify-between gap-2 text-[13.5px] font-medium text-foreground">
+                          <span className="flex items-center gap-2">
+                            {latestPg.runtime_mode === "deep" ? <Brain className="size-4 text-primary" /> : <Zap className="size-4 text-primary" />}
+                            {latestPg.runtime_mode === "deep" ? "深度回忆模式" : "快速省流模式"}
+                            {latestPg.decision.auto_escalated && <Tag color="blue">自动切换</Tag>}
+                          </span>
+                          <span className="font-mono text-[12px] text-muted-foreground">{latestPg.meta.latency_ms} ms</span>
+                        </div>
+                        <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+                          {latestPg.decision.escalation_reason ||
+                            `参考了 ${latestPg.memories.length} 条记忆，共使用 ${latestPg.compiled_context.estimated_tokens} 个 token 片段。`}
+                          {latestPg.decision.woken_count > 0 && `（新唤醒 ${latestPg.decision.woken_count} 条沉睡记忆）`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowRawContext((v) => !v)}
+                        className="mt-1 inline-flex items-center justify-between rounded-xl border px-3.5 py-2 text-[12.5px] text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                      >
+                        <span>查看发给模型的完整上下文（进阶）</span>
+                        {showRawContext ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                      </button>
+
+                      {showRawContext && (
+                        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded-xl border bg-muted/40 p-3 font-sans text-[12.5px] leading-relaxed text-foreground">
+                          {latestPg.compiled_context.text || "（当前无可注入上下文）"}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {/* ================= TAB 3: PERSONALITY, GOALS & CHANNELS ================= */}
+            {tab === "personality" && hasPersonalityModules && (
+              <div className="flex flex-col gap-5">
+                {(soul.modules?.values_self || soul.modules?.will) && (
+                  <div className={cn("grid gap-5", soul.modules?.values_self && soul.modules?.will ? "lg:grid-cols-2" : "")}>
+                    {soul.modules?.values_self && (
+                      <section className="surface-card rounded-2xl border p-5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="flex items-center gap-2 text-[16.5px] font-semibold">
+                            <ShieldCheck className="size-4 text-primary" />自我认知与坚守原则
+                          </h2>
+                          <Button size="sm" variant="ghost" className="h-8 text-[12.5px]" onClick={() => setEditingIdentity((v) => !v)}>
+                            {editingIdentity ? "完成" : "编辑介绍"}
+                          </Button>
+                        </div>
+
+                        {editingIdentity ? (
+                          <div className="mt-3 flex flex-col gap-2">
+                            <textarea
+                              rows={3}
+                              value={narrativeDraft}
+                              onChange={(e) => setNarrativeDraft(e.target.value)}
+                              placeholder="我是谁、我用什么方式陪伴或协助你……"
+                              className="w-full rounded-xl border bg-muted/30 px-3 py-2 text-[13.5px] outline-none focus:border-primary"
+                            />
+                            <div className="flex justify-end">
+                              <Button size="sm" className="h-8 text-[12.5px]" onClick={() => void saveIdentity()}>保存介绍</Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="mt-2.5 text-[13.5px] leading-relaxed text-muted-foreground">
+                            {soul.self_narrative || "尚未填写自我认知介绍。"}
+                          </p>
+                        )}
+
+                        <div className="mt-4 border-t pt-3.5">
+                          <div className="text-[12.5px] font-medium text-faint">始终遵守的底线原则</div>
+                          <ul className="mt-2 flex flex-col gap-2">
+                            {(soul.core_values || []).map((v, idx) => (
+                              <li key={v.id} className="flex items-center justify-between gap-2 rounded-xl bg-muted/55 px-3.5 py-2 text-[13px]">
+                                <span>{v.rule}</span>
+                                <button type="button" onClick={() => void removeValueRule(idx)} className="text-faint hover:text-destructive" title="移除">
+                                  <X className="size-3.5" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void addValueRule();
+                            }}
+                            className="mt-3 flex gap-2"
+                          >
+                            <Input
+                              className="h-9 bg-card text-[13px]"
+                              placeholder="添加一条原则（如：回答保持简练克制）"
+                              value={newRule}
+                              onChange={(e) => setNewRule(e.target.value)}
+                            />
+                            <Button size="sm" type="submit" variant="outline" className="h-9 shrink-0" disabled={!newRule.trim()}>
+                              <Plus className="size-3.5" />添加
+                            </Button>
+                          </form>
+                        </div>
+                      </section>
                     )}
+
+                    {soul.modules?.will && (
+                      <section className="surface-card rounded-2xl border p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="flex items-center gap-2 text-[16.5px] font-semibold">
+                            <Compass className="size-4 text-[#c78d42] dark:text-[#e6c286]" />TA 的目标与主动习惯
+                          </h2>
+                          <div className="flex items-center gap-2">
+                            <Select value={soul.will?.autonomy ?? "suggest"} onValueChange={(v) => void setWillAutonomy(v as "passive" | "suggest" | "proactive")}>
+                              <SelectTrigger className="h-8 min-w-[164px] bg-card text-[12.5px]"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="passive">被动（仅回应）</SelectItem>
+                                <SelectItem value="suggest">适时建议（默认）</SelectItem>
+                                <SelectItem value="proactive">主动推进</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <Button size="sm" variant="outline" className="h-8 text-[12.5px]" onClick={() => setAddingGoal((v) => !v)}>
+                              <Plus className="size-3.5" />新目标
+                            </Button>
+                          </div>
+                        </div>
+                        <p className="mt-1.5 text-[13px] text-muted-foreground">
+                          设定的长期目标、主动习惯和偏好会按选择的自主度自然融入对话。
+                        </p>
+
+                        {addingGoal && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void createGoal();
+                            }}
+                            className="mt-3 flex flex-col gap-2.5 rounded-xl border bg-muted/40 p-3"
+                          >
+                            <div className="flex gap-2">
+                              <Select value={goalForm.kind} onValueChange={(v) => setGoalForm({ ...goalForm, kind: v as "goal" | "intention" | "preference" })}>
+                                <SelectTrigger className="h-9 min-w-[120px] bg-card text-[12.5px]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="goal">长期目标</SelectItem>
+                                  <SelectItem value="intention">主动习惯</SelectItem>
+                                  <SelectItem value="preference">稳定偏好</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <Input
+                                className="h-9 flex-1 bg-card text-[13px]"
+                                placeholder="例如：陪用户完成本周论文初稿"
+                                value={goalForm.title}
+                                onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })}
+                                required
+                              />
+                            </div>
+                            <div className="flex gap-2">
+                              <Input
+                                className="h-9 flex-1 bg-card text-[12.5px]"
+                                placeholder="补充说明（可选）"
+                                value={goalForm.detail}
+                                onChange={(e) => setGoalForm({ ...goalForm, detail: e.target.value })}
+                              />
+                              <Button size="sm" type="submit" className="h-9" disabled={!goalForm.title.trim()}>保存</Button>
+                            </div>
+                          </form>
+                        )}
+
+                        <ul className="mt-3 flex flex-col divide-y">
+                          {(soul.will?.goals || []).length === 0 ? (
+                            <p className="py-5 text-center text-[13px] text-faint">还没有目标或习惯；点击右上角添加。</p>
+                          ) : (
+                            (soul.will?.goals || []).map((g) => (
+                              <li key={g.id} className="flex items-center justify-between gap-2 py-3">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleGoalStatus(g)}
+                                    className={cn("shrink-0", g.status === "completed" ? "text-primary" : "text-muted-foreground hover:text-primary")}
+                                    title={g.status === "completed" ? "标记为进行中" : "标记已完成"}
+                                  >
+                                    <CheckCircle2 className="size-4.5" />
+                                  </button>
+                                  <div className="min-w-0">
+                                    <div className={cn("truncate text-[14px]", g.status === "completed" && "line-through text-faint")}>
+                                      <span className="mr-2 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                                        {g.kind === "goal" ? "目标" : g.kind === "intention" ? "习惯" : "偏好"}
+                                      </span>
+                                      {g.title}
+                                    </div>
+                                    {g.detail && <div className="truncate text-[12px] text-faint">{g.detail}</div>}
+                                  </div>
+                                </div>
+                                <button type="button" onClick={() => void deleteGoal(g.id)} className="text-faint hover:text-destructive" title="删除">
+                                  <Trash2 className="size-4" />
+                                </button>
+                              </li>
+                            ))
+                          )}
+                        </ul>
+                      </section>
+                    )}
+                  </div>
+                )}
+
+                {/* Connected Chat Locations (Channels) */}
+                <section className="surface-card rounded-2xl border p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-[16.5px] font-semibold">
+                        <Radio className="size-4 text-primary" />已连接的聊天位置（{soul.channels.length}）
+                      </h2>
+                      <p className="mt-0.5 text-[13px] text-muted-foreground">
+                        同一个伙伴在不同 QQ 群或客户端之间自动共用记忆，并在群聊时自动隐藏私密内容。
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" className="h-8 text-[12.5px]" onClick={() => setAddingChannel((v) => !v)}>
+                      <Plus className="size-3.5" />绑定新位置
+                    </Button>
+                  </div>
+
+                  <div className="mt-3.5 flex flex-wrap gap-2">
+                    {soul.channels.length === 0 ? (
+                      <span className="text-[13px] text-faint">暂未绑定外部聊天位置。</span>
+                    ) : (
+                      soul.channels.map((c) => {
+                        const pLabel = platformLabel(c.platform);
+                        const showPlat = !c.label.toLowerCase().startsWith(pLabel.toLowerCase());
+                        return (
+                          <span key={c.id} className="inline-flex items-center gap-2 rounded-full border bg-muted/45 py-1.5 pl-2.5 pr-2.5 text-[12.5px]">
+                            <Tag color={c.audience === "dm" ? "blue" : "green"}>{AUDIENCE_LABEL[c.audience ?? "dm"]}</Tag>
+                            {showPlat && <span className="text-[11.5px] text-muted-foreground">{pLabel}</span>}
+                            <span className="font-medium text-foreground">{c.label}</span>
+                            <button
+                              type="button"
+                              aria-label={`移除 ${c.label}`}
+                              onClick={() => void unbindChannel(c.id, c.label)}
+                              className="rounded-full p-0.5 text-faint hover:bg-muted hover:text-destructive"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {addingChannel && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void bindChannel();
+                      }}
+                      className="mt-4 grid gap-2.5 rounded-xl border bg-muted/40 p-3 sm:grid-cols-[136px_124px_1fr_1fr_auto]"
+                    >
+                      <Select value={chForm.platform} onValueChange={(v) => setChForm({ ...chForm, platform: v })}>
+                        <SelectTrigger className="h-9 bg-card text-[12.5px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="qq">QQ</SelectItem>
+                          <SelectItem value="wechat">微信</SelectItem>
+                          <SelectItem value="sillytavern">SillyTavern</SelectItem>
+                          <SelectItem value="astrbot">AstrBot</SelectItem>
+                          <SelectItem value="claude-code">Claude Code</SelectItem>
+                          <SelectItem value="mcp">MCP</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select value={chForm.audience} onValueChange={(v) => setChForm({ ...chForm, audience: v as Audience })}>
+                        <SelectTrigger className="h-9 bg-card text-[12.5px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="dm">私聊</SelectItem>
+                          <SelectItem value="group">群聊</SelectItem>
+                          <SelectItem value="public">公开场合</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        className="h-9 bg-card font-mono text-[12.5px]"
+                        placeholder="渠道标识（如 group:102488）"
+                        value={chForm.channel_key}
+                        onChange={(e) => setChForm({ ...chForm, channel_key: e.target.value })}
+                        required
+                      />
+                      <Input
+                        className="h-9 bg-card text-[12.5px]"
+                        placeholder="好记的名称"
+                        value={chForm.label}
+                        onChange={(e) => setChForm({ ...chForm, label: e.target.value })}
+                      />
+                      <Button size="sm" type="submit" className="h-9" disabled={act.busy || !chForm.channel_key.trim()}>
+                        <Check className="size-3.5" />绑定
+                      </Button>
+                    </form>
+                  )}
+                </section>
+
+                {soul.soul_type === "character" && soul.modules?.persona_facets && (
+                  <section className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4">
+                    <div>
+                      <div className="text-[15px] font-semibold">完整角色设定与世界观档案</div>
+                      <div className="text-[13px] text-muted-foreground">查看或编辑 SillyTavern 角色卡字段、对话示例与版本历史。</div>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => go(`characters/${soul.id}`)}>
+                      编辑完整人格与角色卡<ArrowUpRight className="size-4" />
+                    </Button>
                   </section>
                 )}
               </div>
             )}
 
-            {/* ================= TAB 3: MODULES & MIGRATION ================= */}
-            {tab === "modules" && (
+            {/* ================= TAB 4: FEATURES, MODULES & BACKUP ================= */}
+            {tab === "settings" && (
               <div className="flex flex-col gap-5">
-                {/* Immutable Infrastructure Banner */}
-                <section className="rounded-2xl border border-primary/30 bg-primary/[0.05] p-5">
-                  <div className="flex items-center gap-2 text-[14.5px] font-medium text-foreground">
-                    <ShieldCheck className="size-4 text-primary" />底层安全与数据主权基础设施（永久开启，不依赖任何人格模块）
-                  </div>
-                  <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                    {moduleSpecs.infrastructure.map((inf) => (
-                      <div key={inf.id} className="rounded-xl border bg-card/85 px-3.5 py-2.5">
-                        <div className="text-[13px] font-medium text-foreground">{inf.label}</div>
-                        <div className="mt-0.5 text-[12px] text-muted-foreground">{inf.description}</div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
                 {/* 5 Presets + Per-Module Switches */}
-                <section className="rounded-2xl border bg-card p-5">
-                  <h2 className="text-[16px] font-medium">功能预设与按需启停模块</h2>
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-                    不同用户可一键选用不同预设，也可独立启停任意模块；依赖关系会自动维护，关闭模块不消耗任何提示词与模型费用。
+                <section className="surface-card rounded-2xl border p-5">
+                  <h2 className="text-[17px] font-semibold">选择使用方式与开关功能</h2>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">
+                    你可以按需选择预设方案，或单独开关某个功能；关闭的功能不会在界面打扰你，也不会占用大模型费用。
                   </p>
 
-                  <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {moduleSpecs.presets.map((p) => {
                       const active = soul.preset === p.id;
                       return (
@@ -1397,15 +1542,15 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                           type="button"
                           onClick={() => void switchPreset(p.id)}
                           className={cn(
-                            "rounded-xl border p-3 text-left transition-colors",
-                            active ? "border-primary bg-primary/10" : "hover:border-foreground/30",
+                            "rounded-xl border p-3.5 text-left transition-colors",
+                            active ? "border-primary bg-primary/10" : "hover:border-foreground/25 hover:bg-muted/40",
                           )}
                         >
-                          <div className="flex items-center justify-between text-[13.5px] font-medium">
+                          <div className="flex items-center justify-between text-[14px] font-semibold">
                             <span>{p.label}</span>
-                            {active && <Check className="size-3.5 text-primary" />}
+                            {active && <Check className="size-4 text-primary" />}
                           </div>
-                          <div className="mt-1 text-[11.5px] leading-snug text-muted-foreground">{p.tagline}</div>
+                          <div className="mt-1 text-[12px] leading-snug text-muted-foreground">{p.tagline}</div>
                         </button>
                       );
                     })}
@@ -1415,15 +1560,15 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                     {moduleSpecs.modules.map((m) => {
                       const on = Boolean(soul.modules?.[m.id]);
                       return (
-                        <div key={m.id} className="flex items-center justify-between gap-4 py-3">
+                        <div key={m.id} className="flex items-center justify-between gap-4 py-3.5">
                           <div>
-                            <div className="flex items-center gap-2 text-[14px]">
-                              <span className="font-medium">{m.label}</span>
+                            <div className="flex flex-wrap items-center gap-2 text-[14.5px]">
+                              <span className="font-medium text-foreground">{m.label}</span>
                               {m.depends_on.length > 0 && (
-                                <span className="font-mono text-[10.5px] text-faint">依赖: {m.depends_on.join(", ")}</span>
+                                <span className="text-[12px] text-faint">需要开启: {m.depends_on.join("、")}</span>
                               )}
                             </div>
-                            <div className="text-[12px] text-muted-foreground">{m.description}</div>
+                            <div className="mt-0.5 text-[12.5px] text-muted-foreground">{m.description}</div>
                           </div>
                           <Switch
                             checked={on}
@@ -1437,29 +1582,44 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                 </section>
 
                 {/* .anima Portable Bundle Export & Import */}
-                <section className="rounded-2xl border bg-card p-5">
-                  <h2 className="text-[16px] font-medium">.anima 开放灵魂档案包（可迁移 / 可分享）</h2>
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-                    打包为带 SHA-256 校验与人类可读 <code className="font-mono">SOUL.md</code> 的开放 ZIP 档案，换电脑、换服务器或分享给朋友时直接携带或导入。
+                <section className="surface-card rounded-2xl border p-5">
+                  <h2 className="text-[17px] font-semibold">.anima 档案包导出与导入</h2>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">
+                    将「{soul.name}」的所有记忆与设定打包带走（含人类可读的 <code className="font-mono">SOUL.md</code>），换电脑或分享给朋友只需一个文件。
                   </p>
                   <div className="mt-4 flex flex-wrap gap-2.5">
                     <a
                       href={`/api/souls/${soul.id}/export?mode=private_full`}
                       download
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-4 text-[13px] text-background"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
                     >
-                      <Download className="size-3.5" />导出完整私密版（.anima）
+                      <Download className="size-4" />导出完整个人包（.anima）
                     </a>
                     <a
                       href={`/api/souls/${soul.id}/export?mode=share_sanitized`}
                       download
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-4 text-[13px] hover:bg-[var(--hover)]"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-4 text-[13px] font-medium hover:bg-muted"
                     >
-                      <Download className="size-3.5" />导出脱敏分享版（自动剔除私密记忆）
+                      <Download className="size-4" />导出安全分享包（自动剔除私密）
                     </a>
                     <Button variant="outline" className="h-9" onClick={() => importInputRef.current?.click()}>
-                      <Upload className="size-3.5" />导入其他 .anima 灵魂包
+                      <Upload className="size-4" />导入 .anima 文件
                     </Button>
+                  </div>
+                </section>
+
+                {/* Always-on Trust Banner */}
+                <section className="rounded-2xl border border-[#156358]/20 bg-[#e0f3ee]/55 p-5 dark:border-[#7fd6ca]/20 dark:bg-[#7fd6ca]/8">
+                  <div className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
+                    <ShieldCheck className="size-4.5 text-primary" />始终为你开启的安全保护
+                  </div>
+                  <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                    {moduleSpecs.infrastructure.map((inf) => (
+                      <div key={inf.id} className="rounded-xl border bg-card px-4 py-3">
+                        <div className="text-[13.5px] font-medium text-foreground">{inf.label}</div>
+                        <div className="mt-0.5 text-[12.5px] text-muted-foreground">{inf.description}</div>
+                      </div>
+                    ))}
                   </div>
                 </section>
               </div>

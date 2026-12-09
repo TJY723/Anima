@@ -138,7 +138,7 @@ export default function Settings() {
 
       {/* 0. Data Sovereignty & Full Backup + Cost Control Strip */}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="flex flex-col justify-between rounded-2xl border bg-card p-5">
+        <div className="surface-card flex flex-col justify-between rounded-2xl border p-5">
           <div>
             <div className="flex items-center gap-2 text-[15px] font-medium">
               <ShieldCheck className="size-4 text-primary" />数据主权与整库完整备份
@@ -160,7 +160,7 @@ export default function Settings() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border bg-card p-5">
+        <div className="surface-card flex flex-col justify-between rounded-2xl border p-5">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-[15px] font-medium">
@@ -249,7 +249,7 @@ export default function Settings() {
               <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v as ProviderKind })}>
                 <SelectTrigger className="mt-1 w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="openai_compatible">OpenAI 兼容接口（DeepSeek / OpenRouter / LM Studio 等）</SelectItem>
+                  <SelectItem value="openai_compatible">OpenAI 兼容接口（DeepSeek / 硅基流动 / 百炼等）</SelectItem>
                   <SelectItem value="ollama">Ollama 原生接口（本机 11434）</SelectItem>
                 </SelectContent>
               </Select>
@@ -649,7 +649,7 @@ function RoleRow({
 
       <div className="mt-3 flex flex-wrap items-center gap-2.5">
         <Select value={provId} onValueChange={setProvId}>
-          <SelectTrigger size="sm" className="h-8 w-[190px]"><SelectValue placeholder="选择供应商" /></SelectTrigger>
+          <SelectTrigger size="sm" className="h-8 min-w-[230px]"><SelectValue placeholder="选择供应商" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="none">未启用</SelectItem>
             {providers.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}

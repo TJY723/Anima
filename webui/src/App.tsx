@@ -22,18 +22,18 @@ import Connect from "./pages/Connect";
 import Knowledge from "./pages/Knowledge";
 
 const NAV: { key: string; label: string; icon: ReactNode }[] = [
-  { key: "home", label: "灵魂", icon: <Flame /> },
-  { key: "memories", label: "记忆", icon: <BookMarked /> },
-  { key: "knowledge", label: "知识库", icon: <BookOpen /> },
-  { key: "vessels", label: "容器", icon: <Waypoints /> },
-  { key: "dream", label: "梦境", icon: <MoonStar /> },
+  { key: "home", label: "伙伴与助手", icon: <Flame /> },
+  { key: "memories", label: "全部记忆", icon: <BookMarked /> },
+  { key: "knowledge", label: "资料库", icon: <BookOpen /> },
+  { key: "vessels", label: "连接应用", icon: <Waypoints /> },
+  { key: "dream", label: "自动整理", icon: <MoonStar /> },
 ];
 const TOOLS = [
   { key: "characters", label: "角色档案与人格", icon: <Users /> },
-  { key: "import", label: "导入聊天", icon: <FileUp /> },
-  { key: "timeline", label: "时间线", icon: <History /> },
-  { key: "recall", label: "双模召回对比", icon: <ScanSearch /> },
-  { key: "settings", label: "模型与设置", icon: <Settings2 /> },
+  { key: "import", label: "导入聊天记录", icon: <FileUp /> },
+  { key: "timeline", label: "对话时间线", icon: <History /> },
+  { key: "recall", label: "召回效果对比", icon: <ScanSearch /> },
+  { key: "settings", label: "模型与备份设置", icon: <Settings2 /> },
 ];
 /* features the server reports as not built yet; shown, never clickable */
 const CAP_NAME: Record<string, string> = { extraction: "自动提取记忆", dreaming: "梦境（后台整理）", knowledge: "知识库", backup: "完整备份与恢复" };
@@ -93,40 +93,55 @@ function TopNav({ overlay }: { overlay: boolean }) {
   const toolActive = TOOLS.some((t) => t.key === route.page) || route.page === "character";
   const to = (r: string) => { go(r); setMob(false); };
   return (
-    <header className={cn("relative z-30 flex h-14 shrink-0 items-center gap-4 px-4 md:px-7", overlay ? "absolute inset-x-0 top-0" : "border-b")}>
-      <button onClick={() => to("home")} className="flex items-center gap-2.5" aria-label="回到灵枢">
-        <Mark size={26} />
-        <span className="soul-serif text-[16px] font-medium tracking-wide">Anima</span>
-        <span className="hidden text-[11.5px] text-faint sm:inline">灵息</span>
+    <header className={cn("sticky top-0 z-30 flex h-16 shrink-0 items-center gap-4 border-b bg-background/85 px-4 backdrop-blur-md md:px-7", overlay && "border-b-0 bg-transparent")}>
+      <button onClick={() => to("home")} className="flex items-center gap-2.5" aria-label="回到首页">
+        <Mark size={28} />
+        <span className="text-[17px] font-semibold tracking-tight text-foreground">Anima</span>
       </button>
-      <nav className="mx-auto hidden items-center gap-6 text-[13.5px] lg:flex" aria-label="主导航">
+      <nav className="mx-auto hidden items-center gap-1.5 text-[14px] font-medium lg:flex" aria-label="主导航">
         {NAV.map((x) => (
-          <button key={x.key} onClick={() => to(x.key)} aria-current={on(x.key) ? "page" : undefined} className={cn("relative flex items-center gap-1.5 py-1.5 transition-colors", on(x.key) ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+          <button
+            key={x.key}
+            onClick={() => to(x.key)}
+            aria-current={on(x.key) ? "page" : undefined}
+            className={cn(
+              "relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-colors",
+              on(x.key) ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-[var(--hover)] hover:text-foreground",
+            )}
+          >
+            <span className="[&>svg]:size-4">{x.icon}</span>
             {x.label}
             {x.key === "dream" && conflictCount > 0 && (
-              <span className="rounded-full bg-[#f0b45c]/20 px-1.5 font-mono text-[10.5px] leading-4 text-[#d9952b] dark:text-[#f0b45c]">{conflictCount}</span>
+              <span className="rounded-full bg-[#f0b45c]/20 px-1.5 font-mono text-[10.5px] leading-4 text-[#a86a12] dark:text-[#f0b45c]">{conflictCount}</span>
             )}
-            {on(x.key) && <motion.span layoutId="nav-line" className="absolute inset-x-0 -bottom-0.5 h-px bg-primary shadow-[0_0_8px_var(--glow)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
           </button>
         ))}
         <DropdownMenu>
-          <DropdownMenuTrigger className={cn("flex items-center gap-1 py-1.5 outline-none transition-colors", toolActive ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            工具<ChevronDown className="size-3.5" />
+          <DropdownMenuTrigger className={cn("flex items-center gap-1 rounded-full px-3.5 py-1.5 outline-none transition-colors", toolActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-[var(--hover)] hover:text-foreground")}>
+            更多<ChevronDown className="size-3.5" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" className="w-64">
+          <DropdownMenuContent align="center" className="w-60">
             {TOOLS.map((t) => <DropdownMenuItem key={t.key} onSelect={() => to(t.key)}>{t.icon}{t.label}</DropdownMenuItem>)}
             <Unbuilt />
           </DropdownMenuContent>
         </DropdownMenu>
       </nav>
       <div className="ml-auto flex items-center gap-2 lg:ml-0">
-        <button onClick={() => setCmd(true)} className="hidden h-8 items-center gap-2 rounded-full border bg-[var(--hover)] pl-3 pr-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:flex">
+        <button onClick={() => setCmd(true)} className="hidden h-9 items-center gap-2 rounded-full border bg-card px-3.5 text-[13px] text-muted-foreground shadow-xs transition-colors hover:text-foreground sm:flex">
           <Search className="size-3.5" />搜索记忆<Kbd>Ctrl K</Kbd>
         </button>
-        <button aria-label={dark ? "切换到素瓷微光（浅色）" : "切换到幽夜灵息（深色）"} title={dark ? "切换到素瓷微光（浅色）" : "切换到幽夜灵息（深色）"} onClick={() => setDark(!dark)} className="grid size-8 place-items-center rounded-full border text-muted-foreground transition-colors hover:text-foreground">
-          <motion.span key={String(dark)} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} className="block">{dark ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}</motion.span>
+        <button
+          aria-label={dark ? "切换到浅色模式" : "切换到深色模式"}
+          title={dark ? "切换到浅色（素瓷微光）" : "切换到深色（幽夜灵息）"}
+          onClick={() => setDark(!dark)}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border bg-card px-3 text-[13px] text-muted-foreground shadow-xs transition-colors hover:text-foreground"
+        >
+          <motion.span key={String(dark)} initial={{ rotate: -45, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} className="block">
+            {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+          </motion.span>
+          <span className="hidden sm:inline">{dark ? "浅色" : "深色"}</span>
         </button>
-        <button className="grid size-8 place-items-center rounded-full border lg:hidden" aria-label="打开导航" onClick={() => setMob(true)}><Menu className="size-4" /></button>
+        <button className="grid size-9 place-items-center rounded-full border bg-card lg:hidden" aria-label="打开导航" onClick={() => setMob(true)}><Menu className="size-4" /></button>
       </div>
       <AnimatePresence>
         {mob && (

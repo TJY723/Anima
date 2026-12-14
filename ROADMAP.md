@@ -8,7 +8,7 @@
 - ✅ AstrBot 4.29.4 插件机制源码研究；依赖白名单对照本机 venv
 - ✅ 架构 v0.2（核心库 + 宿主）、ADR-0001～0007
 - ✅ SillyTavern 1.19.0 实机导入与触发验证
-- ⏳ 开发者决定：许可证（ADR-0004）
+- ✅ 原创代码、文档与图标采用 Apache-2.0（[ADR-0004](docs/decisions/ADR-0004-license.md)）
 - ⏳ AstrBot 实机加载 Anima 插件；EverOS / LongMemory 召回对照
 - ✅ 灵魂视觉语言（`docs/design/soul-visual-language.md`：「幽夜灵息 / 素瓷微光」双主题与有机灵息场）
 
@@ -46,7 +46,7 @@
 ## M2：跨平台实时插件与混合认知引擎 ⏳
 - AstrBot 原生插件、SillyTavern 实时扩展、角色卡/世界书可视化编排与记忆→世界书自动编译
 - 混合认知记忆整理与跨群冲突消解（基于真实多月长对话评测准确率与召回率）
-- Docker 一键部署镜像与许可证确定（ADR-0004）
+- Docker 一键部署镜像
 
 ## M3：开放生态与 ASP 协议标准化 ⏳
 - 标准化 ASP（Anima Soul Protocol）开放协议、第三方应用 SDK 接入、社区灵魂包分发与插件市场

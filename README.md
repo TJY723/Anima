@@ -98,4 +98,6 @@ uv run python scripts/make_st_demo.py out/    # 生成虚构演示角色卡与�
 
 ## 许可证
 
-尚未确定，见 [ADR-0004](docs/decisions/ADR-0004-license.md)。
+Anima 的原创代码、文档和图标采用 [Apache License 2.0](LICENSE)。允许商用、修改和再分发。分发时请附上许可证，保留适用的声明，并在改动过的文件中标明修改。第三方组件和字体沿用各自的许可，详见 [NOTICE.md](NOTICE.md)。
+
+该许可不授予对用户私有记忆、聊天记录、角色档案或导入资料的使用权。

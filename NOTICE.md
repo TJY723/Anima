@@ -1,6 +1,8 @@
 # 第三方组件与参考来源
 
-Anima 自身的许可证尚未决定（见 [ADR-0004](docs/decisions/ADR-0004-license.md)）。本文件列出随 WebUI 一起分发的第三方代码和字体，以及只参考了做法、没有复制代码的项目。
+Copyright 2026 Anima Contributors
+
+Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代码和字体保留各自的版权与许可。授权范围见 [ADR-0004](docs/decisions/ADR-0004-license.md)。
 
 ## 随 WebUI 打包分发
 
@@ -10,19 +12,19 @@ Anima 自身的许可证尚未决定（见 [ADR-0004](docs/decisions/ADR-0004-li
 |---|---|---|
 | React、React DOM | MIT | 界面框架 |
 | Radix UI（`radix-ui`） | MIT | 弹窗、下拉、开关等无样式组件 |
-| shadcn/ui | MIT | `webui/src/components/ui/` 下的组件源码，从 shadcn/ui 复制后修改 |
+| shadcn/ui | [MIT](LICENSES/shadcn-ui.txt) | `webui/src/components/ui/` 下的组件源码，从 shadcn/ui 复制后修改 |
 | Tailwind CSS、tw-animate-css | MIT | 样式 |
 | class-variance-authority | Apache-2.0 | 组件样式变体 |
 | clsx、tailwind-merge | MIT | 合并 class 名 |
 | motion | MIT | 动效 |
 | d3-force | ISC | 灵息场的力导向布局 |
-| lucide-react | ISC | 图标 |
+| lucide-react | ISC、MIT | Lucide 图标及部分源自 Feather 的图标 |
 | cmdk | MIT | Ctrl+K 搜索面板 |
 | sonner | MIT | 操作提示 |
 | Inter（`@fontsource-variable/inter`） | SIL OFL 1.1 | 界面字体，本地打包，不从外部加载 |
 | JetBrains Mono（`@fontsource/jetbrains-mono`） | SIL OFL 1.1 | 等宽字体，本地打包，不从外部加载 |
 
-各组件的完整许可证文本在 `webui/node_modules/<组件名>/` 下的 LICENSE 文件中。
+仓库附带 [shadcn/ui 的许可原文](LICENSES/shadcn-ui.txt)。其他组件的许可随依赖包提供。分发编译后的界面时，请一并提供实际打包组件和字体所需的版权、许可及其他声明。
 
 ## 只参考做法，没有复制代码
 

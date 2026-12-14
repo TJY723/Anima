@@ -65,6 +65,10 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
         request.state.token_principal = token_principal
 
         if not self.allow_remote:
+            if bearer and not token_principal:
+                return JSONResponse({"error": "unauthorized", "message": "应用令牌无效或已撤销"}, status_code=401)
+            if token_principal and path.startswith("/api/") and not path.startswith("/api/v1/"):
+                return JSONResponse({"error": "forbidden", "message": "应用令牌不能访问管理界面"}, status_code=403)
             if not is_loopback_host(host):
                 return JSONResponse(
                     {"error": "host_not_allowed", "message": "只接受本机地址访问（127.0.0.1 / localhost）"},

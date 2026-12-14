@@ -10,6 +10,7 @@ from typing import Any, Iterable
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound
 from anima.core.ids import new_id
+from anima.core.services.relationships import observe
 
 
 @dataclass
@@ -70,7 +71,8 @@ class EventService:
 
     def ingest(self, platform: str, external_session_id: str, events: Iterable[EventIn], *,
                character_id: str | None = None, import_kind: str | None = None,
-               source_name: str = "", import_batch_id: str | None = None, title: str = "") -> IngestResult:
+               source_name: str = "", import_batch_id: str | None = None, title: str = "",
+               direct_soul_id: str | None = None) -> IngestResult:
         """Insert events; duplicates (same platform message id, or same content+time in session) are skipped.
 
         Pass ``import_kind`` to open a one-off batch, or ``import_batch_id`` to add to an existing one.
@@ -82,16 +84,19 @@ class EventService:
         now = utcnow()
         with self.db.tx() as c:
             for ev in events:
+                event_id = new_id("event")
                 cur = c.execute(
                     "INSERT OR IGNORE INTO raw_events(id, session_id, platform, external_event_id,"
                     " sender_principal_id, role, content, occurred_at, ingested_at, content_hash, import_batch_id,"
                     " time_estimated, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (new_id("event"), sid, platform, ev.external_event_id, ev.sender_principal_id, ev.role,
+                    (event_id, sid, platform, ev.external_event_id, ev.sender_principal_id, ev.role,
                      ev.content, ev.occurred_at, now, content_hash(ev.role, ev.content), batch_id,
                      int(ev.time_estimated), ev.seq),
                 )
                 if cur.rowcount:
                     inserted += 1
+                    if direct_soul_id and not batch_id and ev.role == "user" and ev.sender_principal_id and ev.content.strip():
+                        observe(c, ev.sender_principal_id, direct_soul_id, event_id)
                 else:
                     duplicates += 1
         if own_batch:

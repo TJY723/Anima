@@ -15,7 +15,7 @@ const FIELDS: FieldDef[] = [
   { key: "name", label: "名称" },
   { key: "description", label: "人物描述", hint: "外貌、身份、与你的关系" },
   { key: "personality", label: "性格" },
-  { key: "speaking_style", label: "说话方式", hint: "导出酒馆卡时并入性格" },
+  { key: "speaking_style", label: "说话方式", hint: "私聊时作为表达偏好，导出酒馆卡时并入性格" },
   { key: "background", label: "背景设定", hint: "导出酒馆卡时并入人物描述" },
   { key: "scenario", label: "场景" },
   { key: "first_mes", label: "开场白" },

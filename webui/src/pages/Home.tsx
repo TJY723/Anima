@@ -90,20 +90,24 @@ function memoryScopeBadge(m: Memory, globalNsId: string): { label: string; color
   return { label: "灵魂专属", color: "purple" };
 }
 
-export default function Home({ initialSoulId }: { initialSoulId?: string }) {
-  const { souls, mems, overview, digests, moduleSpecs, reload, go, setPeek, setCreating, charColor, agentColor, dark } = useApp();
+export default function Home({ initialSoulId, playground, create }: { initialSoulId?: string; playground?: boolean; create?: boolean }) {
+  const { selectSoul, souls, mems, overview, digests, moduleSpecs, reload, go, setPeek, setCreating, charColor, agentColor, dark } = useApp();
 
   const defaultSelected =
     (initialSoulId && (initialSoulId === "owner_card" || souls.some((s) => s.id === initialSoulId)) ? initialSoulId : null) ??
     souls[0]?.id ??
     "owner_card";
 
-  const [selectedId, setSelectedId] = useState<string>(defaultSelected);
+  const selectedId = defaultSelected;
+  function setSelectedId(id: string) {
+    if (id !== "owner_card") selectSoul(id);
+    go("workbench/" + id);
+  }
   const [detail, setDetail] = useState<SoulProfile | null>(null);
-  const [tab, setTab] = useState<WorkbenchTab>("memory");
+  const [tab, setTab] = useState<WorkbenchTab>(playground ? "playground" : "memory");
 
   /* Quick New Soul creator (preset-driven) */
-  const [creatingSoul, setCreatingSoul] = useState(false);
+  const [creatingSoul, setCreatingSoul] = useState(!!create);
   const [newSoulName, setNewSoulName] = useState("");
   const [newSoulPreset, setNewSoulPreset] = useState<string>("full_soul");
 
@@ -143,14 +147,6 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const act = useAction();
-
-  useEffect(() => {
-    if (initialSoulId && (initialSoulId === "owner_card" || souls.some((s) => s.id === initialSoulId))) {
-      setSelectedId(initialSoulId);
-    } else if (selectedId !== "owner_card" && !souls.some((s) => s.id === selectedId)) {
-      setSelectedId(souls[0]?.id ?? "owner_card");
-    }
-  }, [initialSoulId, souls, selectedId]);
 
   const activeSummary = souls.find((s) => s.id === selectedId) ?? null;
 
@@ -269,7 +265,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
         const res = await api.post<{ id: string }>("/agents", {
           name: clean,
           platform: "manual",
-          category: newSoulPreset === "app_backend" ? "app" : "assistant",
+          category: newSoulPreset === "app_backend" ? "app" : "agent",
           description: preset?.tagline || "",
           share_global: newSoulPreset !== "memory_only",
         });
@@ -290,7 +286,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
 
   const switchDefaultMode = async (mode: "eco" | "deep") => {
     if (!soul || soul.default_mode === mode) return;
-    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/settings`, { default_mode: mode }));
+    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}`, { default_mode: mode }));
     if (updated) {
       setDetail(updated);
       toast(mode === "eco" ? "已切换为快速省流模式" : "已切换为深度回忆模式");
@@ -300,7 +296,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
 
   const toggleShareGlobal = async (share: boolean) => {
     if (!soul) return;
-    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}/settings`, { share_global: share }));
+    const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}`, { share_global: share }));
     if (updated) {
       setDetail(updated);
       toast(share ? `已允许「${soul.name}」读取我的基础名片` : `已收回「${soul.name}」对基础名片的读取权`);
@@ -605,7 +601,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
             >
               <Input
                 className="h-9 bg-card text-[13px]"
-                placeholder="起个名字（如 我的备忘 / 星舟）"
+                placeholder="起个名字（如 日常伙伴 / 编程助手）"
                 value={newSoulName}
                 onChange={(e) => setNewSoulName(e.target.value)}
                 required
@@ -757,6 +753,10 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h1 className="text-[24px] font-semibold leading-tight text-foreground">{soul.name}</h1>
                       <Tag color={soul.soul_type === "character" ? "pink" : "green"}>{presetLabel(soul.preset)}</Tag>
+                      <button className="inline-flex items-center gap-0.5 text-[12.5px] text-muted-foreground hover:text-primary"
+                        onClick={() => go(`people/${soul.id}`)}>
+                        人物与关系<ArrowUpRight className="size-3.5" />
+                      </button>
                       {soul.soul_type === "character" && soul.modules?.persona_facets && (
                         <button
                           type="button"
@@ -772,7 +772,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                     </p>
                     <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#e0f3ee] px-2.5 py-0.5 text-[12px] font-medium text-[#156358] dark:bg-[#7fd6ca]/15 dark:text-[#9ce8dc]">
                       <ShieldCheck className="size-3.5" />
-                      隐私保护已开启 · 群聊自动屏蔽私密心事
+                      群聊和公开场合仅使用允许分享的记忆
                     </div>
                   </div>
                 </div>
@@ -887,10 +887,13 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
 
                     <div className="mt-2.5 flex flex-col gap-1 border-t pt-2.5 text-[13.5px]">
                       <div>
-                        <span className="mr-2 text-[12px] font-medium text-faint">TA 眼中的你：</span>
+                        <span className="mr-2 text-[12px] font-medium text-faint">工作台印象</span>
                         <span className="text-foreground">
                           {soul.affect.impression || "再多聊几次后，这里会自动形成 TA 对你的专属印象。"}
                         </span>
+                        <button className="mt-1 block text-xs text-primary hover:underline" onClick={() => go("people/" + soul.id)}>
+                          私聊优先参考「人物」中的印象与态度 →
+                        </button>
                       </div>
                       {soul.affect.mood_note && (
                         <div className="text-[12.5px] text-muted-foreground">
@@ -1096,7 +1099,7 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                   <div className="border-b pb-3.5">
                     <h2 className="text-[17px] font-semibold">和「{soul.name}」试聊几句</h2>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">
-                      不用接入 QQ 或任何外部软件，在这里直接测试 TA 的记忆、隐私保护与回答风格。
+                      选择私聊并打开「保存本次对话」，这位伙伴就能逐渐了解你。默认只试聊，不会记住。
                     </p>
                   </div>
 
@@ -1122,6 +1125,8 @@ export default function Home({ initialSoulId }: { initialSoulId?: string }) {
                       <span>保存本次对话</span>
                     </label>
                   </div>
+                  <button type="button" className="mt-3 self-start text-sm text-primary hover:underline"
+                    onClick={() => go("people/" + soul.id)}>查看这位伙伴对我的印象与态度 →</button>
 
                   <div className="mt-4 flex min-h-[280px] flex-1 flex-col gap-3 rounded-xl border bg-muted/35 p-4">
                     {pgHistory.length === 0 ? (

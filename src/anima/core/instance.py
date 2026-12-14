@@ -27,8 +27,11 @@ from anima.core.services.gateway import ModelGateway
 from anima.core.services.imports import ImportService
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.memories import MemoryService
+from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
+from anima.core.services.projects import ProjectService
 from anima.core.services.recall import RecallMode, RecallService
+from anima.core.services.relationships import RelationshipService
 from anima.core.services.souls import SoulService
 from anima.core.services.vectors import VectorService
 from anima.core.services.vessels import VesselService
@@ -44,6 +47,9 @@ class Anima:
         self.instance_id, self.owner_id, self.global_namespace_id = self._bootstrap()
         self.secrets = secret_store or default_secret_store(data_dir, self.instance_id)
         self.permissions = PermissionService(db, self.owner_id)
+        self.people = PeopleService(db, self.owner_id)
+        self.relationships = RelationshipService(db)
+        self.projects = ProjectService(db, self.permissions)
         self.characters = CharacterService(db, self.permissions, self.global_namespace_id)
         self.agents = AgentService(db, self.permissions, self.global_namespace_id)
         self.memories = MemoryService(db, self.permissions)
@@ -64,7 +70,7 @@ class Anima:
         self.recall = RecallService(
             db, self.owner_id, self.global_namespace_id, self.permissions, self.memories,
             self.knowledge, self.vectors, self.gateway, self.digests, self.characters, self.agents,
-            souls=self.souls,
+            souls=self.souls, people=self.people, relationships=self.relationships,
         )
         self.dreaming = DreamingService(
             db, self.gateway, self.memories, self.characters, self.owner_id, self.global_namespace_id,
@@ -181,7 +187,9 @@ class Anima:
 
     def recall_grouped(self, principal_id: str, query: str, *, limit: int = 10,
                        mode: RecallMode | None = None, audience: Literal["dm", "group", "public"] = "dm",
+                       sender_platform: str | None = None, sender_external_id: str | None = None,
                        include_knowledge: bool = True, include_history: bool = True,
+                       include_relationship: bool = True,
                        rehearse: bool = False) -> dict[str, Any]:
         """Unified Eco/Deep/Auto recall strictly within ``principal_id``'s grants & audience gate."""
         effective_mode: RecallMode = mode or "eco"
@@ -195,9 +203,12 @@ class Anima:
             query,
             mode=effective_mode,
             audience=audience,
+            sender_platform=sender_platform,
+            sender_external_id=sender_external_id,
             limit=limit,
             include_knowledge=include_knowledge,
             include_history=include_history,
+            include_relationship=include_relationship,
             rehearse=rehearse,
         )
         res["digests"] = {
@@ -240,17 +251,22 @@ class Anima:
         mode: RecallMode = "auto",
         use_llm: bool = True,
         commit_turn: bool = False,
+        sender_platform: str | None = None,
+        sender_external_id: str | None = None,
     ) -> dict[str, Any]:
         """Built-in lightweight Soul Playground: test one soul turn without any external host."""
         clean_msg = message.strip()
         if not clean_msg:
             raise PolicyViolation("体验消息不能为空")
-        soul = self.souls.get_soul(soul_id, include_history=False)
+        if commit_turn and sender_external_id is not None:
+            raise PolicyViolation("账号预览不会写入真实对话")
         rec = self.recall.recall(
             soul_id,
             clean_msg,
             mode=mode,
             audience=audience,
+            sender_platform=sender_platform,
+            sender_external_id=sender_external_id,
             limit=8,
             include_knowledge=True,
             include_history=True,
@@ -258,6 +274,10 @@ class Anima:
         )
         compiled = rec["compiled_context"]
         meta = rec["meta"]
+        # The preview and the LLM must use the same audience-filtered view.
+        soul = rec["soul"]
+        if not soul:
+            raise NotFound(soul_id)
 
         reply = ""
         generated_by = "dry_run"
@@ -302,7 +322,8 @@ class Anima:
             self.log_realtime_events(
                 platform=plat,
                 external_session_id=f"pg:{soul_id}:{audience}",
-                events=[EventIn("user", clean_msg, utcnow()), EventIn("assistant", reply, utcnow())],
+                events=[EventIn("user", clean_msg, utcnow(), sender_principal_id=self.owner_id), EventIn("assistant", reply, utcnow())],
+                audience=audience,
                 principal_id=soul_id,
                 title=f"交互体验台（{audience}）",
                 channel_key=ckey,
@@ -345,6 +366,8 @@ class Anima:
         title: str = "",
         channel_key: str = "",
         channel_label: str = "",
+        separate_senders: bool = False,
+        audience: Literal["dm", "group", "public"] | None = None,
     ) -> dict[str, Any]:
         """Ingest real-time conversation turns from any channel/group/plugin and route to ONE Soul."""
         clean_plat = normalize_platform(platform)
@@ -368,18 +391,38 @@ class Anima:
                 except NotFound:
                     soul_id = None
 
+        # A private label in an incoming batch cannot reclassify an existing shared channel.
+        if soul_id and channel_key.strip():
+            channel = self.db.query_one(
+                "SELECT audience FROM soul_channels WHERE principal_id=? AND platform=? AND channel_key=?",
+                (soul_id, clean_plat, channel_key.strip()[:96]),
+            )
+            if channel and channel["audience"] in ("group", "public"):
+                audience = channel["audience"]
+        separate_senders = separate_senders or audience in ("group", "public")
         sid = self.events.ensure_session(clean_plat, external_session_id, character_id=character_id,
                                          namespace_id=ns_id, title=title)
-        if soul_id or channel_label.strip():
+        if soul_id or channel_label.strip() or separate_senders:
             with self.db.tx() as c:
+                session = c.execute("SELECT soul_id, character_id, namespace_id FROM sessions WHERE id=?", (sid,)).fetchone()
+                existing = session["soul_id"] or session["character_id"]
+                if (existing and existing != soul_id) or (session["namespace_id"] and session["namespace_id"] != ns_id):
+                    raise PolicyViolation("该平台会话已属于其他角色或助手，请使用独立的会话 ID")
+                if separate_senders:
+                    c.execute("UPDATE sessions SET separate_senders=1 WHERE id=?", (sid,))
                 c.execute(
                     "UPDATE sessions SET soul_id=COALESCE(?, soul_id), channel_label=CASE WHEN ?!='' THEN ? ELSE channel_label END WHERE id=?",
                     (soul_id, channel_label.strip(), channel_label.strip(), sid),
                 )
-        res = self.events.ingest(clean_plat, external_session_id, event_list, character_id=character_id, title=title)
+        # Never assign an ambiguous batch to a single relationship.
+        senders = {e.sender_principal_id for e in event_list if e.role == "user"}
+        direct = audience == "dm" and len(senders) == 1 and None not in senders
+        res = self.events.ingest(clean_plat, external_session_id, event_list, character_id=character_id,
+                                 title=title, direct_soul_id=soul_id if direct else None)
         if soul_id and channel_key.strip():
             self.souls.bind_channel(
                 soul_id, clean_plat, channel_key, channel_label or title or f"{clean_plat} · {channel_key}",
+                audience=audience or "dm",
                 increment_messages=res.inserted,
             )
         job_ids = self.dreaming.enqueue_sessions([sid], reason="realtime") if res.inserted > 0 else []

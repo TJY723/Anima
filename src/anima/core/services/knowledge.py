@@ -4,11 +4,11 @@ character/agent grants, and hybrid FTS5 + vector retrieval.
 
 from __future__ import annotations
 
-from array import array
 import hashlib
 import mimetypes
-from pathlib import Path
 import re
+from array import array
+from pathlib import Path
 from typing import Any, Iterable
 
 from anima.core import textsearch
@@ -32,6 +32,7 @@ def _decode_document(data: bytes, filename: str) -> str:
     if ext == ".pdf":
         try:
             import io
+
             from pypdf import PdfReader  # type: ignore[import-not-found]
             reader = PdfReader(io.BytesIO(data))
             text = "\n\n".join((p.extract_text() or "").strip() for p in reader.pages)

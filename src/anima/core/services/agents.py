@@ -10,7 +10,6 @@ an agent/plugin/app (e.g. Claude Code, Antigravity, Cursor, AstrBot plugin) only
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import secrets
 from typing import Any, Literal
@@ -208,7 +207,8 @@ class AgentService:
     # ------------------------------------------------------------------ revocable Bearer tokens (local + remote server)
 
     def issue_token(self, principal_id: str, *, label: str = "") -> dict[str, Any]:
-        row = self.db.query_one("SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL",
+        row = self.db.query_one("SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL"
+                                " AND kind IN ('agent','app','character')",
                                 (principal_id,))
         if not row:
             raise NotFound(principal_id)
@@ -253,7 +253,8 @@ class AgentService:
             "SELECT t.id, t.principal_id, p.display_name, p.kind, a.slug, a.platform, a.namespace_id"
             " FROM app_tokens t JOIN principals p ON p.id=t.principal_id"
             " LEFT JOIN agents a ON a.id=p.id"
-            " WHERE t.token_hash=? AND t.revoked_at IS NULL AND p.archived_at IS NULL",
+            " WHERE t.token_hash=? AND t.revoked_at IS NULL AND p.archived_at IS NULL"
+            " AND p.kind IN ('agent','app','character')",
             (_hash_token(token),),
         )
         if not row:

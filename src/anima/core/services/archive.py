@@ -14,12 +14,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
-from typing import Any, Literal
 import zipfile
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
@@ -31,6 +31,39 @@ from anima.core.services.permissions import PermissionService
 from anima.core.services.souls import SoulService
 
 BundleMode = Literal["private_full", "share_sanitized"]
+
+# Decompression limits for untrusted archives (zip-bomb protection). Checked against the
+# declared ``ZipInfo.file_size`` before any member is read; ``zipfile`` never yields more
+# than the declared size for a member, so the declared values bound actual memory/disk use.
+FULL_BACKUP_MAX_TOTAL_BYTES = 4 * 1024**3  # 4 GiB
+FULL_BACKUP_MAX_MEMBER_BYTES = 4 * 1024**3  # 4 GiB
+FULL_BACKUP_MAX_MEMBERS = 10_000
+SOUL_BUNDLE_MAX_TOTAL_BYTES = 512 * 1024**2  # 512 MiB
+SOUL_BUNDLE_MAX_MEMBER_BYTES = 512 * 1024**2  # 512 MiB
+SOUL_BUNDLE_MAX_MEMBERS = 10_000
+
+
+def _check_zip_limits(zf: zipfile.ZipFile, *, max_total: int, max_member: int, max_members: int, label: str) -> None:
+    infos = zf.infolist()
+    if len(infos) > max_members:
+        raise PolicyViolation(f"{label}文件数量超出上限（{len(infos)} > {max_members}）")
+    total = 0
+    for info in infos:
+        if info.file_size > max_member:
+            raise PolicyViolation(f"{label}单个文件解压后过大：{info.filename}（{info.file_size} 字节 > {max_member}）")
+        total += info.file_size
+        if total > max_total:
+            raise PolicyViolation(f"{label}解压后总大小超出上限（> {max_total} 字节）")
+
+
+def _is_unsafe_member_name(name: str) -> bool:
+    if not name or "\x00" in name:
+        return True
+    if name.startswith(("/", "\\")) or ":" in name:
+        return True
+    if PurePosixPath(name).is_absolute() or PureWindowsPath(name).is_absolute() or PureWindowsPath(name).drive:
+        return True
+    return False
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -178,6 +211,13 @@ class ArchiveService:
             raise PolicyViolation(f"目标目录已存在 anima.db：{dst}（如需覆盖请显式确认 overwrite）")
 
         with zipfile.ZipFile(arc, "r") as zf:
+            _check_zip_limits(
+                zf,
+                max_total=FULL_BACKUP_MAX_TOTAL_BYTES,
+                max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
+                max_members=FULL_BACKUP_MAX_MEMBERS,
+                label="备份包",
+            )
             try:
                 manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             except Exception as exc:
@@ -196,12 +236,17 @@ class ArchiveService:
 
             with tempfile.TemporaryDirectory() as td:
                 stage = Path(td)
+                stage_root = stage.resolve()
                 for name in zf.namelist():
                     if name == "manifest.json" or name.endswith("/"):
                         continue
-                    out_p = (stage / name).resolve()
-                    if not str(out_p).startswith(str(stage.resolve())):
+                    if _is_unsafe_member_name(name):
                         raise PolicyViolation(f"非法压缩包路径：{name}")
+                    out_p = (stage_root / name).resolve()
+                    if out_p == stage_root or not out_p.is_relative_to(stage_root):
+                        raise PolicyViolation(f"非法压缩包路径：{name}")
+                    if name not in checksums:
+                        raise PolicyViolation(f"备份包含未经校验的文件：{name}")
                     out_p.parent.mkdir(parents=True, exist_ok=True)
                     out_p.write_bytes(zf.read(name))
 
@@ -342,6 +387,13 @@ class ArchiveService:
             raise PolicyViolation("上传的文件不是有效的 .anima 压缩包") from exc
 
         with zf:
+            _check_zip_limits(
+                zf,
+                max_total=SOUL_BUNDLE_MAX_TOTAL_BYTES,
+                max_member=SOUL_BUNDLE_MAX_MEMBER_BYTES,
+                max_members=SOUL_BUNDLE_MAX_MEMBERS,
+                label=".anima 包",
+            )
             try:
                 manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             except Exception as exc:
@@ -350,7 +402,10 @@ class ArchiveService:
                 raise PolicyViolation("不是有效的单灵魂 .anima 档案包")
 
             for rel, expected in (manifest.get("checksums") or {}).items():
-                raw = zf.read(rel)
+                try:
+                    raw = zf.read(rel)
+                except KeyError as exc:
+                    raise PolicyViolation(f".anima 包文件缺失：{rel}") from exc
                 if _sha256_bytes(raw) != expected:
                     raise PolicyViolation(f".anima 包校验失败（SHA-256 不匹配）：{rel}")
 

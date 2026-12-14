@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import json
 
-from fastapi.testclient import TestClient
 import httpx
+from fastapi.testclient import TestClient
 
 from anima import Anima
 from anima.core.secrets import MemorySecretStore

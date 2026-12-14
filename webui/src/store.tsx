@@ -1,13 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRef, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Agent, type Character, type Digest, type Memory, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
 
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
 export type Route =
-  | { page: "home"; soulId?: string }
+  | { page: "overview" | "shared"; soulId?: string }
+  | { page: "home"; soulId?: string; playground?: boolean; create?: boolean }
   | { page: "memories"; view: MemView; subject?: string }
   | { page: "knowledge" }
+  | { page: "people"; soulId?: string; personId?: string }
+  | { page: "projects"; projectId?: string; archive?: boolean }
   | { page: "dream" }
   | { page: "characters" }
   | { page: "character"; id: string }
@@ -23,14 +26,21 @@ function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [p = "", a, b] = raw.split("/").map(decodeURIComponent);
   switch (p) {
-    case "": case "home": case "soul": case "souls": case "graph":
-      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined };
+    case "": case "me": return { page: "overview", soulId: a };
+    case "shared": return { page: "shared", soulId: a };
+    case "home": if (!a) return { page: "overview" };
+      return { page: "home", soulId: a.replace(/^(char|agent):/, ""), playground: b === "playground" };
+    case "new-soul": return { page: "home", create: true };
+    case "workbench": case "soul": case "souls": case "graph":
+      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined, playground: b === "playground" };
     case "memories": {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
       return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
     }
     case "dream": case "dreaming": return { page: "dream" };
     case "knowledge": case "kb": return { page: "knowledge" };
+    case "people": return { page: "people", soulId: a, personId: b };
+    case "projects": return { page: "projects", projectId: a, archive: b === "archive" };
     case "characters": return a ? { page: "character", id: a } : { page: "characters" };
     case "vessels": case "connect": case "agents": return { page: "vessels" };
     case "recall": return { page: "recall" };
@@ -65,10 +75,11 @@ async function loadAll() {
 type Data = Awaited<ReturnType<typeof loadAll>>;
 
 type Ctx = Data & {
+  currentSoul?: SoulProfile; selectSoul: (id: string) => void;
   ready: boolean; error: string | null; reload: () => Promise<void>;
   route: Route; go: (path: string) => void;
   peek: string | null; setPeek: (id: string | null) => void;
-  creating: boolean; setCreating: (v: boolean) => void;
+  creating: boolean; initialKind: string; setCreating: (v: boolean, kind?: string) => void;
   dark: boolean; setDark: (v: boolean) => void;
   cmd: boolean; setCmd: (v: boolean) => void;
   /* derived */
@@ -102,14 +113,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(parse);
+  const [selected, selectSoul] = useState(() => {
+    try { return localStorage.getItem("anima.activeSoul") ?? ""; } catch { return ""; }
+  });
+  const requested = "soulId" in route ? route.soulId : undefined;
+  const currentSoul = data.souls.find(s => s.id === requested) ?? data.souls.find(s => s.id === selected) ?? data.souls[0];
+  useEffect(() => {
+    if (!currentSoul) return;
+    selectSoul(currentSoul.id);
+    try { localStorage.setItem("anima.activeSoul", currentSoul.id); } catch { /* In-memory selection still works. */ }
+  }, [currentSoul?.id]);
   const [peek, setPeek] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [initialKind, setInitialKind] = useState("fact");
+  const [creating, showCreating] = useState(false);
+  const setCreating = useCallback((open: boolean, kind = "fact") => {
+    if (open) setInitialKind(kind);
+    showCreating(open);
+  }, []);
   const [dark, setDarkState] = useState(initialDark);
   const [cmd, setCmd] = useState(false);
 
+  const requestId = useRef(0);
   const reload = useCallback(async () => {
-    try { setData(await loadAll()); setError(null); setReady(true); }
-    catch (e) { setError((e as Error).message); }
+    const id = ++requestId.current;
+    try {
+      const next = await loadAll();
+      if (id === requestId.current) { setData(next); setError(null); setReady(true); }
+    } catch (e) { if (id === requestId.current) setError((e as Error).message); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
@@ -137,7 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [data]);
 
   return (
-    <C.Provider value={{ ...data, ...derived, ready, error, reload, route, go, peek, setPeek, creating, setCreating, dark, setDark, cmd, setCmd }}>
+    <C.Provider value={{ ...data, ...derived, currentSoul, selectSoul, ready, error, reload, route, go, peek, setPeek, creating, initialKind, setCreating, dark, setDark, cmd, setCmd }}>
       {children}
     </C.Provider>
   );

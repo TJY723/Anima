@@ -122,9 +122,9 @@ class DreamingService:
     # ------------------------------------------------------------------ status & queue
 
     def pending_event_stats(self, *, character_id: str | None = None) -> dict[str, int]:
-        where, params = "", []
+        where, params = "WHERE s.separate_senders=0", []
         if character_id:
-            where, params = "WHERE s.character_id=?", [character_id]
+            where, params = "WHERE s.separate_senders=0 AND s.character_id=?", [character_id]
         rows = self.db.query(
             "SELECT s.id, COALESCE(w.last_rowid, 0) AS wm,"
             " (SELECT COUNT(*) FROM raw_events e WHERE e.session_id=s.id AND e.rowid > COALESCE(w.last_rowid, 0)) AS unread"
@@ -167,7 +167,7 @@ class DreamingService:
         now = utcnow()
         with self.db.tx() as c:
             for sid in dict.fromkeys(session_ids):
-                if not sid:
+                if not sid or c.execute("SELECT 1 FROM sessions WHERE id=? AND separate_senders=1", (sid,)).fetchone():
                     continue
                 dedupe = f"extract:{sid}"
                 cur = c.execute(
@@ -309,7 +309,9 @@ class DreamingService:
                 break
             events = self.db.query(
                 "SELECT rowid AS _rowid, id, role, content, occurred_at, sender_principal_id"
-                " FROM raw_events WHERE session_id=? AND rowid > ? ORDER BY occurred_at, seq, rowid",
+                " FROM raw_events WHERE session_id=? AND rowid > ?"
+                " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=raw_events.session_id AND s.separate_senders=0)"
+                " ORDER BY occurred_at, seq, rowid",
                 (sess["id"], sess["watermark_rowid"]),
             )
             if not events:
@@ -423,7 +425,9 @@ class DreamingService:
                         continue
                     evolved_souls.add(target_soul)
                     evts = [dict(r) for r in self.db.query(
-                        "SELECT id, role, content, occurred_at FROM raw_events WHERE session_id=? ORDER BY occurred_at DESC LIMIT 12",
+                        "SELECT id, role, content, occurred_at FROM raw_events WHERE session_id=?"
+                        " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=raw_events.session_id AND s.separate_senders=0)"
+                        " ORDER BY occurred_at DESC LIMIT 12",
                         (sid,),
                     )]
                     if evts:
@@ -436,7 +440,7 @@ class DreamingService:
 
     def _select_unread_sessions(self, *, character_id: str | None,
                                 session_ids: list[str] | None) -> list[dict[str, Any]]:
-        clauses = ["EXISTS (SELECT 1 FROM raw_events e WHERE e.session_id=s.id"
+        clauses = ["s.separate_senders=0", "EXISTS (SELECT 1 FROM raw_events e WHERE e.session_id=s.id"
                    " AND e.rowid > COALESCE(w.last_rowid, 0))"]
         params: list[Any] = []
         if character_id:

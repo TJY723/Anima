@@ -18,6 +18,10 @@ class NotFound(AnimaError):
     pass
 
 
+class Conflict(AnimaError):
+    """The requested change conflicts with another saved record."""
+
+
 class ModelGatewayError(AnimaError):
     """Outbound model request failed or returned an unusable response."""
 

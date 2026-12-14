@@ -18,18 +18,20 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Any, Literal, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from anima.core import textsearch
 from anima.core.db import Database
-from anima.core.errors import ModelGatewayError, NotFound
+from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.memories import DORMANT_THRESHOLD, MemoryService, memory_clarity_state
+from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
+from anima.core.services.relationships import RelationshipService
 from anima.core.services.vectors import VectorService
 
 if TYPE_CHECKING:
@@ -48,6 +50,8 @@ def _allowed_visibilities(audience: Audience) -> tuple[str, ...] | None:
         return ("shareable", "public")
     if audience == "public":
         return ("public",)
+    if audience != "dm":
+        raise PolicyViolation("未知的对话场合")
     return None
 
 
@@ -86,6 +90,8 @@ class RecallService:
         characters: CharacterService,
         agents: AgentService,
         souls: "SoulService | None" = None,
+        people: PeopleService | None = None,
+        relationships: RelationshipService | None = None,
     ) -> None:
         self.db = db
         self.owner_id = owner_id
@@ -99,6 +105,8 @@ class RecallService:
         self.characters = characters
         self.agents = agents
         self.souls = souls
+        self.people = people
+        self.relationships = relationships
 
     def recall(
         self,
@@ -107,9 +115,12 @@ class RecallService:
         *,
         mode: RecallMode = "eco",
         audience: Audience = "dm",
+        sender_platform: str | None = None,
+        sender_external_id: str | None = None,
         limit: int = 10,
         include_knowledge: bool = True,
         include_history: bool = True,
+        include_relationship: bool = True,
         knowledge_limit: int = 6,
         history_limit: int = 4,
         rehearse: bool = False,
@@ -118,6 +129,19 @@ class RecallService:
         clean_q = (query or "").strip()
         notes: list[str] = []
         allowed_vis = _allowed_visibilities(audience)
+        address = None
+        other_sender = False
+        person = self.owner_id
+        if sender_platform is not None or sender_external_id is not None:
+            if not self.people or not sender_platform or not sender_external_id:
+                raise PolicyViolation("识别人物需要同时提供平台与账号 ID")
+            person = self.people.resolve(sender_platform, sender_external_id)
+            address = self.people.address(person, principal_id, audience)
+            other_sender = person != self.owner_id
+            # An unknown or different sender in a DM must not inherit the owner's private context.
+            if other_sender and audience == "dm":
+                allowed_vis = ("public",)
+        personal = audience == "dm" and not other_sender
 
         # 0. Soul state (modules, values, will, affect, channels)
         soul_info: dict[str, Any] | None = None
@@ -133,7 +157,12 @@ class RecallService:
             "will": False, "deliberation": True,
         }
         forgetting_on = bool(mods.get("forgetting", True))
-        knowledge_on = bool(mods.get("knowledge", True)) and include_knowledge
+        knowledge_on = bool(mods.get("knowledge", True)) and include_knowledge and not other_sender
+
+        # Profiles, long-term goals and cached digests can mix private and public
+        # sources. Only pass explicitly shareable fields to a shared audience.
+        if not personal and soul_info:
+            soul_info = {k: soul_info[k] for k in ("id", "name", "soul_type", "modules", "preset")}
 
         # 0b. Hybrid Sentinel: auto escalation (Eco <-> Deep) + budget fallback
         auto_escalated = False
@@ -190,11 +219,11 @@ class RecallService:
 
         # 2. L1: Subject summary + optional authorized personal base card (O(1) cached read)
         summaries: dict[str, Any] = {}
-        if self.permissions.can(principal_id, self.global_namespace_id, "read"):
+        if personal and self.permissions.can(principal_id, self.global_namespace_id, "read"):
             summaries["global"] = self.digests.get_or_local("global", "global")
         if soul_info and soul_info.get("digest"):
             summaries["own"] = soul_info["digest"]
-        elif principal_id != self.owner_id:
+        elif personal and principal_id != self.owner_id:
             try:
                 ag = self.agents.get(principal_id)
                 summaries["own"] = self.digests.get_or_local("agent", ag["id"])
@@ -225,6 +254,8 @@ class RecallService:
         mem_hits: list[dict[str, Any]] = []
         woken_memory_ids: list[str] = []
         for h in raw_mem_hits:
+            if h.get("owner_kind") == "user" and (not personal or principal_id != self.owner_id):
+                h.pop("owner_name", None)
             state = memory_clarity_state(h) if forgetting_on else ("pinned" if h.get("pinned") else "vivid")
             h["clarity_state"] = state
             if forgetting_on and state == "dormant":
@@ -248,9 +279,9 @@ class RecallService:
             kb_pool_limit = max(knowledge_limit * 3, 18) if use_deep else min(knowledge_limit, 3)
             kb_hits = self.knowledge.search_chunks(principal_id, clean_q, limit=kb_pool_limit, query_vec=query_vec)
 
-        # 5. L4: Cross-group / cross-platform raw history snippets for THIS Soul (blocked in public audience)
+        # Raw events lack a reliable audience label. Never infer that they are safe for groups.
         hist_hits: list[dict[str, Any]] = []
-        if include_history and clean_q and audience != "public":
+        if include_history and clean_q and personal:
             hist_pool_limit = max(history_limit * 3, 12) if use_deep else min(history_limit, 2)
             hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit)
 
@@ -291,7 +322,12 @@ class RecallService:
         self_lore = [h for h in mem_hits if h.get("namespace_kind") == "character_self"]
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self")]
 
+        relationship = ""
+        if include_relationship and self.relationships and person and soul_info and audience == "dm":
+            relationship = self.relationships.hint(person, principal_id)
         compiled = self._compile_context(
+            address=address,
+            relationship=relationship,
             runtime_mode=runtime_mode,
             audience=audience,
             budget_tokens=budget_tokens,
@@ -349,6 +385,8 @@ class RecallService:
     def _compile_context(
         self,
         *,
+        address: str | None,
+        relationship: str,
         runtime_mode: Literal["eco", "deep"],
         audience: Audience,
         budget_tokens: int,
@@ -381,18 +419,30 @@ class RecallService:
             sections.append({"id": sec_id, "label": label, "count": count, "tokens": tok, "text": block})
             used += tok
 
+        if address is not None:
+            hint = f"可称呼对方为「{address}」。" if address else "没有已确认的称呼，使用中性表达，勿猜测姓名或使用账号。"
+            push("address", "当前对话称呼", hint, 1)
+
+        if relationship:
+            push("relationship", "与当前对话者相处的参考（随情境调整，不复述）", relationship, 1)
+
+        # Treat the current version as a stylistic preference, not a fixed script.
+        style = (soul_info or {}).get("persona", {}).get("speaking_style")
+        if mods.get("persona_facets") and isinstance(style, str) and style.strip():
+            push("speaking_style", "表达偏好（随语境自然调整）", style.strip()[:320], 1)
+
         # 1. Soul Affect & Impression (only if module enabled, strictly isolated!)
         if soul_info:
             aff = soul_info.get("affect") or {}
             lines: list[str] = []
-            if mods.get("affect", soul_info.get("affect_enabled")):
+            if aff and mods.get("affect", soul_info.get("affect_enabled")):
                 lines.append(
                     f"当前心境：{aff.get('mood', '平静')}（亲近 {int(round(aff.get('warmth', 0.5) * 100))}% · "
                     f"信任 {int(round(aff.get('trust', 0.5) * 100))}%）"
                     + (f" — {aff['mood_note']}" if aff.get("mood_note") else "")
                 )
             imp = aff.get("impression") or (summaries.get("own", {}) or {}).get("summary", "")
-            if imp and (mods.get("affect", True) or mods.get("persona_facets", True)):
+            if imp and not relationship and (mods.get("affect", True) or mods.get("persona_facets", True)):
                 lines.append(f"你眼中的用户：{imp if is_deep else imp[:140]}")
             if is_deep and soul_info.get("channels"):
                 ch_labels = [c["label"] for c in soul_info["channels"][:4]]
@@ -685,7 +735,7 @@ class RecallService:
         # Character sees ONLY its own sessions (across all its bound groups/platforms) + explicitly shared sessions.
         if self.db.query_one("SELECT 1 FROM characters WHERE id=?", (principal_id,)):
             rows = self.db.query(
-                "SELECT id FROM sessions WHERE character_id=? OR soul_id=? OR share_cross_chat=1",
+                "SELECT id FROM sessions WHERE separate_senders=0 AND (character_id=? OR soul_id=? OR share_cross_chat=1)",
                 (principal_id, principal_id),
             )
             return [r["id"] for r in rows]
@@ -693,7 +743,7 @@ class RecallService:
         ag = self.db.query_one("SELECT namespace_id FROM agents WHERE id=?", (principal_id,))
         if ag:
             rows = self.db.query(
-                "SELECT id FROM sessions WHERE namespace_id=? OR soul_id=? OR share_cross_chat=1",
+                "SELECT id FROM sessions WHERE separate_senders=0 AND (namespace_id=? OR soul_id=? OR share_cross_chat=1)",
                 (ag["namespace_id"], principal_id),
             )
             return [r["id"] for r in rows]

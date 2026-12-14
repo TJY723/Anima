@@ -67,6 +67,7 @@ PREFIXES = {
     "channel": "chn",
     "affect": "aff",
     "goal": "gol",
+    "task": "tsk",
 }
 
 

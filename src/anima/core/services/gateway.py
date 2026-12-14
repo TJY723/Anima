@@ -389,68 +389,6 @@ class ModelGateway:
             out.append(d)
         return out
 
-    def cost_summary(self, *, days: int = 30) -> dict[str, Any]:
-        """Aggregate real egress_log token counts and estimate RMB cost transparently."""
-        from datetime import datetime, timedelta, timezone
-
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")
-        rows = self.db.query(
-            "SELECT provider, model, purpose, COALESCE(SUM(tokens_in), 0) AS tin,"
-            " COALESCE(SUM(tokens_out), 0) AS tout, COUNT(*) AS calls"
-            " FROM egress_log WHERE at >= ? AND status='ok'"
-            " GROUP BY provider, model, purpose ORDER BY (tin + tout) DESC",
-            (cutoff,),
-        )
-
-        # Conservative reference rates (RMB per 1M tokens: (input_rmb, output_rmb))
-        def _rate(prov: str, model: str, purpose: str) -> tuple[float, float]:
-            m = model.lower()
-            p = prov.lower()
-            if "ollama" in p or "lm studio" in p or "127.0.0.1" in p or "localhost" in p:
-                return (0.0, 0.0)
-            if "bge" in m or "rerank" in m or "embed" in purpose:
-                return (0.07, 0.0)
-            if "flash" in m or "lite" in m or "turbo" in m:
-                return (0.4, 1.2)
-            if "deepseek" in m:
-                return (1.5, 6.0)
-            return (1.5, 4.5)
-
-        total_in = 0
-        total_out = 0
-        total_calls = 0
-        est_rmb = 0.0
-        breakdown = []
-        for r in rows:
-            tin, tout, calls = int(r["tin"]), int(r["tout"]), int(r["calls"])
-            ri, ro = _rate(r["provider"], r["model"], r["purpose"])
-            cost = (tin / 1_000_000.0) * ri + (tout / 1_000_000.0) * ro
-            total_in += tin
-            total_out += tout
-            total_calls += calls
-            est_rmb += cost
-            breakdown.append({
-                "provider": r["provider"],
-                "model": r["model"],
-                "purpose": r["purpose"],
-                "tokens_in": tin,
-                "tokens_out": tout,
-                "calls": calls,
-                "estimated_rmb": round(cost, 4),
-            })
-
-        return {
-            "days": days,
-            "calls": total_calls,
-            "tokens_in": total_in,
-            "tokens_out": total_out,
-            "total_tokens": total_in + total_out,
-            "estimated_rmb": round(est_rmb, 4),
-            "zero_cost_local": est_rmb == 0.0,
-            "note": "基于实际出站 Token 与公开参考费率估算，本地 Ollama / 纯本地 Eco 模式不产生费用。",
-            "breakdown": breakdown,
-        }
-
     def egress_for_item(self, item_id: str, extra_ids: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Return outbound LLM calls that included ``item_id`` (or any of its source event IDs)."""
         targets = {item_id, *extra_ids}

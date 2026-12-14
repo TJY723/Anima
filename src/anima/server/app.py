@@ -9,10 +9,10 @@ lets the owner see exactly what a character or agent would recall; ``/mcp`` and
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 import json
 import secrets
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -27,8 +27,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import anima
 from anima.core.db import utcnow
 from anima.core.errors import (
-    BudgetExceededError,
     AnimaError,
+    BudgetExceededError,
+    Conflict,
     ModelGatewayError,
     ModelNotConfiguredError,
     NotFound,
@@ -41,6 +42,8 @@ from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
 from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
+from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
+from anima.core.services.relationships import Correction
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
@@ -153,7 +156,28 @@ class SoulGoalUpdate(BaseModel):
     locked: bool | None = None
 
 
-class SoulSimulateRequest(BaseModel):
+class PersonName(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class AccountLink(BaseModel):
+    platform: str
+    external_id: str = Field(min_length=1, max_length=160)
+    confirmed: Literal[True]
+
+
+class AddressNames(BaseModel):
+    dm: str = ""
+    group: str = ""
+    public: str = ""
+
+
+class SenderContext(BaseModel):
+    sender_platform: str | None = Field(None, min_length=1, max_length=48)
+    sender_external_id: str | None = Field(None, min_length=1, max_length=160)
+
+
+class SoulSimulateRequest(SenderContext):
     message: str = Field(min_length=1)
     audience: Literal["dm", "group", "public"] = "dm"
     channel_label: str = ""
@@ -280,7 +304,8 @@ class RealtimeRememberRequest(BaseModel):
     source_channel: str = ""
 
 
-class RealtimeRecallRequest(BaseModel):
+class RealtimeRecallRequest(SenderContext):
+    audience: Literal["dm", "group", "public"] = "dm"
     query: str = ""
     mode: Literal["eco", "fast", "deep"] | None = None
     agent_slug: str | None = None
@@ -322,6 +347,7 @@ class VesselInfuseRequest(BaseModel):
 
 
 class RealtimeEventItem(BaseModel):
+    sender_external_id: str | None = Field(None, min_length=1, max_length=160)
     role: Literal["user", "assistant", "system", "tool"] = "user"
     content: str = Field(min_length=1)
     occurred_at: str | None = None
@@ -329,6 +355,7 @@ class RealtimeEventItem(BaseModel):
 
 
 class RealtimeEventsRequest(BaseModel):
+    audience: Literal["dm", "group", "public"] | None = None
     platform: str = "plugin"
     external_session_id: str = Field(min_length=1)
     title: str = ""
@@ -380,6 +407,7 @@ def create_app(
     async def _core_error(_: Request, exc: AnimaError):
         status = {
             NotFound: 404,
+            Conflict: 409,
             PermissionDenied: 403,
             PolicyViolation: 422,
             ModelNotConfiguredError: 422,
@@ -750,6 +778,67 @@ def create_app(
             "presets": list(SOUL_PRESETS.values()),
         }
 
+    @app.get("/api/people")
+    def people():
+        return jr.people.list_people()
+
+    @app.post("/api/people", status_code=201)
+    def add_person(body: PersonName):
+        return jr.people.save(body.name)
+
+    @app.patch("/api/people/{pid}")
+    def rename_person(pid: str, body: PersonName):
+        return jr.people.save(body.name, pid)
+
+    @app.post("/api/people/{pid}/accounts", status_code=201)
+    def link_account(pid: str, body: AccountLink):
+        return jr.people.link(pid, body.platform, body.external_id)
+
+    @app.delete("/api/people/{pid}/accounts/{xid}")
+    def unlink_account(pid: str, xid: str):
+        jr.people.unlink(pid, xid)
+        return {"unlinked": True}
+
+    @app.put("/api/people/{pid}/addresses/{sid}")
+    def set_address(pid: str, sid: str, body: AddressNames):
+        return jr.people.set_address(pid, sid, body.model_dump())
+
+    @app.get("/api/people/{pid}/relationships/{sid}")
+    def get_relationship(pid: str, sid: str):
+        return jr.relationships.get(pid, sid)
+
+    @app.patch("/api/people/{pid}/relationships/{sid}")
+    def edit_relationship(pid: str, sid: str, body: Correction):
+        return jr.relationships.edit(pid, sid, body)
+
+    @app.get("/api/projects")
+    def list_projects(include_tasks: bool = False):
+        return jr.projects.dashboard() if include_tasks else jr.projects.list_projects(jr.owner_id)
+
+    @app.get("/api/projects/{pid}")
+    def get_project(pid: str):
+        return jr.projects.get(jr.owner_id, pid)
+
+    @app.put("/api/projects/{pid}/plan")
+    def edit_project_plan(pid: str, body: PlanEdit):
+        return jr.projects.save_plan(jr.owner_id, pid, body)
+
+    @app.get("/api/projects/{pid}/plan/history")
+    def project_plan_history(pid: str):
+        return jr.projects.plan_history(jr.owner_id, pid)
+
+    @app.post("/api/projects/{pid}/tasks", status_code=201)
+    def new_task(pid: str, body: NewTask):
+        return jr.projects.save(jr.owner_id, pid, body)
+
+    @app.patch("/api/projects/{pid}/tasks/{tid}")
+    def edit_task(pid: str, tid: str, body: TaskPatch):
+        return jr.projects.save(jr.owner_id, pid, body, tid)
+
+    @app.get("/api/projects/{pid}/tasks/{tid}/history")
+    def task_history(pid: str, tid: str):
+        return jr.projects.history(jr.owner_id, pid, tid)
+
     @app.post("/api/namespaces/projects", status_code=201)
     def create_project_space(body: ProjectNamespaceCreate):
         return jr.create_project_namespace(body.title, body.member_soul_ids, can_write=body.can_write)
@@ -826,6 +915,8 @@ def create_app(
             mode=body.mode,
             use_llm=body.use_llm,
             commit_turn=body.commit_turn,
+            sender_platform=body.sender_platform,
+            sender_external_id=body.sender_external_id,
         )
 
     @app.get("/api/souls/{sid}/export")
@@ -978,6 +1069,8 @@ def create_app(
 
     @app.post("/api/v1/recall")
     async def v1_recall(request: Request, body: RealtimeRecallRequest):
+        if body.sender_external_id is not None and "audience" not in body.model_fields_set:
+            raise PolicyViolation("带账号的召回必须明确指定 dm、group 或 public")
         tp = getattr(request.state, "token_principal", None)
         if tp:
             pid = tp["principal_id"]
@@ -992,6 +1085,9 @@ def create_app(
             jr.recall_grouped,
             pid,
             body.query,
+            audience=body.audience,
+            sender_platform=body.sender_platform,
+            sender_external_id=body.sender_external_id,
             limit=body.limit,
             mode=body.mode,
             include_knowledge=body.include_knowledge,
@@ -1002,6 +1098,17 @@ def create_app(
     @app.post("/api/v1/events", status_code=201)
     def v1_events(request: Request, body: RealtimeEventsRequest):
         pid, plat = _resolve_v1_principal(request, body.agent_slug, body.agent_name, body.platform)
+        if getattr(request.state, "token_principal", None) and body.character_id and body.character_id != pid:
+            raise PermissionDenied("应用令牌不能代替其他角色提交对话")
+        explicit = any(e.sender_external_id is not None for e in body.events)
+
+        def sender(e: RealtimeEventItem) -> str | None:
+            if e.role != "user":
+                return body.character_id or pid
+            if e.sender_external_id is not None:
+                return jr.people.resolve(body.platform, e.sender_external_id)
+            return None if explicit else jr.owner_id
+
         now = utcnow()
         events = [
             EventIn(
@@ -1009,13 +1116,15 @@ def create_app(
                 content=e.content,
                 occurred_at=e.occurred_at or now,
                 external_event_id=e.external_event_id,
-                sender_principal_id=jr.owner_id if e.role == "user" else (body.character_id or pid),
+                sender_principal_id=sender(e),
                 seq=idx,
             )
             for idx, e in enumerate(body.events)
         ]
         res = jr.log_realtime_events(
-            platform=plat,
+            platform=body.platform if explicit else plat,
+            audience=body.audience if explicit or body.audience != "dm" else None,
+            separate_senders=explicit and any(e.role == "user" and e.sender_principal_id != jr.owner_id for e in events),
             external_session_id=body.external_session_id,
             events=events,
             principal_id=None if body.character_id else pid,

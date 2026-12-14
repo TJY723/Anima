@@ -5,18 +5,18 @@ review queue ("醒来后需要你决定"), locked-memory protection, and changes
 from __future__ import annotations
 
 import json
+import secrets
 import sys
 import time
 
-from fastapi.testclient import TestClient
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from anima import Anima
-from anima.core.errors import BudgetExceededError, ModelGatewayError, ModelNotConfiguredError
+from anima.core.errors import BudgetExceededError, ModelNotConfiguredError
 from anima.core.secrets import MemorySecretStore, WindowsCredStore
 from anima.core.services.events import EventIn
-
 from anima.server import create_app
 
 H = {"X-Anima-Client": "test"}
@@ -33,7 +33,7 @@ def _openai_response(items: list[dict], *, tin: int = 120, tout: int = 60) -> ht
 
 
 def test_api_key_never_touches_sqlite_and_win32_cred_store(tmp_path):
-    canary_secret = "sk-" + "0" * 28 + "4321"
+    canary_secret = "sk-" + secrets.token_hex(12) + "4321"
     with Anima.open(tmp_path / "data") as jr:
         p = jr.gateway.create_provider("DeepSeek", "openai_compatible", "https://api.deepseek.com",
                                        api_key=canary_secret)
@@ -56,8 +56,8 @@ def test_api_key_never_touches_sqlite_and_win32_cred_store(tmp_path):
         store = WindowsCredStore("test_ephemeral_unit")
         key_id = "prv_unit_check"
         try:
-            store.set(key_id, "sk-" + "0" * 18 + "1234")
-            assert store.get(key_id) == "sk-" + "0" * 18 + "1234"
+            store.set(key_id, canary_secret)
+            assert store.get(key_id) == canary_secret
         finally:
             store.delete(key_id)
         assert store.get(key_id) is None

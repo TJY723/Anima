@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import io
-import json
-from pathlib import Path
 import zipfile
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient

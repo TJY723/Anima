@@ -3,43 +3,38 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Anima · 灵魂风格视觉系统
-   素瓷微光 (light): warm porcelain ivory, deep ink, serene celadon-teal & amber pearl.
-   幽夜灵息 (dark): deep twilight indigo-obsidian, warm alabaster ink, bioluminescent celadon & moonlight. */
+/* Silver, midnight blue and violet are shared by all views. */
 :root {
   --radius: 0.875rem;
-  --background: #f6f5f1;
-  --foreground: #181c24;
+  --background: #f5f7fb;
+  --foreground: #223759;
   --card: #ffffff;
-  --card-foreground: #181c24;
+  --card-foreground: #223759;
   --popover: #ffffff;
-  --popover-foreground: #181c24;
-  --primary: #1b7379;
+  --popover-foreground: #223759;
+  --primary: #304f84;
   --primary-foreground: #ffffff;
-  --secondary: #efede7;
-  --secondary-foreground: #181c24;
-  --muted: #f2f0ea;
-  --muted-foreground: #525b6b;
-  --accent: rgba(27, 115, 121, 0.08);
-  --accent-foreground: #181c24;
+  --secondary: #e9eef8;
+  --secondary-foreground: #223759;
+  --muted: #f1f4fa;
+  --muted-foreground: #526782;
+  --accent: rgba(53, 79, 132, 0.08);
+  --accent-foreground: #223759;
   --destructive: #c44a4a;
-  --border: rgba(24, 28, 36, 0.09);
-  --input: rgba(24, 28, 36, 0.16);
-  --ring: rgba(27, 115, 121, 0.38);
-  --sidebar: #f3f1eb;
-  --faint: #778091;
-  --hover: rgba(24, 28, 36, 0.04);
+  --border: rgba(34, 55, 89, 0.09);
+  --input: rgba(34, 55, 89, 0.16);
+  --ring: rgba(53, 79, 132, 0.38);
+  --sidebar: #f0f3fb;
+  --faint: #64738b;
+  --hover: rgba(34, 55, 89, 0.04);
   --panel2: #ffffff;
   --pill: #ffffff;
   --hi: rgba(255, 255, 255, 0.94);
-  --glow: rgba(27, 115, 121, 0.24);
-  --soul: #1b7379;
-  --soul-warm: #c78d42;
+  --glow: rgba(53, 79, 132, 0.24);
+  --soul: #304f84;
+  --soul-warm: #806bc0;
   --shadow-card: 0 1px 2px rgba(20, 24, 33, 0.04), 0 6px 20px -8px rgba(20, 24, 33, 0.07);
-  --ground:
-    radial-gradient(900px 460px at 12% -10%, rgba(27, 115, 121, 0.07), transparent 60%),
-    radial-gradient(760px 460px at 90% 4%, rgba(214, 165, 96, 0.07), transparent 62%),
-    #f6f5f1;
+  --ground: var(--background);
   --tag-gray: #eef0f3; --tag-gray-fg: #454d5c;
   --tag-brown: #f2ebe2; --tag-brown-fg: #5c412d;
   --tag-orange: #fbeee2; --tag-orange-fg: #8c471b;
@@ -49,42 +44,39 @@
   --tag-purple: #efecfc; --tag-purple-fg: #4a3f94;
   --tag-pink: #fae8ef; --tag-pink-fg: #7b2d4b;
   --tag-red: #fbe6e5; --tag-red-fg: #942626;
-  --callout: rgba(24, 28, 36, 0.035);
+  --callout: rgba(34, 55, 89, 0.035);
 }
 
 .dark {
   --background: #0f141e;
-  --foreground: #f0efe9;
+  --foreground: #e7ecfb;
   --card: #161d2b;
-  --card-foreground: #f0efe9;
+  --card-foreground: #e7ecfb;
   --popover: #182030;
-  --popover-foreground: #f0efe9;
-  --primary: #7fd6ca;
+  --popover-foreground: #e7ecfb;
+  --primary: #a6c4ff;
   --primary-foreground: #071417;
   --secondary: #1c2436;
-  --secondary-foreground: #f0efe9;
+  --secondary-foreground: #e7ecfb;
   --muted: rgba(180, 204, 228, 0.07);
   --muted-foreground: #adb7c7;
-  --accent: rgba(127, 214, 202, 0.11);
-  --accent-foreground: #f0efe9;
+  --accent: rgba(166, 196, 255, 0.11);
+  --accent-foreground: #e7ecfb;
   --destructive: #f28585;
   --border: rgba(215, 228, 245, 0.11);
   --input: rgba(190, 212, 234, 0.18);
-  --ring: rgba(127, 214, 202, 0.42);
+  --ring: rgba(166, 196, 255, 0.42);
   --sidebar: #111724;
   --faint: #8490a3;
   --hover: rgba(220, 238, 245, 0.06);
   --panel2: #182030;
   --pill: rgba(200, 225, 235, 0.09);
   --hi: rgba(255, 255, 255, 0.06);
-  --glow: rgba(127, 214, 202, 0.34);
-  --soul: #7fd6ca;
-  --soul-warm: #e6c286;
+  --glow: rgba(166, 196, 255, 0.34);
+  --soul: #a6c4ff;
+  --soul-warm: #b7a4ff;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.45);
-  --ground:
-    radial-gradient(960px 560px at 50% 42%, rgba(88, 178, 178, 0.08), transparent 64%),
-    radial-gradient(840px 460px at 18% -10%, rgba(120, 152, 230, 0.07), transparent 60%),
-    #0f141e;
+  --ground: var(--background);
   --tag-gray: rgba(175,195,215,.12); --tag-gray-fg: #c9d2e0;
   --tag-brown: rgba(205,165,130,.16); --tag-brown-fg: #e6cfb9;
   --tag-orange: rgba(235,170,120,.16); --tag-orange-fg: #f2c8a4;
@@ -138,7 +130,7 @@
   h1, h2, h3, .soul-serif { font-family: var(--font-sans); letter-spacing: -0.015em; }
   .dark body, .dark { --hi: rgba(255,255,255,.045); }
   .tabular, .tabular-nums { font-variant-numeric: tabular-nums; }
-  ::selection { background: rgba(27, 115, 121, 0.22); }
+  ::selection { background: rgba(53, 79, 132, 0.22); }
 }
 
 .surface-card { background: var(--card); box-shadow: var(--shadow-card); }

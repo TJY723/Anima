@@ -15,9 +15,10 @@ Conceptual invariants:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 import math
+import re
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
@@ -77,12 +78,12 @@ def _infer_local_affect(texts: list[str], current: dict[str, Any]) -> dict[str, 
     warm_words = ("谢谢", "感谢", "喜欢", "约定", "一起", "开心", "高兴", "温暖", "好看", "真好", "晚安", "想你", "画展", "初雪")
     concern_words = ("过敏", "生病", "累", "失眠", "熬夜", "担心", "难过", "抱歉", "对不起", "辛苦")
     focus_words = ("部署", "架构", "重构", "测试", "代码", "服务器", "方案", "文档", "检索", "接口")
-    upset_words = ("生气", "讨厌", "失望", "算了", "别烦", "烦人")
 
     w_score = sum(1 for w in warm_words if w in joined)
     c_score = sum(1 for w in concern_words if w in joined)
     f_score = sum(1 for w in focus_words if w in joined)
-    u_score = sum(1 for w in upset_words if w in joined)
+    # Don't infer relationship damage from a negative word, negation or quotation.
+    direct = any(re.fullmatch(r"(?:我(?:真的|很)?讨厌你|我对你(?:很)?失望|别烦我)[。？！!?.]*", t) for t in texts)
 
     mood = current["mood"]
     note = current["mood_note"]
@@ -90,11 +91,10 @@ def _infer_local_affect(texts: list[str], current: dict[str, Any]) -> dict[str, 
     t_delta = 0.0
     reason = "近期对话平稳交流"
 
-    if u_score > 0 and u_score >= w_score:
+    if direct:
         mood = "低落"
         note = "对话里带着一丝疲惫或摩擦，需要缓一缓。"
-        w_delta, t_delta = -0.04, -0.02
-        reason = "对话中出现负面情绪表达"
+        reason = "收到直接负面反馈，只调整短期心境"
     elif c_score > 0 and w_score > 0:
         mood = "挂念"
         note = "惦记着你的近况与提醒，想替你留意细节。"
@@ -278,7 +278,7 @@ class SoulService:
         own_set = set(own_ns)
         shared_project_ns = [
             r["id"]
-            for r in self.db.query("SELECT id FROM namespaces WHERE kind='project'")
+            for r in self.db.query("SELECT id FROM namespaces WHERE kind='project' AND owner_principal_id=?", (self.owner_id,))
             if r["id"] in readable_ns and r["id"] not in own_set
         ]
 
@@ -408,7 +408,7 @@ class SoulService:
         self_narrative: str | None = None,
         will_autonomy: str | None = None,
     ) -> dict[str, Any]:
-        prof = self.ensure_profile(soul_id)
+        self.ensure_profile(soul_id)
         sets: list[str] = []
         params: list[Any] = []
         if core_values is not None:
@@ -744,7 +744,11 @@ class SoulService:
                 delta_obj = None
 
         if delta_obj is None:
-            delta_obj = _infer_local_affect(texts, prof)
+            user_lines = [str(e.get("content", "")).strip() for e in events if e.get("role", "user") == "user"]
+            delta_obj = _infer_local_affect(user_lines, prof)
+            if (delta_obj["mood"] == prof["mood"] and delta_obj["mood_note"] == prof["mood_note"]
+                    and not delta_obj["warmth_delta"] and not delta_obj["trust_delta"]):
+                return None
 
         mood = str(delta_obj.get("mood") or prof["mood"])
         if mood not in MOOD_PRESETS:

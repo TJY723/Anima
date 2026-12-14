@@ -3,10 +3,21 @@ data/
 *.db
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-journal
+*.anima.bak
+*.log
 *.anima
 private/
 samples/private/
 .env
+.env.*
+!.env.example
 *.key
 .secrets.json
 

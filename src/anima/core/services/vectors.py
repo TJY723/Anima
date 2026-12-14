@@ -8,10 +8,10 @@ are never even decoded.
 
 from __future__ import annotations
 
-from array import array
 import hashlib
 import math
 import threading
+from array import array
 from typing import Any, Iterable, Literal
 
 from anima.core.db import Database, utcnow
@@ -46,7 +46,7 @@ def dot(a: array, b: array) -> float:
         return 0.0
     if _SUMPROD is not None:
         return float(_SUMPROD(a, b))
-    return float(sum(x * y for x, y in zip(a, b)))
+    return float(sum(x * y for x, y in zip(a, b, strict=True)))
 
 
 class VectorService:
@@ -125,7 +125,7 @@ class VectorService:
             )
             now = utcnow()
             with self.db.tx() as c:
-                for (tid, _, ch), vec in zip(batch, vectors):
+                for (tid, _, ch), vec in zip(batch, vectors, strict=False):
                     c.execute(
                         "INSERT INTO embeddings(target_kind, target_id, model_key, dims, vector_blob,"
                         " content_hash, updated_at) VALUES (?,?,?,?,?,?,?)"

@@ -1,7 +1,7 @@
 [project]
 name = "anima"
 version = "0.0.1"
-description = "Anima— a local-first memory, character and knowledge hub shared by all your AI apps. Different models, same memories."
+description = "Anima - a local-first, cross-vessel AI memory and soul core: your memories, personas and knowledge live in one place you own and are shared, within the boundaries you grant, by every AI app you use."
 readme = "README.md"
 requires-python = ">=3.11"
 # Dependency allowlist (ADR-0007): core must only need packages already present in AstrBot's venv.
@@ -17,7 +17,7 @@ anima = "anima.cli:main"
 server = ["fastapi>=0.110", "uvicorn>=0.27", "mcp>=1.0"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.6"]
 
 [build-system]
 requires = ["hatchling"]
@@ -28,3 +28,13 @@ packages = ["src/anima"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+# E501: long lines are common in the existing code (prompt strings, SQL); not worth a mass rewrite.
+ignore = ["E501"]

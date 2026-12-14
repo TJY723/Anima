@@ -25,6 +25,7 @@ export const NS_COLOR: Record<string, TagColor> = { global: "blue", character: "
 
 export const PLATFORM: Record<string, string> = {
   manual: "手动",
+  playground: "本地试聊",
   qq: "QQ",
   wechat: "微信",
   telegram: "Telegram",
@@ -50,7 +51,7 @@ export const platformLabel = (p?: string | null) => {
 
 export const AGENT_CATEGORY: Record<string, string> = { agent: "AI Agent", plugin: "平台插件", app: "桌面应用" };
 
-export const KIND: Record<string, string> = { fact: "事实", preference: "偏好", event: "经历", agreement: "约定", relationship: "关系", profile: "画像", plan: "计划" };
+export const KIND: Record<string, string> = { fact: "事实", preference: "偏好", habit: "习惯", address: "称呼", note: "手记", event: "经历", agreement: "约定", relationship: "关系", profile: "画像", plan: "计划" };
 export const kindLabel = (k: string) => KIND[k] ?? k;
 
 export const ROLE: Record<string, string> = { user: "我", assistant: "角色", system: "旁白 / 系统", skip: "跳过不导入", merge: "并入上一条" };

@@ -1,0 +1,78 @@
+import type { Grant, Memory, SoulProfile } from "../api";
+import type { PathDraft } from "../pages/StageEditor";
+
+export type Task = {
+  id: string;
+  project_id: string;
+  title: string;
+  stage: string;
+  requirements: string;
+  progress: number;
+  start_on: string | null;
+  due_on: string | null;
+  handoff: string;
+  next_step: string;
+  completed_at: string | null;
+  author: string;
+  updated_at: string;
+  revision: number;
+};
+export type Plan = PathDraft & { revision: number; updated_at: string; author: string };
+export type Project = { id: string; title: string; tasks: Task[]; members: Grant[]; plan: Plan | null };
+
+// Personal feeds never mix another assistant's private space, project records or character lore.
+// Shared and global spaces remain available in the owner's full memory manager.
+export function personalMemories(records: Memory[], soul: SoulProfile | undefined, globalId: string) {
+  const target = soul ? (soul.character_namespace_id ?? soul.namespace_id ?? soul.own_namespace_ids[0]) : globalId;
+  return records
+    .filter((m) => m.namespace_id === target)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at));
+}
+
+export function byDeadline(a: Task, b: Task) {
+  return (a.due_on ?? "z").localeCompare(b.due_on ?? "z") || b.updated_at.localeCompare(a.updated_at);
+}
+
+export function nextWork(projects: Project[]) {
+  return projects
+    .flatMap((project) => project.tasks.filter((t) => !t.completed_at).map((task) => ({ project, task })))
+    .sort((a, b) => byDeadline(a.task, b.task))[0];
+}
+
+export function fromTasks(tasks: Task[]) {
+  const active = tasks.filter((t) => !t.completed_at).sort(byDeadline);
+  const start = tasks.flatMap((t) => (t.start_on ? [t.start_on] : [])).sort()[0] ?? null;
+  const end =
+    tasks
+      .flatMap((t) => (t.due_on ? [t.due_on] : []))
+      .sort()
+      .at(-1) ?? null;
+  const stage = active.length > 1 ? "多项任务进行中" : active[0]?.stage || "推进任务";
+  const steps = [
+    { name: "项目启动", on: start },
+    { name: stage, on: null },
+    { name: "全部完成", on: end },
+  ];
+  const current = !tasks.length ? 0 : !active.length ? 2 : active.some((t) => t.progress || t.stage) ? 1 : 0;
+  return { steps, current };
+}
+
+function taskText(t: Task) {
+  return [t.title, t.stage, t.next_step, t.requirements, t.handoff].join(" ");
+}
+
+export function projectTerms(p: Project) {
+  return [p.title, ...(p.plan?.steps.map((s) => s.name) ?? []), ...p.tasks.map(taskText)].join(" ");
+}
+
+export function matchProject(p: Project, term: string) {
+  const query = term.trim().toLowerCase();
+  if (query && !projectTerms(p).toLowerCase().includes(query)) return null;
+  if (p.tasks.length && p.tasks.every((t) => t.completed_at)) return "archive";
+  const titleMatch = [p.title, ...(p.plan?.steps.map((s) => s.name) ?? [])].some((s) =>
+    s.toLowerCase().includes(query),
+  );
+  return titleMatch || p.tasks.some((t) => !t.completed_at && taskText(t).toLowerCase().includes(query))
+    ? "active"
+    : "archive";
+}

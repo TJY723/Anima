@@ -213,10 +213,14 @@ function PeekBody({ id }: { id: string }) {
 
 /* the one place a memory is written by hand */
 export function NewMemory() {
-  const { creating, setCreating, namespaces, reload, setPeek } = useApp();
+  const { creating, initialKind, setCreating, namespaces, reload, setPeek, currentSoul, route } = useApp();
   const writable = namespaces.filter((n) => n.kind in NS_KIND);
-  const first = writable.find((n) => n.kind === "global")?.id ?? writable[0]?.id ?? "";
-  const blank = { namespace_id: first, content: "", kind: "fact", realm: "", world: "", epistemic: "user_confirmed", temporal: "timeless", imp: 3, pinned: false, occurred_at: "" };
+  const shared = writable.find(n => n.kind === "global")?.id;
+  const personal = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id ?? currentSoul?.own_namespace_ids[0];
+  const useGlobal = (route.page === "home" && route.soulId === "owner_card") ||
+    (route.page === "memories" && !route.subject);
+  const first = (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";
+  const blank = { namespace_id: first, content: "", kind: initialKind, realm: "", world: "", epistemic: "user_confirmed", temporal: "timeless", imp: 3, pinned: false, occurred_at: "" };
   const [f, setF] = useState(blank);
   const act = useAction();
   useEffect(() => { if (creating) { setF({ ...blank, namespace_id: first }); act.setError(null); } }, [creating]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -239,7 +243,7 @@ export function NewMemory() {
         <DialogTitle className="text-[20px] font-light">新建记忆</DialogTitle>
         <DialogDescription className="text-[13px]">写下一件值得记住的事。保存后可以随时修改，每次修改都留版本。</DialogDescription>
         <form className="mt-2 flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <textarea autoFocus value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder="例如：我对芒果过敏。" aria-label="记忆内容"
+          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder="例如：我对芒果过敏。" aria-label="记忆内容"
             className="w-full resize-none rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] outline-none focus:border-primary/60" />
           <div className={row}><span className={lab}>放在哪里</span>
             <Select value={f.namespace_id} onValueChange={(v) => setF({ ...f, namespace_id: v, realm: "" })}>

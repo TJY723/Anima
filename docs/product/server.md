@@ -1,0 +1,73 @@
+# 在服务器常驻 Anima
+
+适用一个人管理一个记忆库。电脑上自己用，直接选 [Windows 安装版](quick-start.md)。想让 AstrBot 在电脑关机后也能访问记忆，把 Anima 和 AstrBot 部署到保持在线的机器。每个服务只运行一个 Anima 实例。桌面库和服务器库独立，不会自动同步。
+
+## 首次启动
+
+使用有 Docker Engine 和 Docker Compose v2 的 Linux 主机。本轮验收使用 Linux x86-64 容器。源码构建需要联网拉取基础镜像和依赖。将发行包解压到固定目录，或在对应版本的源码根目录执行下面的命令。
+
+```sh
+sh deploy/start-server.sh
+```
+
+脚本构建并启动服务，等健康检查通过，随后在交互式终端显示一次性配对码。也可以分步运行。
+
+```sh
+docker compose up -d --build --wait
+docker compose exec anima pair
+```
+
+1. **打开页面。** 服务所在机器可以直接访问 `http://127.0.0.1:8730/`。如果在另一台电脑使用，先选下方的 SSH 隧道或 HTTPS。
+2. **配对。** 在「连接服务器」粘贴刚取得的码，点「打开记忆空间」。每个码只能用一次，5 分钟失效。用完可在「更多」里锁定。再次打开或服务重启后，重新执行第二条命令获取新码。
+3. **试一句话。** 创建灵魂，选「喜欢举例」并保存。点「试试私聊」查看偏好，再点「换到群聊」确认这条私密偏好消失。该检查只在自己的 Anima 实例中检索。
+4. **连接应用。** 到「更多 → 连接应用」按需授权。服务器无法替你写入个人电脑上的客户端配置。连接 Codex 和 Claude Code 请分别签发应用凭据。不要将管理令牌、配对码或备份发给机器人。
+
+浏览器只保存当前标签页的短期会话，最长 16 小时。可以执行容器内指令的人能获取管理权限，请限制主机与 Docker 访问权。Compose 自动生成管理密钥，在内存文件系统中保留到容器重启。独立运行的 `anima serve --allow-remote` 仍需自行管理高强度的 `ANIMA_OWNER_TOKEN`。
+
+## 在自己的电脑打开服务器界面
+
+**只给自己使用，先用 SSH 隧道。** 在自己电脑的终端中把下面的用户名和主机名替换成服务器信息，核实主机指纹，保持终端连接。浏览器打开 `http://127.0.0.1:18730/`。本地的 18730 和远端的 8730 可以不同。
+
+```sh
+ssh -N -L 127.0.0.1:18730:127.0.0.1:8730 user@your-server
+```
+
+**已有 HTTPS 域名时**，用受控的反向代理转发整个域名根路径，保留外部 Host 和非默认端口。保持 Compose 默认的回环发布范围。以下为同一主机上 Caddy 的独立站点示例。请自行替换示例域名，确认 DNS、证书与访问策略。不要直接覆盖已有站点配置。
+
+```caddyfile
+memory.example.org {
+    reverse_proxy 127.0.0.1:8730
+}
+```
+
+为需要访问的路径提供访问控制。若额外设置身份认证，请确保代理保留应用的 Authorization 请求头，且 API 不会被重定向到网页登录页。不要记录访问令牌、请求正文或带有查询内容的完整网址。服务不支持共享域名的子目录挂载。浏览器在远程明文 HTTP 页面上不会显示配对输入框。
+
+## 数据、更新和恢复
+
+- Compose 把数据库、附件与本机恢复点放在名为 `memory` 的项目专属数据卷里，挂载到 `/data`。容器程序文件只读。更新时保持原目录、项目名和数据卷不变。换目录或改项目名后遇到空白页面，先查 `docker compose ls` 和 `docker compose ps`。
+- 升级前到「更多 → 模型与备份设置」下载整库 ZIP。备份没有加密，应当单独保管。模型密钥不随整库 ZIP 迁移。镜像内没有桌面凭据管理器，配置云模型时，模型密钥会以明文保存在私有卷中。没有配置模型也能做本地检索和关系观察。
+- 将同版的程序文件放入原工程目录，运行 `docker compose up -d --build --wait`。服务会保留数据卷。临时停止用 `docker compose stop`，重开用 `docker compose start`。不要给日常项目使用删除卷的命令。
+- 浏览器只允许下载服务器备份。**恢复到新项目**时先准备一份可信 ZIP，在相同的源码目录用一个从未使用过的项目名执行下列命令。示例使用 Linux shell、独立卷及另一个主机端口，原服务可继续运行。请先确认硬盘空间充足。
+
+```sh
+docker compose -p anima-recovery build
+docker compose -p anima-recovery run --rm -T --no-deps anima restore-anima < /private/anima-backup.zip
+ANIMA_PORT=18731 docker compose -p anima-recovery up -d --no-build --wait
+docker compose -p anima-recovery exec anima pair
+```
+
+使用新端口核对记忆、项目和人物。备份错误时可以更换文件再试。恢复命令拒绝写入已有记忆库。恢复后的旧应用令牌失效，自动整理暂停，确认后再重新授权应用、配置密钥和启用整理。要长期使用恢复项目，请固定使用相同的项目名和端口。请勿让两个实例同时写入同一个数据目录。
+
+## 常见情况
+
+| 看到什么 | 怎么处理 |
+| --- | --- |
+| 端口已占用 | 改用 `ANIMA_PORT=18731 sh deploy/start-server.sh`。后续更新仍使用同一个变量。SSH 隧道右侧端口也需要同步 |
+| 配对失败 | 先检查 `docker compose ps` 的健康状态，再取新码。核对使用的域名、端口与项目名 |
+| 403 或网页无法保存 | 检查代理转发的 Host、协议和端口。使用 HTTPS 或回环地址，不要关闭来源检查 |
+| 服务重启循环 | 查看 `docker compose logs --tail 60 anima`。核对磁盘空间、卷权限、是否有第二个写入进程以及数据库版本，分享日志前先脱敏 |
+| 容器里的机器人无法连接 | 容器中的 127.0.0.1 指向自身。用可达的 HTTPS 服务地址或受信任的专用 Docker 网络 |
+
+开发者可在单独的本机 Linux Docker 引擎上运行 [隔离验收脚本](../../scripts/server/smoke.py)。脚本用随机项目名和临时数据卷演练空白部署、配对、重建、备份及恢复，结束时只释放该轮创建的测试资源。
+
+参考 [Docker 端口发布](https://docs.docker.com/engine/network/port-publishing/)、[Compose 网络](https://docs.docker.com/compose/how-tos/networking/)和 [Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。

@@ -1,0 +1,28 @@
+services:
+  anima:
+    build:
+      context: .
+      target: production
+    ports:
+      - "127.0.0.1:${ANIMA_PORT:-8730}:8730"
+    volumes:
+      - memory:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev,noexec
+      - /run/anima:uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec,size=1m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  memory:

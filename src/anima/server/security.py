@@ -129,7 +129,7 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
         path = request.scope["path"]
         is_api = path.startswith("/api/") or path in ("/api", "/mcp", "/mcp/")
         exchange = not self.allow_remote and path == "/api/access/exchange"
-        login = path == "/api/access/login" and request.method == "POST"
+        login = path in ("/api/access/login", "/api/access/astrbot") and request.method == "POST"
         request.state.is_owner = False
         request.state.token_principal = None
         if is_api and path != "/api/health":

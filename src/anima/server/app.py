@@ -647,10 +647,17 @@ def create_app(
         return bridge.list_active()
 
     @app.post("/api/astrbot/links", status_code=201)
-    def grant_astrbot(body: astrbot.Grant):
+    def grant_astrbot(body: astrbot.Grant, pair: bool = False):
         if preview:
             raise PermissionDenied("独立试用不会连接机器人")
-        return bridge.create(body)
+        return bridge.create(body, pair=pair)
+
+    @app.post("/api/access/astrbot")
+    def pair_astrbot(request: Request):
+        token = None if preview else bridge.exchange(request.headers.get("X-Anima-Pairing", ""))
+        if not token:
+            raise HTTPException(401, "配对已失效，请在 Anima 中重新生成连接。")
+        return {"token": token}
 
     def bridge_auth(request: Request) -> tuple[str, str]:
         return request.state.token_principal["id"], extract_bearer(request) or ""

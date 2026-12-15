@@ -220,3 +220,37 @@ def test_rotation_and_separate_roles_do_not_confuse_idempotency(scene):
         assert c.post(ROUTE + "capture", headers=auth(token), json=turn).status_code == 401
     assert a.events.count() == 4
     assert a.relationships.get(a.owner_id, sid)["messages"] == a.relationships.get(a.owner_id, second)["messages"] == 1
+
+
+def test_plugin_pairing_code_is_one_use_expires_and_can_be_revoked_before_claim(scene):
+    a, c, sid, users, _ = scene
+    body = {"soul_id": sid, "adapter_id": "test_adapter", "account_ids": users, "mode": "both"}
+
+    def claim(code):
+        return c.post("/api/access/astrbot", headers={"X-Anima-Pairing": code})
+
+    for scenario in ("success", "expire", "revoke", "unlink"):
+        receipt = c.post(MANAGE + "?pair=true", json=body).json()
+        code = receipt["token"]
+        assert code.startswith("abp_") and receipt["expires_in"] == 300
+        assert c.get(ROUTE + "status", headers=auth(code)).status_code == 401
+        assert c.get(MANAGE).json()[0]["state"] == "pending"
+        assert code not in c.get(MANAGE).text
+        if scenario == "expire":
+            with a.db.tx() as cur:
+                cur.execute("UPDATE app_tokens SET created_at='2001-01-01' WHERE id=?", (receipt["id"],))
+            assert c.get(MANAGE).json()[-1]["state"] == "expired"
+        if scenario == "revoke":
+            c.delete("/api/tokens/" + receipt["id"]).raise_for_status()
+        if scenario == "unlink":
+            for uid, pid in zip(users, [a.owner_id, scene[-1]], strict=True):
+                a.people.unlink(pid, uid)
+        if scenario == "success":
+            result = claim(code)
+            assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+            token = result.json()["token"]
+            assert token.startswith("anb_") and token not in c.get(MANAGE).text
+            assert c.get(MANAGE).json()[0]["state"] == "paired"
+            assert c.get(ROUTE + "status", headers=auth(token)).is_success
+            assert claim(token).status_code == 401
+        assert claim(code).status_code == 401

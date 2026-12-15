@@ -232,7 +232,7 @@ class AgentService:
 
     # ------------------------------------------------------------------ revocable Bearer tokens (local + remote server)
 
-    def issue_token(self, principal_id: str, *, label: str = "", astrbot: bool = False) -> dict[str, Any]:
+    def issue_token(self, principal_id: str, *, label: str = "", purpose: Literal["app", "astrbot", "pair"] = "app") -> dict[str, Any]:
         with self.db.tx() as c:
             row = c.execute(
                 "SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL"
@@ -242,7 +242,8 @@ class AgentService:
                 raise NotFound(principal_id)
             # The prefix participates in the hash. No general API or direct MCP
             # verifier accepts a bridge credential, even after revocation or restore.
-            raw = ("anb_" if astrbot else "anm_") + secrets.token_urlsafe(24)
+            prefix = {"app": "anm_", "astrbot": "anb_", "pair": "abp_"}[purpose]
+            raw = prefix + secrets.token_urlsafe(24)
             tid = new_id("token")
             now = utcnow()
             prefix = raw[:10] + "…"

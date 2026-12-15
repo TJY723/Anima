@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,10 +19,12 @@ from anima.core.services.memories import memory_clarity_state
 if TYPE_CHECKING:
     from anima.core.instance import Anima
 
+PAIR_SECONDS = 300
+FRESH = f"(julianday('now') - julianday(t.created_at)) * 86400 BETWEEN 0 AND {PAIR_SECONDS}"
 SINGLE_LINE = r"^[^\x00-\x1f\x7f]+$"
 SKIP = re.compile(
     r"(?:别|不要|不用|不必)(?:再|给我)?(?:记|保存|存下|存储)|(?:do not|don't|don’t) (?:remember|save|store|record)|"
-    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|sk-)[a-z0-9_-]{12,}",
+    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|abp_|sk-)[a-z0-9_-]{12,}",
     re.I,
 )
 
@@ -72,24 +75,52 @@ class AstrBotLinks:
         )
         return [dict(r) for r in rows]
 
-    def create(self, body: Grant) -> dict:
+    def create(self, body: Grant, *, pair: bool = False) -> dict:
         with self.a.db.tx() as c:
             self.a.characters.get(body.soul_id)
             actors = self._accounts(body.account_ids)
             if len(actors) != len(body.account_ids) or len({p["platform"] for p in actors}) != 1:
                 raise PolicyViolation("请选择同一平台已确认的账号，不能重复选择")
             self._require(body.soul_id, body.mode)
-            issued = self.a.agents.issue_token(body.soul_id, label="AstrBot · " + body.adapter_id, astrbot=True)
+            issued = self.a.agents.issue_token(
+                body.soul_id, label="AstrBot · " + body.adapter_id, purpose="pair" if pair else "astrbot"
+            )
+            if pair:
+                issued["expires_in"] = PAIR_SECONDS
             c.execute(
                 "INSERT INTO astrbot_links(token_id, adapter_id, platform, account_ids, mode) VALUES(?,?,?,?,?)",
                 (issued["id"], body.adapter_id, actors[0]["platform"], json.dumps(body.account_ids), body.mode),
             )
         return issued
 
+    def exchange(self, code: str) -> str | None:
+        if not re.fullmatch(r"abp_[A-Za-z0-9_-]{32}", code):
+            return None
+        with self.a.db.tx() as c:
+            row = c.execute(
+                "SELECT t.id,t.principal_id,l.account_ids,l.mode FROM app_tokens t"
+                " JOIN astrbot_links l ON l.token_id=t.id"
+                " JOIN principals p ON p.id=t.principal_id AND p.archived_at IS NULL"
+                f" WHERE t.revoked_at IS NULL AND t.token_hash=? AND {FRESH}",
+                (_digest(code),),
+            ).fetchone()
+            if not row or not self._accounts(json.loads(row["account_ids"])):
+                return None
+            self._require(row["principal_id"], row["mode"])
+            # Only the plugin receives the replacement. Neither value is persisted in clear on Anima.
+            token = "anb_" + secrets.token_urlsafe(24)
+            c.execute(
+                "UPDATE app_tokens SET token_hash=?,token_prefix=? WHERE id=?",
+                (_digest(token), token[:10] + "…", row["id"]),
+            )
+            return token
+
     def list_active(self) -> list[dict]:
         out = []
         for row in self.a.db.query(
             "SELECT l.*, t.principal_id AS soul_id,t.token_prefix,t.created_at,t.last_used_at,"
+            " CASE WHEN substr(t.token_prefix,1,4)='anb_' THEN 'paired'"
+            f" WHEN {FRESH} THEN 'pending' ELSE 'expired' END AS state,"
             " p.display_name AS soul_name FROM astrbot_links l JOIN app_tokens t ON t.id=l.token_id"
             " JOIN principals p ON p.id=t.principal_id WHERE t.revoked_at IS NULL AND p.archived_at IS NULL"
             " ORDER BY t.created_at DESC, t.rowid DESC"

@@ -341,6 +341,7 @@ class SessionPatch(BaseModel):
 
 
 class VesselInfuseRequest(BaseModel):
+    share_global: bool | None = None
     server_url: str = "http://127.0.0.1:8730"
     token: str = ""
     config_path: str | None = None
@@ -378,6 +379,8 @@ def create_app(
     owner_token: str | None = None,
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
+    # Connection receipts are scoped to this process and contain no query or memory text.
+    clients: dict[str, dict] = {}
     mcp_dispatcher = McpDispatcher(jr, on_events_logged=(worker.wake if worker else None))
 
     @asynccontextmanager
@@ -586,6 +589,27 @@ def create_app(
 
     # ---------- vessels (local discovery, one-click infusion & Soul Capsule)
 
+    @app.get("/api/first-run/progress")
+    def setup_progress():
+        status = jr.dreaming.status()
+        totals = jr.db.query_one(
+            "SELECT COUNT(*), SUM(CASE WHEN e.rowid>COALESCE(w.last_rowid,0) THEN 1 ELSE 0 END)"
+            " FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+            " LEFT JOIN watermarks w ON w.job_kind='extract' AND w.scope_id=s.id WHERE s.separate_senders=0"
+        )
+        counts = jr.db.query_one(
+            "SELECT COUNT(*), SUM(kind='preference'), SUM(namespace_id=?) FROM memories WHERE deleted_at IS NULL",
+            (jr.global_namespace_id,),
+        )
+        latest = jr.db.query_one("SELECT state FROM jobs WHERE kind='extract' ORDER BY rowid DESC LIMIT 1")
+        return {
+            "total": totals[0], "remaining": totals[1] or 0, "memories": counts[0],
+            "preferences": counts[1] or 0, "shared": counts[2] or 0, "pending": status["pending_candidates"],
+            "configured": status["configured"], "running": status["running"], "paused": status["policy"]["paused"],
+            "queued": status["active_jobs"], "automatic": status["policy"]["auto_extract"],
+            "failed": bool(latest and latest[0] == "failed"), "clients": clients.copy(),
+        }
+
     @app.get("/api/vessels/detect")
     def detect_vessels():
         return jr.vessels.detect()
@@ -597,11 +621,14 @@ def create_app(
             server_url=body.server_url,
             token=body.token,
             config_path_override=body.config_path,
+            share_global=body.share_global,
         )
 
     @app.post("/api/vessels/{vid}/uninfuse")
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
-        return jr.vessels.uninfuse(vid, config_path_override=body.config_path)
+        result = jr.vessels.uninfuse(vid, config_path_override=body.config_path)
+        clients.pop(vid, None)
+        return result
 
     @app.get("/api/vessels/capsule")
     def vessel_capsule(principal_id: str | None = None, limit: int = Query(12, ge=1, le=40)):
@@ -1161,6 +1188,15 @@ def create_app(
             platform=platform,
             session_id=sid,
         )
+        if agent in {"codex", "cursor", "claude-code", "antigravity", "astrbot"} and resp and not tp:
+            result = resp.get("result") or {}
+            if result and not result.get("isError"):
+                params = payload.get("params") or {}
+                if payload.get("method") == "initialize":
+                    clients[agent] = {"connected": True, "recalled": False}
+                elif payload.get("method") == "tools/call" and params.get("name") == "recall_memory":
+                    data = result.get("structuredContent") or {}
+                    clients[agent] = {"connected": True, "recalled": bool(data.get("about_me") or data.get("own_memories"))}
         headers = {"Mcp-Session-Id": new_sid} if new_sid else {}
         if resp is None:
             return Response(status_code=202, headers=headers)

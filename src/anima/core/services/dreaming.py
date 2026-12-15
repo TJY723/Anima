@@ -211,6 +211,8 @@ class DreamingService:
         policy = self.gateway.get_policy()
         if policy.get("paused") or not policy.get("auto_extract") or not self.gateway.is_configured("extraction"):
             return None
+        if self._run_lock.locked():
+            return None
         rows = self.db.query(
             "SELECT id, payload_json FROM jobs WHERE state='queued' AND kind='extract'"
             " ORDER BY created_at LIMIT ?",
@@ -232,9 +234,21 @@ class DreamingService:
         try:
             res = self.run_dream(session_ids=sids or None, kind="extract")
             with self.db.tx() as c:
-                for jid in job_ids:
-                    c.execute("UPDATE jobs SET state='done', dedupe_key=NULL, finished_at=?, error=NULL WHERE id=?",
-                              (utcnow(), jid))
+                # A pass is bounded. Keep the same dedupe key until the session is fully read,
+                # including events ingested while the model was working.
+                for row in rows:
+                    sid = json.loads(row["payload_json"] or "{}").get("session_id")
+                    unread = c.execute(
+                        "SELECT 1 FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+                        " LEFT JOIN watermarks w ON w.job_kind='extract' AND w.scope_id=s.id"
+                        " WHERE s.id=? AND s.separate_senders=0 AND e.rowid>COALESCE(w.last_rowid,0) LIMIT 1",
+                        (sid,),
+                    ).fetchone()
+                    if unread:
+                        c.execute("UPDATE jobs SET state='queued' WHERE id=?", (row["id"],))
+                    else:
+                        c.execute("UPDATE jobs SET state='done', dedupe_key=NULL, finished_at=?, error=NULL WHERE id=?",
+                                  (utcnow(), row["id"]))
             return res
         except Exception as exc:
             err = str(exc)[:500]
@@ -311,7 +325,8 @@ class DreamingService:
                 "SELECT rowid AS _rowid, id, role, content, occurred_at, sender_principal_id"
                 " FROM raw_events WHERE session_id=? AND rowid > ?"
                 " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=raw_events.session_id AND s.separate_senders=0)"
-                " ORDER BY occurred_at, seq, rowid",
+                # Advance a rowid watermark only across contiguous rows. Older timestamps may arrive later.
+                " ORDER BY rowid",
                 (sess["id"], sess["watermark_rowid"]),
             )
             if not events:

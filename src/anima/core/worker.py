@@ -28,6 +28,9 @@ class DreamWorker:
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
+        # This instance exclusively owns its data directory. Resume after an interrupted shutdown.
+        with self.jr.db.tx() as c:
+            c.execute("UPDATE jobs SET state='queued' WHERE kind='extract' AND state='running'")
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, name="anima-dream-worker", daemon=True)
         self._thread.start()

@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult } from "../api";
+import { AstrBotPanel } from "./AstrBot";
 import { CapsulePicker } from "../components/CapsulePicker";
 import { useProgress } from "../components/MemoryProgress";
 import { connectionState } from "../lib/setup";
@@ -80,6 +81,7 @@ export default function Connect() {
   }, [loadVessels]);
 
   const infuseVessel = async (v: DetectedVessel) => {
+    if (v.id === "astrbot" && !window.confirm("通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请使用上方的「AstrBot 私聊记忆」。确认仅供本人使用，并继续配置 MCP？")) return;
     setInfusingId(v.id);
     const res = await act.run(() =>
       api.post<InfuseResult>(`/vessels/${v.id}/infuse`, {
@@ -238,7 +240,7 @@ export default function Connect() {
       title="连接应用"
       desc="选择可以记住你的应用。每个应用都有独立的记忆和可撤销的令牌。只向你信任的应用开放「关于我」。"
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => go("import")}>
             <FileUp />导入历史聊天
           </Button>
@@ -249,6 +251,7 @@ export default function Connect() {
       }
     >
       <ErrorNote error={act.error} />
+      {!overview.preview_mode && <AstrBotPanel legacy={vessels.some(v => v.id === "astrbot" && v.infused)}/>}
 
       {issued?.token && (
         <Callout tone="blue" className="mb-5" icon={<KeyRound className="size-4" />}>
@@ -286,7 +289,7 @@ export default function Connect() {
               <span className="text-muted-foreground">名称</span>
               <Input
                 className="mt-1"
-                placeholder="如 Claude Code / AstrBot"
+                placeholder="如 Claude Code / Cursor"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 required
@@ -300,7 +303,7 @@ export default function Connect() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="agent">AI Agent（编程 / 对话助手）</SelectItem>
-                  <SelectItem value="plugin">平台插件（如 AstrBot）</SelectItem>
+                  <SelectItem value="plugin">通用平台插件</SelectItem>
                   <SelectItem value="app">桌面应用（如酒馆 / 客户端）</SelectItem>
                 </SelectContent>
               </Select>
@@ -309,7 +312,7 @@ export default function Connect() {
               <span className="text-muted-foreground">平台标识</span>
               <Input
                 className="mt-1 font-mono text-[13px]"
-                placeholder="claude-code / astrbot / mcp"
+                placeholder="claude-code / cursor / mcp"
                 value={form.platform}
                 onChange={(e) => setForm({ ...form, platform: e.target.value })}
               />
@@ -329,7 +332,7 @@ export default function Connect() {
       {overview.preview_mode || overview.remote_mode ? (
         <Callout tone="blue">
           {overview.preview_mode ? "独立试用不会扫描或修改日常应用配置。可在下方预览要带到网页的记忆。" :
-            "自动配置仅在本机提供。请为需要接入的客户端分别签发令牌。"}
+            "自托管模式无法自动配置你的电脑。其他应用可以分别登记、签发令牌。"}
         </Callout>
       ) : <>
       <H2
@@ -368,7 +371,7 @@ export default function Connect() {
                           v.infused ? "soul-breath bg-primary" : v.detected ? "bg-[#c78d42] dark:bg-[#e6c286]" : "bg-muted-foreground/40",
                         )}
                       />
-                      <span className="text-[15.5px] font-medium">{v.name}</span>
+                      <span className="text-[15.5px] font-medium">{v.id === "astrbot" ? "AstrBot · 通用 MCP" : v.name}</span>
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-faint">
                       {v.kind_label} · {v.archived ? "已停用" : v.infused ? "已配置" : v.connection === "legacy" ? "旧版连接，需重新授权" :
@@ -377,7 +380,7 @@ export default function Connect() {
                     </div>
                   </div>
                 </div>
-                <p className="mt-2.5 text-[12.5px] leading-relaxed text-muted-foreground">{v.description}</p>
+                <p className="mt-2.5 text-[12.5px] leading-relaxed text-muted-foreground">{v.id === "astrbot" ? "仅适合个人工具调用。QQ 和微信私聊请用上方按账号配对的专用插件。" : v.description}</p>
                 {v.config_path && (
                   <p className="mt-2 truncate font-mono text-[11px] text-faint" title={v.config_path}>
                     {v.config_path}
@@ -634,16 +637,16 @@ export default function Connect() {
 
             {mode === "server" && (
               <Callout tone="blue" className="mt-3">
-                服务器上使用{" "}
-                <code className="font-mono">anima serve --host 0.0.0.0 --allow-remote --owner-token &lt;主人令牌&gt;</code>{" "}
-                启动并置于 HTTPS 反代（Caddy / Nginx / Cloudflare Tunnel）后，为每个容器点击上方「签发令牌」即可跨设备安全同步。
+                自托管请先按服务器指南启动 Docker Compose，通过 HTTPS 访问。用服务器控制台的
+                <code className="mx-1 font-mono">docker compose exec anima pair</code>
+                为浏览器配对。每个客户端使用独立的应用令牌，切勿填写管理凭据。
               </Callout>
             )}
 
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-[13px]">
-                  <span className="font-medium">方式一：HTTP MCP（AstrBot / Cursor / Antigravity）</span>
+                  <span className="font-medium">方式一 · HTTP MCP（Cursor 等）</span>
                   <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void copy(httpSnippet, "HTTP MCP 配置")}>
                     <Copy className="size-3" />复制
                   </Button>
@@ -653,7 +656,7 @@ export default function Connect() {
 
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-[13px]">
-                  <span className="font-medium">方式二：Stdio MCP 桥接（Claude Code / Codex 等 CLI）</span>
+                  <span className="font-medium">方式二 · Stdio MCP（Claude Code 等）</span>
                   <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void copy(stdioSnippet, "Stdio MCP 配置")}>
                     <Copy className="size-3" />复制
                   </Button>
@@ -664,7 +667,7 @@ export default function Connect() {
 
             <div className="mt-4">
               <div className="mb-1.5 flex items-center justify-between text-[13px]">
-                <span className="font-medium">方式三：插件实时推送 REST（AstrBot 插件 / 自定义脚本）</span>
+                <span className="font-medium">方式三 · REST（自定义脚本）</span>
                 <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void copy(restSnippet, "REST 示例")}>
                   <Copy className="size-3" />复制
                 </Button>

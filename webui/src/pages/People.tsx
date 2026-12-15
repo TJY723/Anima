@@ -25,7 +25,7 @@ const scenes = [
 const selectStyle = "h-9 max-w-full rounded-lg border border-input bg-card px-3 text-sm";
 
 export default function People({ initialSoul, initialPerson }: { initialSoul?: string; initialPerson?: string }) {
-  const { souls, go } = useApp();
+  const { souls, go, overview } = useApp();
   const [people, setPeople] = useState<Person[]>();
   const [query, setQuery] = useState("");
   const [edit, setEdit] = useState<"create" | "rename" | "link" | Account>();
@@ -112,9 +112,13 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
           path={"/people/" + person.id + "/relationships/" + soul.id} />}
         <section className="rounded-2xl border bg-card shadow-xs">
           <div className="px-5 pb-2 pt-3">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold">平台账号</h3>
-              <Button variant="outline" size="sm" onClick={() => open("link")}><Link2 />绑定账号</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {!overview.preview_mode && soul && person.accounts.length > 0 &&
+                  <Button variant="link" size="sm" className="px-1" onClick={() => go("vessels/astrbot")}>连接 AstrBot</Button>}
+                <Button variant="outline" size="sm" onClick={() => open("link")}><Link2 />绑定账号</Button>
+              </div>
             </div>
             {person.accounts.length === 0 && <p className="py-1 text-sm text-muted-foreground">还没有绑定账号。不会根据昵称自动认人。</p>}
             {person.accounts.map(a => <div key={a.id} className="flex items-center gap-3 border-t py-2.5">

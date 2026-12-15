@@ -93,7 +93,7 @@ export default function Recovery() {
     </Callout>}
     {pending && <Callout tone="blue">备份已校验。重启本地 Anima 服务后将切换记忆库，恢复前的数据会保留在本机。</Callout>}
     {state?.state === "failed" && <Callout tone="red">上次恢复未完成，原来的数据已保留。请核对备份和磁盘空间，再尝试恢复。</Callout>}
-    {overview.remote_mode && <p className="text-xs text-muted-foreground">远程模式可下载备份。请在运行 Anima 的电脑上恢复。</p>}
+    {overview.remote_mode && <p className="text-xs text-muted-foreground">远程模式可下载备份。请按服务器指南在新的空数据卷中运行 restore-anima，核对后再切换。</p>}
     <div className="flex flex-wrap gap-2">
       <Button size="sm" type="button" disabled={act.busy} onClick={() => void download()}><Download />下载整库备份</Button>
       {!overview.remote_mode && <>

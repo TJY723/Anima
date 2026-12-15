@@ -29,7 +29,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     if (overview.remote_mode || overview.preview_mode) { setApps([]); return; }
     const list = await act.run(() => api.get<DetectedVessel[]>("/vessels/detect"));
     if (list) {
-      const local = list.filter(x => x.detected && x.can_infuse);
+      const local = list.filter(x => x.detected && x.can_infuse && (x.id !== "astrbot" || x.infused));
       setApps(local);
       onUpdate(local.filter(v => v.infused).map(v => v.id));
     }
@@ -71,6 +71,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
       </div> : <Check size={18} />}
     </div>)}</div>
     {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到本机应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
+    {!overview.remote_mode && <p className="start-tip">在 QQ 或微信使用 AstrBot？完成引导后，前往「更多 → 连接应用」按账号配对。</p>}
     <ErrorNote error={act.error}/>
     {!!apps?.length && <p className="start-tip">连接时先备份原文件，再把专属令牌写入应用配置。不要分享配置文件，可随时在「连接应用」里撤销。</p>}
   </>;
@@ -109,7 +110,11 @@ function LocalCheck({ savedId }: { savedId?: string }) {
 }
 
 function Result({ apps, change, data, error, savedId }: { apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string }) {
-  const { go, agents, overview } = useApp();
+  const { go: navigate, agents, overview } = useApp();
+  function go(path: string) {
+    setupState(overview.owner_id, "done");
+    navigate(path);
+  }
   const prompt = "请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。";
   return <>
     <MemoryProgress data={data} error={error} compact/>

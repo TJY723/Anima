@@ -1,5 +1,7 @@
 """Exercise an installer in an isolated per-process profile without a model or a browser."""
 
+import hashlib
+import io
 import json
 import os
 import secrets
@@ -9,16 +11,18 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 
-def smoke(setup: Path, base: Path):
+def smoke(setup: Path, base: Path, previous: Path | None = None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     root = f"http://127.0.0.1:{port}"
-    home = base / "Sample User"
+    home = base / "示例 Sample User"
     local = home / "AppData/Local"
     roaming = home / "AppData/Roaming"
     codex = home / ".codex"
@@ -33,17 +37,20 @@ def smoke(setup: Path, base: Path):
                 PATH=os.pathsep.join([str(windows / "System32"), str(windows)]))
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def api(path, data=None, headers=None):
-        req = urllib.request.Request(root + path, data=None if data is None else json.dumps(data).encode(),
+    def api(path, data=None, headers=None, *, binary=False):
+        req = urllib.request.Request(root + path, data=data if isinstance(data, bytes) or data is None else json.dumps(data).encode(),
                                      headers={"Content-Type": "application/json", "X-Anima-Client": "qa",
                                               **(headers if headers is not None else {"X-Anima-Owner-Token": safe["ANIMA_OWNER_TOKEN"]})})
         with opener.open(req, timeout=4) as response:
-            return json.load(response)
+            return response.read() if binary else json.load(response)
 
-    def wait_up():
+    def wait_up(*, version=None):
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
+                health = api("/api/health")
+                if version and health["version"] != version:
+                    raise RuntimeError("Previous version is still serving requests")
                 overview = api("/api/overview")
                 assert Path(overview["data_dir"]).resolve() == (local / "Anima").resolve()
                 with opener.open(root, timeout=4) as page:
@@ -64,25 +71,63 @@ def smoke(setup: Path, base: Path):
             time.sleep(0.15)
         raise RuntimeError("Service still running")
 
-    start = time.monotonic()
-    subprocess.run([setup], cwd=base, env=safe, check=True, timeout=120)
-    exe, = (local / "Programs/Anima").glob("*/Anima.exe")
+    def install(installer):
+        subprocess.run([installer], cwd=base, env=safe, check=True, timeout=120)
+
+    def remember(overview):
+        api("/api/characters", {"name": "Sample", "preset": "full_soul", "share_global": True})
+        api("/api/memories", {"namespace_id": overview["global_namespace_id"],
+                              "content": "讲解时先举例再谈原理", "kind": "preference"})
+
+    def client():
+        app = next(v for v in api("/api/vessels/detect") if v["id"] == "codex")
+        assert Path(app["config_path"]).resolve() == config.resolve()
+        return app
+
+    manifest = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    version = tomllib.loads(manifest.read_text(encoding="utf8"))["project"]["version"]
+    programs = local / "Programs/Anima"
+    exe = programs / version.replace("rc", "-rc.") / "Anima.exe"
+    old_exe = programs / "0.1.1/Anima.exe"
     try:
-        assert (roaming / "Microsoft/Windows/Start Menu/Programs/Anima.lnk").exists()
-        overview = wait_up()
-        print(f"First launch in {time.monotonic() - start:.2f}s")
+        if previous:
+            install(previous)
+            old = wait_up(version="0.1.1")
+            assert old_exe.is_file()
+            remember(old)
+            client()
+            api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
+            original = config.read_bytes()
+            assert b"http_headers" not in original
+            api("/api/namespaces/projects", {"title": "旧版计划"})
+            backup = api("/api/archive/backup", binary=True)
+            assert zipfile.is_zipfile(io.BytesIO(backup))
+        start = time.monotonic()
+        install(setup)
+        assert exe.is_file() and (roaming / "Microsoft/Windows/Start Menu/Programs/Anima.lnk").exists()
+        overview = wait_up(version=version)
+        print(f"First launch in {time.monotonic() - start:.2f}s", flush=True)
         try:
             api("/api/overview", headers={})
         except urllib.error.HTTPError as exc:
             assert exc.code == 401
         else:
             raise AssertionError("Anonymous access to the memory dashboard")
-        assert overview["stats"]["memories"] == 0
-        api("/api/characters", {"name": "Sample", "preset": "full_soul", "share_global": True})
-        api("/api/memories", {"namespace_id": overview["global_namespace_id"],
-                              "content": "讲解时先举例再谈原理", "kind": "preference"})
-        app = next(v for v in api("/api/vessels/detect") if v["id"] == "codex")
-        assert Path(app["config_path"]).resolve() == config.resolve()
+        if previous:
+            assert old["owner_id"] == overview["owner_id"] and old_exe.is_file()
+            assert overview["stats"]["projects"] == overview["stats"]["memories"] == 1
+            assert client()["connection"] == "legacy" and config.read_bytes() == original
+            points = api("/api/archive/restore")["points"]
+            assert len(points) == 1 and points[0]["kind"] == "upgrade"
+            upload = api("/api/uploads?filename=previous.zip", backup)
+            plan = api("/api/archive/restore/preview", {"upload_id": upload["upload_id"]})
+            assert plan["schema_version"] == 9 and plan["counts"]["projects"] == 1
+            api("/api/archive/restore/cancel", {"preview_id": plan["preview_id"]})
+            print("PASS - running 0.1.1 upgrade, existing backup, upgrade point, explicit renewal", flush=True)
+        else:
+            assert overview["stats"]["memories"] == 0
+            remember(overview)
+            assert client()["connection"] == "missing"
         api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
         entry = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]["anima"]
         url = entry["url"]
@@ -92,8 +137,26 @@ def smoke(setup: Path, base: Path):
                        "params": {"name": "recall_memory", "arguments": {"query": "先举例", "mode": "eco"}}}, entry["http_headers"])
         assert "谈原理" in response["result"]["structuredContent"]["about_me"][0]["content"]
         assert api("/api/first-run/progress")["clients"]["codex"]["recalled"]
+        expected = hashlib.sha256(config.read_bytes()).digest()
+        generation = api("/api/health")["generation"]
+        install(setup)
+        assert wait_up(version=version)["stats"]["memories"] == 1
+        assert api("/api/health")["generation"] == generation
+        asset = exe.parent / "runtime/anima/server/webui/index.html"
+        original = asset.read_bytes()
+        asset.write_bytes(b"damaged UI")
+        install(setup)
+        assert asset.read_bytes() == original
+        assert wait_up(version=version)["stats"]["memories"] == 1
+        assert api("/api/health")["generation"] != generation
+        assert client()["connection"] == "ready" and hashlib.sha256(config.read_bytes()).digest() == expected
+        assert len(api("/api/archive/restore")["points"]) == int(previous is not None)
+        print("PASS - same-version reinstall, integrity repair, client grants", flush=True)
     finally:
-        stop(exe)
+        if exe.is_file():
+            stop(exe)
+        elif old_exe.is_file():
+            stop(old_exe)
 
     with subprocess.Popen([exe], cwd=base, env=safe) as process:
         try:
@@ -108,4 +171,5 @@ if __name__ == "__main__":
     if sys.platform != "win32" or not __debug__:
         raise SystemExit("Requires Windows and Python with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="anima-desktop-") as directory:
-        smoke(Path(sys.argv[1]).resolve(strict=True), Path(directory))
+        smoke(Path(sys.argv[1]).resolve(strict=True), Path(directory),
+              Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) > 2 else None)

@@ -1,21 +1,25 @@
 // Windows desktop host and self-contained, per-user installer. Compiled with .NET Framework.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyProduct("Anima")]
 [assembly: AssemblyCompany("Anima Contributors")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-rc.1")]
 
 internal static class Anima {
     static readonly bool Silent = Environment.GetEnvironmentVariable("ANIMA_NO_BROWSER") == "1";
-    static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+    static readonly string Version = ((AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+        Assembly.GetExecutingAssembly(), typeof(AssemblyInformationalVersionAttribute))).InformationalVersion;
     static readonly string Base = AppDomain.CurrentDomain.BaseDirectory;
     static string DirectoryAt(string key, string child) {
         string root = Environment.GetEnvironmentVariable(key);
@@ -35,19 +39,19 @@ internal static class Anima {
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if (!Environment.Is64BitOperatingSystem) throw new IOException("此版本需要 Windows x64。");
-#if SETUP
-            bool created;
-            using (var mutex = new Mutex(true, @"Local\AnimaSetup-" + Version, out created)) {
-                if (!created) return 0;
-                return Install();
-            }
-#else
             int port = 8730;
             string custom = Environment.GetEnvironmentVariable("ANIMA_PORT");
             if (custom != null && (!Int32.TryParse(custom, out port) || port < 1024 || port > 65535))
                 throw new IOException("端口无效。");
-            bool first;
             string channel = @"Local\Anima-Desktop-" + port;
+#if SETUP
+            bool created;
+            using (var mutex = new Mutex(true, channel + "-Setup", out created)) {
+                if (!created) throw new IOException("安装正在进行中，请稍等。");
+                return Install(channel);
+            }
+#else
+            bool first;
             using (var open = new EventWaitHandle(false, EventResetMode.AutoReset, channel, out first))
             using (var quit = new EventWaitHandle(false, EventResetMode.AutoReset, channel + "-Exit")) {
                 if (args.Length == 1 && args[0] == "--exit") { if (!first) quit.Set(); return 0; }
@@ -62,7 +66,110 @@ internal static class Anima {
     }
 
 #if SETUP
-    static int Install() {
+    static string Digest(Stream stream) {
+        using (var hash = SHA256.Create())
+            return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static string RelativePath(string folder, string name) {
+        string full = Path.GetFullPath(Path.Combine(folder, name));
+        if (!full.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || name.Contains(":") || Path.IsPathRooted(name))
+            throw new InvalidDataException("安装文件位置异常。");
+        return full;
+    }
+
+    static bool Complete(string folder, Dictionary<string, string> files, ProgressBar bar, int start, int end) {
+        if (!Directory.Exists(folder)) return false;
+        var todo = new Stack<string>();
+        todo.Push(folder);
+        int count = 0;
+        while (todo.Count > 0) {
+            string path = todo.Pop();
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("程序目录含有链接，请检查目录后再安装。");
+            foreach (string child in Directory.EnumerateDirectories(path)) todo.Push(child);
+            foreach (string file in Directory.EnumerateFiles(path)) {
+                string key = file.Substring(folder.Length + 1).Replace('\\', '/');
+                string expected;
+                if (!files.TryGetValue(key, out expected) || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                    return false;
+                using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                    if (Digest(input) != expected) return false;
+                }
+                int value = start + (++count * (end - start)) / files.Count;
+                if (bar.Value != value) { bar.Value = value; Application.DoEvents(); }
+            }
+        }
+        return count == files.Count;
+    }
+
+    static bool Running(string name) {
+        EventWaitHandle handle;
+        if (!EventWaitHandle.TryOpenExisting(name, out handle)) return false;
+        handle.Dispose();
+        return true;
+    }
+
+    static bool ReopenOrStop(string channel, string root, string exe, bool complete) {
+        if (!Running(channel)) return false;
+        bool managed = false;
+        bool same = false;
+        foreach (var process in Process.GetProcessesByName("Anima")) {
+            using (process) {
+                try {
+                    string candidate = process.MainModule.FileName;
+                    string folder = Path.GetDirectoryName(candidate);
+                    if (!String.Equals(Path.GetDirectoryName(folder), root, StringComparison.OrdinalIgnoreCase)) continue;
+                    managed = true;
+                    if (String.Equals(exe, candidate, StringComparison.OrdinalIgnoreCase)) same = true;
+                } catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+        if (!managed)
+            throw new IOException("检测到另一处安装的 Anima。请先从其托盘菜单退出，再运行安装程序。");
+        if (complete && same) {
+            using (var request = EventWaitHandle.OpenExisting(channel)) request.Set();
+            return true;
+        }
+        // Never launch code found in an old installation, or terminate a process.
+        // Its tray host closes the pipe, allowing the database to shut down normally.
+        using (var quit = EventWaitHandle.OpenExisting(channel + "-Exit")) quit.Set();
+        var elapsed = Stopwatch.StartNew();
+        while (Running(channel)) {
+            if (elapsed.Elapsed.TotalSeconds > 100)
+                throw new IOException("正在等待旧版保存记忆。请从托盘退出后重新安装。");
+            Thread.Sleep(120);
+            Application.DoEvents();
+        }
+        return false;
+    }
+
+    static void SwitchDirectory(string dest, string stage) {
+        string saved = dest + ".previous-" + Guid.NewGuid().ToString("N");
+        bool hadPrevious = Directory.Exists(dest);
+        if (hadPrevious) {
+            if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("程序目录含有链接，未替换任何文件。");
+            var elapsed = Stopwatch.StartNew();
+            while (true) {
+                try { Directory.Move(dest, saved); break; }
+                catch (IOException) {
+                    if (elapsed.Elapsed.TotalSeconds > 10) throw;
+                    Thread.Sleep(150);
+                    Application.DoEvents();
+                }
+            }
+        }
+        try { Directory.Move(stage, dest); }
+        catch {
+            if (hadPrevious && !Directory.Exists(dest)) Directory.Move(saved, dest);
+            throw;
+        }
+    }
+
+    static int Install(string channel) {
         var root = DirectoryAt("LOCALAPPDATA", @"Programs\Anima");
         var dest = Path.Combine(root, Version);
         var exe = Path.Combine(dest, "Anima.exe");
@@ -82,29 +189,61 @@ internal static class Anima {
             window.Controls.Add(bar);
             window.Controls.Add(new Label { Left = 25, Top = 96, Width = 390, Text = "仅安装到当前用户，完成后自动打开浏览器。", ForeColor = Color.FromArgb(82,103,130) });
             if (!Silent) { window.Show(); window.Refresh(); }
-            if (!File.Exists(exe)) {
-                if (Directory.Exists(dest)) throw new IOException("安装目录不完整，请保留记忆目录并检查程序目录。");
-                string stage = Path.Combine(root, "setup-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("程序目录含有链接，未开始安装。");
+            var assembly = Assembly.GetExecutingAssembly();
+            var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string expected;
+            label.Text = "正在校验安装包";
+            window.Refresh();
+            using (var reader = new StreamReader(assembly.GetManifestResourceStream("Anima.sha256"))) {
+                expected = reader.ReadLine();
+                string line;
+                while ((line = reader.ReadLine()) != null) {
+                    string[] pair = line.Split('\t');
+                    if (pair.Length != 2 || pair[0].Length != 64) throw new InvalidDataException("文件清单无效。");
+                    files.Add(pair[1], pair[0]);
+                }
+            }
+            using (var source = assembly.GetManifestResourceStream("Anima.zip")) {
+                if (Digest(source) != expected || !files.ContainsKey("Anima.exe"))
+                    throw new InvalidDataException("安装包校验失败，请重新下载。");
+            }
+            bar.Value = 5;
+            bool complete = Complete(dest, files, bar, 5, 30);
+            string stage = Path.Combine(root, "setup-" + Guid.NewGuid().ToString("N"));
+            if (!complete) {
+                label.Text = Directory.Exists(dest) ? "正在修复程序文件" : "正在安装 Anima";
+                window.Refresh();
                 Directory.CreateDirectory(stage);
-                using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Anima.zip"))
+                using (var stream = assembly.GetManifestResourceStream("Anima.zip"))
                 using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
+                    if (files.Count != zip.Entries.Count) throw new InvalidDataException("安装包清单不完整。");
                     int index = 0;
+                    int start = bar.Value;
                     foreach (var file in zip.Entries) {
-                        string target = Path.GetFullPath(Path.Combine(stage, file.FullName));
-                        if (!target.StartsWith(stage + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("安装内容校验失败。");
+                        if (!files.ContainsKey(file.FullName)) throw new InvalidDataException("安装包包含未知文件。");
+                        string target = RelativePath(stage, file.FullName);
                         Directory.CreateDirectory(Path.GetDirectoryName(target));
                         using (Stream input = file.Open())
                         using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write)) {
                             input.CopyTo(output);
                             if (output.Length != file.Length) throw new InvalidDataException("安装包不完整。");
                         }
-                        int progress = (++index * 100) / zip.Entries.Count;
+                        int progress = start + (++index * (73 - start)) / files.Count;
                         if (bar.Value != progress) { bar.Value = progress; Application.DoEvents(); }
                     }
                 }
-                Directory.Move(stage, dest);
+                label.Text = "正在检查程序文件";
+                window.Refresh();
+                if (!Complete(stage, files, bar, 73, 94))
+                    throw new InvalidDataException("程序文件校验失败，请检查可用空间并重新运行安装程序。");
             }
+            label.Text = "正在切换版本";
+            window.Refresh();
+            bool reopened = ReopenOrStop(channel, root, exe, complete);
+            if (!complete) SwitchDirectory(dest, stage);
             bar.Value = 100;
             label.Text = "正在唤醒 Anima";
             window.Refresh();
@@ -121,7 +260,7 @@ internal static class Anima {
             } catch (Exception) {
                 Alert("无法创建开始菜单快捷方式。下次可直接打开 " + exe);
             }
-            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dest, UseShellExecute = false });
+            if (!reopened) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dest, UseShellExecute = false });
         }
         return 0;
     }
@@ -179,9 +318,11 @@ internal static class Anima {
                 if (service.HasExited || (!opened && clock.Elapsed.TotalSeconds > 90)) {
                     timer.Stop();
                     exit = 1;
-                    Alert(service.HasExited && service.ExitCode == 3
-                        ? "记忆库已打开。请先关闭其他版本的 Anima。"
-                        : "本地服务意外停止。请检查端口 " + port + " 是否被占用，或重新打开 Anima。");
+                    int code = service.HasExited ? service.ExitCode : 0;
+                    if (code == 3) Alert("记忆库已打开。请先关闭其他版本的 Anima。");
+                    else if (code == 4) Alert("端口 " + port + " 已被占用。请关闭占用该端口的程序，再启动 Anima。记忆库未更改。");
+                    else if (code == 5) Alert("无法打开或升级记忆库。请检查磁盘空间、目录权限及数据版本。升级前的恢复点在记忆目录的 recovery 文件夹中。");
+                    else Alert("服务尚未就绪。请检查磁盘空间，并重新打开 Anima。");
                     Application.ExitThread();
                     return;
                 }
@@ -196,7 +337,7 @@ internal static class Anima {
                 icon.Visible = false;
                 if (!service.HasExited) {
                     service.StandardInput.Close();
-                    service.WaitForExit(10000);
+                    service.WaitForExit();
                 }
             }
             return exit;

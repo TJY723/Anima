@@ -134,6 +134,7 @@ class LockFlag(BaseModel):
 
 class RecallQuery(BaseModel):
     as_principal_id: str
+    compare_permissions: bool = Field(False, strict=True)
     query: str = ""
     mode: Literal["auto", "eco", "fast", "deep"] | None = None
     audience: Literal["dm", "group", "public"] = "dm"
@@ -1168,7 +1169,7 @@ def create_app(
                 mode = jr.souls.ensure_profile(body.as_principal_id)["default_mode"]
             except NotFound:
                 mode = "eco"
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             jr.recall.recall,
             body.as_principal_id,
             body.query,
@@ -1179,6 +1180,12 @@ def create_app(
             include_history=body.include_history,
             rehearse=body.rehearse,
         )
+
+        if body.compare_permissions:
+            result["blocked"] = await asyncio.to_thread(
+                jr.recall.compare_for_owner, body.as_principal_id, body.query,
+            )
+        return result
 
     # ---------- unified knowledge base & vector index
 

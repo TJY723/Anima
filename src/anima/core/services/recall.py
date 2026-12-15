@@ -383,6 +383,21 @@ class RecallService:
             },
         }
 
+    def compare_for_owner(self, principal_id: str, query: str) -> list[dict[str, str]]:
+        """Separate, local-only UI view. Do not add these records to any reader or model input."""
+        if principal_id == self.owner_id or not query.strip():
+            return []
+        with self.db.tx():
+            if not self.db.query_one(
+                "SELECT 1 FROM principals WHERE id=? AND kind IN ('character','agent','app') AND archived_at IS NULL",
+                (principal_id,),
+            ):
+                raise NotFound("未找到要对比的角色或应用")
+            allowed = set(self.permissions.readable_namespaces(principal_id))
+            other = [ns for ns in self.permissions.readable_namespaces(self.owner_id) if ns not in allowed]
+            rows = self.memories.search(self.owner_id, query, namespaces=other, limit=8, log_access=False)
+            return [{k: row[k] for k in ("id", "content", "namespace_id", "namespace_title")} for row in rows]
+
     # ------------------------------------------------------------------ context compiler
 
     def _compile_context(

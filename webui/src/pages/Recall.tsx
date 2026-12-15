@@ -8,7 +8,8 @@ import { useApp } from "../store";
 import { Callout, ErrorNote, H2, Kbd, NsTag, Page, Tag, mono, useAction } from "../bits";
 import { EPISTEMIC, TEMPORAL, fmtTime, kindLabel, platformLabel } from "../labels";
 
-type Result = { who: string; data: RecallResponse; blocked: Memory[] };
+type Blocked = Pick<Memory, "id" | "namespace_id" | "namespace_title" | "content">;
+type Result = { who: string; data: RecallResponse; blocked: Blocked[] };
 
 export default function Recall() {
   const { chars, agents, overview, nsById, setPeek, go } = useApp();
@@ -24,9 +25,10 @@ export default function Recall() {
 
   const run = async () => {
     const text = q.trim();
-    if (!text) return;
+    if (!text || act.busy) return;
     const r = await act.run(async () => {
-      const data = await api.post<RecallResponse>("/recall", {
+      const data = await api.post<RecallResponse & { blocked?: Blocked[] }>("/recall", {
+        compare_permissions: !isOwner,
         as_principal_id: who,
         query: text,
         mode,
@@ -34,20 +36,8 @@ export default function Recall() {
         include_knowledge: true,
         include_history: true,
       });
-      let blocked: Memory[] = [];
-      if (!isOwner) {
-        const all = await api.post<RecallResponse>("/recall", {
-          as_principal_id: overview.owner_id,
-          query: text,
-          mode: "deep",
-          limit: 20,
-          include_knowledge: false,
-          include_history: false,
-        });
-        const can = new Set(data.readable_namespaces);
-        blocked = all.hits.filter((h) => !can.has(h.namespace_id)).slice(0, 8);
-      }
-      return { who, data, blocked };
+      const { blocked = [], ...recall } = data;
+      return { who, data: recall, blocked };
     });
     if (r) setRes(r);
   };
@@ -56,7 +46,7 @@ export default function Recall() {
     <Page
       wide
       title="双模召回对比测试"
-      desc="对比「节能模式」（短上下文 ≤750 tokens，纯本地毫秒检索，不打扰沉睡记忆）与「深度思考模式」（长上下文 ≤3200 tokens，语义向量 + 重排 + 沉睡记忆唤醒 + 跨群历史原文），并验证不同灵魂间的隔离边界。"
+      desc="检查当前角色能读到哪些记忆。下方的权限对照仅在记忆库中按关键词查找，不会把其他空间的记录送入模型。"
     >
       <div className="rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-[13.5px]">
@@ -108,7 +98,7 @@ export default function Recall() {
         />
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
           <span className="text-[12px] text-faint">
-            {mode === "eco" ? "节能模式：≤750 tokens 短上下文，纯本地 FTS5 毫秒响应，跳过沉睡记忆" : "深度思考模式：≤3200 tokens 长上下文，向量 + 重排 + 沉睡记忆唤醒 + 跨群历史原文"}
+            {mode === "eco" ? "在记忆库内检索，跳过沉睡记忆，不调用外部模型。" : "可唤醒沉睡记忆。已配置的向量或重排服务可能收到问题或授权范围内的候选内容，并产生费用。"}
           </span>
           <span className="ml-auto hidden text-[12.5px] text-faint sm:inline"><Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd></span>
           <Button size="sm" disabled={!q.trim() || act.busy} onClick={() => void run()}>
@@ -225,8 +215,9 @@ export default function Recall() {
           {res.who !== overview.owner_id && (
             <>
               <H2 right={<span className="text-[12.5px] text-faint">相关，但 {name(res.who)} 没有读取权限</span>}>
-                <span className="flex items-center gap-2"><EyeOff className="size-4 text-muted-foreground" />被权限挡在外面 · {res.blocked.length} 条</span>
+                <span className="flex items-center gap-2"><EyeOff className="size-4 text-muted-foreground" />权限对照 · {res.blocked.length} 条</span>
               </H2>
+              <p className="text-xs leading-5 text-muted-foreground">只有管理者能看到这份对照，最多显示 8 条。</p>
               {res.blocked.length ? (
                 <ul>
                   {res.blocked.map((h) => (
@@ -236,7 +227,7 @@ export default function Recall() {
                     </li>
                   ))}
                 </ul>
-              ) : <p className="py-2 text-[13.5px] text-muted-foreground">没有。</p>}
+              ) : <p className="py-2 text-[13.5px] text-muted-foreground">本次没有在未授权空间中找到匹配的关键词。</p>}
             </>
           )}
         </>

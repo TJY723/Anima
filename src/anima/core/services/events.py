@@ -123,7 +123,8 @@ class EventService:
     def list_batches(self) -> list[dict[str, Any]]:
         rows = self.db.query(
             "SELECT b.*, (SELECT COUNT(*) FROM raw_events e WHERE e.import_batch_id=b.id) AS live_events"
-            " FROM import_batches b ORDER BY b.created_at DESC")
+            # Timestamps have millisecond precision. Break ties by insertion order, including after revert.
+            " FROM import_batches b ORDER BY b.created_at DESC, b.rowid DESC")
         return [{**dict(r), "stats": json.loads(r["stats_json"])} for r in rows]
 
     def list_sessions(self, *, character_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:

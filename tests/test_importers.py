@@ -167,3 +167,15 @@ def test_text_merge_action_and_estimated_time(tmp_path):
         assert events[1]["content"] == "好\n注意：明天更冷"
         assert all(e["time_estimated"] == 1 for e in events)
         assert [e["role"] for e in events] == ["user", "assistant"]
+
+
+def test_import_batches_are_newest_first_with_equal_millisecond_timestamps(tmp_path, monkeypatch):
+    with Anima.open(tmp_path / "d") as jr:
+        monkeypatch.setattr("anima.core.services.events.utcnow", lambda: "2026-01-01T00:00:00.000+00:00")
+        first = jr.events.create_batch("text", "first.txt")
+        second = jr.events.create_batch("text", "second.txt")
+        third = jr.events.create_batch("text", "third.txt")
+        jr.events.revert_batch(first)
+        rows = jr.events.list_batches()
+        assert [row["id"] for row in rows] == [third, second, first]
+        assert rows[-1]["reverted_at"] is not None

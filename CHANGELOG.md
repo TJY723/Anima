@@ -2,7 +2,14 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [未发布]
+## [1.0.0-rc.2](https://github.com/TJY723/Anima/releases/tag/v1.0.0-rc.2) · 预发布
+
+### 1.0.0-rc.2 候选版
+
+- 新增[单人自托管](docs/product/server.md)，提供 Linux x86-64 离线包、源码包和浏览器一次性配对。默认回环端口，数据使用独立卷。恢复只写入新项目。
+- 新增 [AstrBot 私聊记忆插件](docs/adapters/astrbot.md) v0.1.0，支持已核对的 QQ 和微信私聊。连接分别限制角色、机器人、账号与读写模式。可在界面绑定本人、查看读取及记录时间和撤销。
+- 本地试用保持独立。新安装及从 0.1.1、RC1 升级均已在临时资料目录验证。迁移 0015 保存插件授权范围，不会自动连接机器人。
+- 本版为预发布，AstrBot 插件可从文件安装，未上架插件市场。[测试记录与限制](docs/development/verification/1.0-rc2.md)。
 
 ### 1.0.0-rc.1 候选版
 

@@ -1,42 +1,83 @@
-# AstrBot 接入研究
+# 在 AstrBot 里用 Anima
 
-> 2026-12-01 · 依据：本机 `<AstrBot>`，AstrBot **4.29.4**（AGPL-3.0），dashboard 运行于 127.0.0.1:6185。
-> 证据等级：[源码] 已读；**[未运行]** 尚未在 AstrBot 中加载 JiuRecall 插件。
+适用于 Anima 1.0.0-rc.2 和独立插件 `astrbot_plugin_anima` v0.1.0。插件已在隔离的 AstrBot 4.29.4 中从 ZIP 安装。当前没有提交插件市场。下文使用数字示例，实际操作只填自己核对过的账号。
 
-## 1. 宿主环境事实 [源码]
+下载 [AstrBot 插件 ZIP](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/astrbot_plugin_anima-v0.1.0.zip) · [插件校验文件](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/astrbot_plugin_anima-v0.1.0.zip.sha256)
 
-| 项 | 值 | 对 JiuRecall 的意义 |
-|---|---|---|
-| Python | 3.13.7（venv） | 核心最低版本定为 3.11，保证兼容 |
-| SQLite | 3.50.4，FTS5 + trigram 分词可用 | 中文全文检索不需要额外分词库 |
-| 已有包 | fastapi 0.141、uvicorn 0.35、pydantic 2.12、httpx 0.28、mcp 1.12、numpy 2.2、aiosqlite 0.21、starlette 0.47 | **核心与服务层只依赖这些包 → 嵌入模式零新增依赖** |
-| 插件依赖安装 | `star_manager.py` 读取插件 `requirements.txt`，计算缺失项后 pip 安装到宿主环境 | 依赖冲突会影响整个 AstrBot；我们的插件 requirements 应为空或只有宽松下限 |
-| 插件页面 | `metadata.yaml` 的 `views`（旧名 `pages`），静态 HTML 在 iframe 中运行，通过 `plugin_page_bridge.js` 与宿主通信 | 嵌入模式可以在 AstrBot 后台里放一个 JiuRecall 入口页 |
-| 插件 Web API | `context.register_web_api(route, handler, methods, desc)`，挂在 `/api/plugins/extensions/<path>`（旧 `/api/plug/`），受 dashboard 鉴权 | 可以用来做嵌入页面的后端；但我们自己的 REST 服务路径更通用 |
-| 事件钩子 | `on_llm_request`、`on_llm_response`、`on_waiting_llm_request`、`on_decorating_result`、`after_message_sent`、`on_astrbot_loaded`、`on_plugin_loaded/unloaded`、`on_agent_begin/done`、`on_using_llm_tool`、`llm_tool` | 捕获（消息/回复）+ 注入（on_llm_request）+ 工具（llm_tool）都有入口 |
-| 模型 | `context.get_using_provider(umo)`、`context.llm_generate(...)` | 嵌入模式可复用 AstrBot 已配置的模型 |
-| MCP | `data/mcp_server.json` 原生管理 MCP 服务器 | 第 1 层接入零代码 |
+## 准备两个程序
 
-## 2. 本机现状
+- Anima 可以在[普通桌面版](../product/quick-start.md)或[自托管服务器](../product/server.md)运行。试用版不连接机器人。桌面关机后需要持续使用时，请选择服务器。
+- 使用自己信任的 AstrBot 实例。先让原有机器人能够在私聊中正常回复。此版支持 QQ OneBot 11（`aiocqhttp`）和个人微信（`weixin_oc`）。模型及平台登录继续由 AstrBot 管理。
+- 对多人机器人请先检查宿主的会话隔离。不要同时向每位聊天者开放通用 Anima MCP。通用 MCP 将机器人当作一个应用，缺少本插件提供的逐人限制。
+- 在 Anima 建一个角色。首次使用可以选默认灵魂，保存「我喜欢用具体的例子学习新知识」。用「试试私聊」核对是否读到。
 
-本机 AstrBot 同时安装了 `astrbot_plugin_memory_companion`、`astrbot_plugin_livingmemory`、`astrbot_plugin_mnemosyne`、`astrbot_plugin_private_companion`，并已配置一个 MCP 服务器。**多个记忆插件同时注入**是现实问题，不是假设。
+## 安装与配对
 
-## 3. 嵌入模式可行性判断
+1. 在 AstrBot「扩展 → 插件」从文件安装，上传完整的 **`astrbot_plugin_anima-v0.1.0.zip`**。不要上传 Anima 服务器包或合集。保持插件启用。
+2. 在 Anima「更多 → 连接应用」点 **连接 AstrBot**。已有连接时点「管理 AstrBot → 添加机器人」。也可以从「人物与友人档案 → 平台账号」进入。
+3. **选择机器人。** 选一个灵魂和平台。粘贴 AstrBot 机器人配置里的唯一 ID，例如 `study-qq`。每台机器人保留一条连接。展开「插件访问地址」，确认从机器人进程所在位置能访问它。
+4. **核对账号。** 选中已绑定的本人账号。首次使用可在这里核对发送者 ID，勾选本人确认，点「绑定并选中」。如果是友人，先在「人物与友人档案」为其建立独立档案并绑定账号。请勿把机器人、昵称、群号或友人的 ID 绑定到本人。
+5. **选择权限。** 默认「只读取」。让它从相处中学习，请选「读取并记录」，仔细查看提示并确认同意。已有其他记忆插件负责注入时，可以先选「只记录」。友人默认未选，授权前请取得同意。
+6. **插件配对。** 点「生成配对串」和「复制配对串」。在 AstrBot 找到「Anima · 私聊记忆」，将整行粘贴到插件配置的「Anima 专属配对串」。5 分钟内保存，必要时手动重载。每台机器人一行，最多 8 行。兑换后保留已保存的行，插件重启时用它识别连接。不要将配对串发给机器人。
 
-| 问题 | 结论 |
-|---|---|
-| 核心能否在 AstrBot 进程内运行？ | 可以：插件在宿主 asyncio 循环中运行，核心是纯 Python + sqlite3 + pydantic/httpx |
-| 后台做梦任务？ | 可以作为 asyncio 任务运行；必须在 `terminate()` 中可取消，并能承受**插件热重载**（模块重新导入）——核心不得使用模块级单例 |
-| WebUI？ | 两种方案：① 插件在进程内启动 JiuRecall HTTP 服务（独立端口），AstrBot 页面放入口链接/iframe；② 通过 bridge 调用 `register_web_api`。**选 ①**：同一套 WebUI 与 API，无需为 AstrBot 单独适配前端 |
-| 同一数据库被两个实例同时打开？ | 必须禁止：数据目录加**实例锁**；嵌入实例与独立实例不能同时以写模式打开同一数据目录。迁移通过档案导出/导入完成 |
-| 依赖冲突？ | 嵌入模式不 pip 安装任何新包；向量检索的可选依赖（sqlite-vec 等）仅在独立/服务器模式启用，嵌入模式缺失时降级为 FTS |
+### 三种 ID 如何区分
 
-结论：**嵌入模式技术上可行**，但热重载、端口、锁等边界需要实测。按总纲要求，**先交付外部连接模式（客户端）**，嵌入模式在 P2 实现；两种模式共享同一插件代码，只是 `MemoryClient` 的实现不同（进程内核心 / HTTP SDK）。
+| 要填什么 | 示例 | 如何核对 |
+| --- | --- | --- |
+| 机器人 ID | `study-qq` | AstrBot 中这台机器人的配置 ID。与收发消息的 QQ 号分开 |
+| 本人的平台账号 | `00123` | 你发给机器人的普通私聊所显示的发送者 ID。保留前导零。微信适配器的 ID 可能与昵称、微信号不同 |
+| 友人的平台账号 | `00456` | 核实本人身份后绑定到友人自己的档案。相同昵称、跨平台相同编号都不会自动合并 |
 
-## 4. 待实测（加载真实插件后补充证据）
+### 从哪里连接
 
-- [ ] 外部连接模式：`on_llm_request` 注入 + 消息捕获 + 身份映射。
-- [ ] 与 memory_companion / LivingMemory 共存时的注入去重。
-- [ ] 热重载 10 次后无残留任务、无文件锁泄漏。
-- [ ] MCP 第 1 层：在 `mcp_server.json` 添加 JiuRecall MCP Server 后模型可调用。
-- [ ] 注册 `companion.external-memory.v1` provider。
+| 运行方式 | 插件访问地址 |
+| --- | --- |
+| 两个普通程序在同一台电脑 | Anima 正常运行时的本机地址，通常为 `http://127.0.0.1:8730` |
+| 两个容器在同一个受控的独立网络 | 确认服务名为 `anima` 后选择「同一专用 Docker 网络」，使用 `http://anima:8730`。网络内为明文，不可混入其他容器 |
+| 不同主机或互相隔离的容器 | Anima 自己的 HTTPS 根地址。证书需受 AstrBot 运行环境信任。代理应保留 Host 与 Authorization，不加登录跳转或路径前缀 |
+
+在管理电脑上使用了 SSH 隧道时，浏览器看到的端口可能与机器人要访问的端口不同。容器里的 `127.0.0.1` 指向容器自身。请在生成配对串前改好地址。
+
+## 用一轮对话检查
+
+私聊说「能按我的学习偏好讲讲潮汐吗？」。回到 Anima 的「连接记录」，刷新并展开「查看范围」。
+
+| 看到的状态 | 如何判断 |
+| --- | --- |
+| 等待配对或已过期 | 核对地址、保存和重载。过期、刷新后丢失、误发时，撤销这一条再生成，替换原来那行 |
+| 已连接，等待私聊 | 机器人完成了权限检查。用**已勾选的账号**发一条正常的私聊文字，确认触发了宿主的模型回复 |
+| 上次读取有时间 | Anima 已将匹配的称呼与相处提示等返回给插件。最终模型用什么措辞由宿主和模型决定 |
+| 上次记录有时间 | 插件已提交有消息 ID 的私聊文字和模型回复。到「人物与友人档案」核对原话及印象。保存原文和模型整理是两个进度 |
+| 只有读取，没有记录 | 核对权限。指令、缺少回复、缺少消息 ID、非模型结果、没有完整文字的流式输出和部分敏感表达会跳过 |
+| 使用多台机器人时无响应 | 同一适配器实例 ID 在该平台只能匹配一条配置。检查多余旧行、账号和角色权限。离线或拒绝后插件会为这条连接暂停约 30 秒，恢复后重新发起一轮 |
+
+需要修改称呼，到「人物与友人档案」选对人、选对灵魂，再编辑私聊称呼。修改权限或更换角色时先撤销旧授权，再重新配对。解除平台账号绑定后，此账号的旧授权不随重新绑定恢复。
+
+## 它可以看见什么
+
+- **本人。** 当前角色的专属记忆及被授权的「关于我」，还有本人在这段关系中的称呼、印象与说话提示。不会通过这个插件注入项目、资料库、其他人物的私聊原文或跨空间摘要。
+- **友人。** 只带入该角色与当前友人之间的称呼和相处提示。相处记录按人分开。未获选的账号、群聊和含附件的输入会在插件侧跳过。
+- **读取。** 本轮私聊文字发往选定的 Anima 实例。插件将返回内容放在模型请求的独立资料块中，不修改宿主人格。AstrBot、它的日志及模型服务商可能保存请求内容。宿主和适配器必须可信，不能通过用户自报身份给予权限。
+- **记录。** 仅在开启记录时提交配对的文字与模型回复。发送后钩子不能证明对方已读或平台投递成功。常见密码、验证码、「别记」等表达会跳过，过滤规则无法识别所有隐私。云端整理可能产生额外外发和费用。
+- **撤销。** 在 Anima「连接记录」点「撤销」，再从插件配置移除对应行。保存过的原文、下游已经收到的内容、聊天记录和备份不会自动消失。保护 AstrBot 的插件数据库和 Anima 数据卷。
+- **不确定时先停。** 操作前备份。不要把配置、日志全文、二维码、账号、私聊原文或密钥发到公开 issue。
+
+## 先看界面
+
+[本人只读回执](../design/rc2/read-only.png) · [两台机器人的读取与记录回执](../design/rc2/connections.png)
+
+截图中的账号是虚构样本，端口为临时测试端口。
+
+## 开发和验收
+
+从源码构建请在项目根目录执行。选一个未使用的输出目录，打包器会拒绝覆盖已有 ZIP。
+
+```sh
+python scripts/astrbot/package.py dist/plugin-check
+uv run --locked --extra server python -m pytest -q tests/test_astrbot_links.py tests/test_astrbot_adapter.py
+uv run --locked --extra server python scripts/astrbot/host_smoke.py dist/plugin-check/astrbot_plugin_anima-v0.1.0.zip --astrbot "/path/to/AstrBot" --python "/path/to/AstrBot/venv/bin/python"
+```
+
+最后一条需要已装好的 AstrBot 源码及其 Python 环境。脚本核对 ZIP 与本地插件源码一致，在临时根目录使用真实插件管理器、存储和钩子。输入为虚构消息，插件主机只可连接回环测试服务。没有平台登录、线上机器人或云端对话。详见[验证记录](../development/verification/1.0-rc2.md)和[源码](../../adapters/astrbot/astrbot_plugin_anima)。
+
+安装界面变动时请参考 [AstrBot 插件管理](https://docs.astrbot.app/use/plugin.html)。发布前请另行核对[市场要求](https://docs.astrbot.app/dev/star/plugin-publish.html)与[插件元数据说明](https://docs.astrbot.app/dev/star/plugin-new.html)。

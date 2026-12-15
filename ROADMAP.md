@@ -1,6 +1,12 @@
 # 路线图
 
-## 1.0.0-rc.1 · 本地候选
+## 1.0.0-rc.2 · 预发布
+
+- [单人服务器](docs/product/server.md)已能从离线包或源码包启动，浏览器单次配对，支持备份、独立卷恢复和 HTTPS 反向代理。
+- [AstrBot 私聊记忆](docs/adapters/astrbot.md)提供独立插件包。已在真实插件管理器中用虚构平台事件测试，暂未提交插件市场。
+- 正式版仍需验收。实际 QQ 与微信链路、独立服务器环境、外部模型的长期质量仍需验证。详见[本版记录](docs/development/verification/1.0-rc2.md)。
+
+## 1.0.0-rc.1 · 桌面候选
 
 - 已实现本机管理会话、独立应用令牌、旧连接重新授权、停用与撤销。
 - 个人首页可以追溯和调整相处印象、态度、说话习惯。项目支持阶段线、版本化交接与按项目授权。
@@ -19,7 +25,8 @@
 - ✅ 架构 v0.2（核心库 + 宿主）、ADR-0001～0007
 - ✅ SillyTavern 1.19.0 实机导入与触发验证
 - ✅ 原创代码、文档与图标采用 Apache-2.0（[ADR-0004](docs/decisions/ADR-0004-license.md)）
-- ⏳ AstrBot 实机加载 Anima 插件；EverOS / LongMemory 召回对照
+- ✅ 在隔离的 AstrBot 4.29.4 加载 ZIP，验证安装、热重载、权限与撤销
+- ⏳ EverOS / LongMemory 召回对照
 - ✅ 灵魂视觉语言（`docs/design/soul-visual-language.md`：「幽夜灵息 / 素瓷微光」双主题与有机灵息场）
 
 ## P0 核心产品 🔄
@@ -54,10 +61,11 @@
 - ✅ 已在隔离环境由 Codex 与 Claude Code 的实际客户端衔接 MCP 任务，工具调用由测试脚本与本机模拟模型驱动。
 - ⏳ QQ / 微信真实接入端的账号归属和场合传递需要另行验证。详见[接入说明](docs/product/people-and-projects.md)。
 
-## M2：跨平台实时插件与混合认知引擎 ⏳
-- AstrBot 原生插件、SillyTavern 实时扩展、角色卡/世界书可视化编排与记忆→世界书自动编译
+## M2：跨平台实时插件与混合认知引擎 🔄
+- ✅ AstrBot 私聊插件（预发布）
+- ⏳ SillyTavern 实时扩展、角色卡/世界书可视化编排与记忆→世界书自动编译
 - 混合认知记忆整理与跨群冲突消解（基于真实多月长对话评测准确率与召回率）
-- Docker 一键部署镜像
+- ✅ Linux x86-64 离线镜像及 Docker Compose 源码部署包（预发布）
 
 ## M3：开放生态与 ASP 协议标准化 ⏳
 - 标准化 ASP（Anima Soul Protocol）开放协议、第三方应用 SDK 接入、社区灵魂包分发与插件市场

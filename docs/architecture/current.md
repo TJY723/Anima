@@ -1,6 +1,6 @@
 # Anima 1.0 候选版架构
 
-Anima 把记忆、账号归属、人物关系、资料库和项目保存在一个本地实例中。外部应用通过令牌访问授权范围，浏览器负责管理。旧版设计背景见[早期架构](overview.md)和[决策记录](../decisions/README.md)。
+Anima 把记忆、账号归属、人物关系、资料库和项目保存在一个自主管理的实例中。桌面和服务器各有独立的库，整库迁移通过备份完成。外部应用通过令牌访问授权范围，浏览器负责管理。旧版设计背景见[早期架构](overview.md)和[决策记录](../decisions/README.md)。
 
 ```text
 Windows 托盘 ── 一次性打开凭据 ──→ WebUI
@@ -15,6 +15,7 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - [`Anima.open`](../../src/anima/core/instance.py) 取得目录锁，处理待恢复的数据，打开 SQLite，按顺序迁移，再装配服务。核心库仅需 `pydantic` 与 `httpx`，服务器依赖通过 `server` extra 安装。
 - [`Database`](../../src/anima/core/db.py) 使用 WAL、外键和可重入锁，嵌套事务复用外层事务。[结构变更](../../src/anima/core/schema)按编号应用。已初始化的旧库会先创建经过校验的本机恢复点。待应用的结构变更一起提交。迁移历史不连续或高于本版时拒绝继续。
 - [桌面宿主](../../scripts/windows/Anima.cs)通过子进程管道向[本地服务](../../src/anima/server/desktop.py)请求一次性打开凭据。恢复切换时保留监听端口，旧服务停止工作后再由新实例接管。命令行由 [`anima serve`](../../src/anima/cli.py) 启动。
+- [Compose](../../compose.yaml) 用独立命名卷保存 `/data`，进程以非 root 用户运行，应用层只读。[容器入口](../../deploy/container.py)每次启动在内存文件系统准备管理凭据。单个库只允许一个写入进程。[部署手册](../product/server.md)包含首次登录和恢复流程。
 - [WebUI](../../webui/src/App.tsx) 的主导航以本人和当前灵魂为中心，按需加载工具页面。本机字体和静态文件随安装包分发。角色与人物切换不改变项目权限。
 
 | 迁移 | 作用 |
@@ -26,10 +27,11 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 0012 | 编辑版本、合并撤销记录、过期与回收站、摘要和向量失效 |
 | 0013 | `memory_feed` 记录每条记忆的最近变更位置。彻底清除或标签变化时重置读取端缓存 |
 | 0014 | 原始消息按导入批次及发言时间建部分索引，避免按批次重复扫描整个聊天库 |
+| 0015 | `astrbot_links` 按应用令牌记录机器人实例、平台、已确认的账号引用、读写模式与两种回执时间 |
 
 ## 管理入口与应用接口
 
-[中间件](../../src/anima/server/security.py)在业务处理前校验主机、来源和访问身份。下表描述默认本机设置。不要把凭据放在查询串、调试日志或提交记录中。
+[中间件](../../src/anima/server/security.py)在业务处理前校验主机、来源和访问身份。下表区分本机和远程入口。不要把凭据放在查询串、调试日志或提交记录中。
 
 | 调用方 | 入口与要求 |
 | --- | --- |
@@ -37,7 +39,8 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 桌面管理页 | 片段中的一次性凭据由 `POST /api/access/exchange` 换取短期会话。随后用 `X-Anima-Owner-Token`，修改请求同时带 `X-Anima-Client`。锁定使用 `POST /api/access/lock` |
 | 独立管理程序 | 管理令牌由运行环境的 `ANIMA_OWNER_TOKEN` 提供。避免将管理令牌发给一般应用 |
 | 已授权应用 | `Authorization: Bearer <应用令牌>` 可访问 `POST /mcp` 和限定的 `/api/v1/*`。每次调用都检查令牌。`agent`、`platform` 和 MCP 会话 ID 不能替代身份 |
-| 远程服务器 | 在受信任的 HTTPS 反向代理后启动 `anima serve --allow-remote`，预先设置高强度的 `ANIMA_OWNER_TOKEN`，默认回环监听。由代理限制来源、请求大小和外部访问。恢复操作在运行实例的电脑上完成 |
+| 服务器管理页 | `docker compose exec anima pair` 在容器内用管理凭据调用 `POST /api/access/pair`。浏览器用 5 分钟有效的一次性码调用 `POST /api/access/login` 获取短期会话。外部访问使用 SSH 隧道或受信任的 HTTPS 反向代理。独立运行 `anima serve --allow-remote` 时自行管理 `ANIMA_OWNER_TOKEN` |
+| AstrBot | 仅可兑换专属配对串、请求 `/api/v1/astrbot/` 下的状态、读取和记录接口。不能访问 MCP、整库或管理接口 |
 
 [HTTP 路由](../../src/anima/server/app.py)和 [MCP 工具定义](../../src/anima/mcp_server.py)给出请求字段。HTTP MCP 使用 JSON-RPC POST。需要标准输入输出时，由宿主为子进程提供 `ANIMA_TOKEN`，启动 `anima mcp --url http://127.0.0.1:8730`。
 
@@ -46,6 +49,13 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - 管理页用 `POST /api/timeline` 按字面搜索对话标题和原文，查询词留在请求体内。用 `GET /api/sessions/{sid}/window` 的 `anchor` 定位原句，或传入 `offset` 翻页。两个接口只供库主人使用，不调用外部模型，应用不能借它们浏览私聊。
 - MCP 的 `recall_memory`、`get_profile_summary`、`remember`、`log_conversation` 等工具按调用方权限处理。项目交接依次调用 `list_projects`、`get_project` 和 `update_project_task`。更新携带最新的 `revision`，冲突时重新读取、合并后再提交。
 - 自动连接通过 `/api/vessels/detect` 和 `/api/vessels/{id}/infuse`、`uninfuse` 管理。仅对可识别的托管条目操作。原文件先备份，再检查并发变化。写入失败时回滚本次授权。停用的应用由 `GET /api/agents?archived=true` 查询，`POST /api/agents/{id}/reactivate` 仅恢复原身份和专属空间。
+
+## 私聊接入
+
+1. 管理页用 `POST /api/astrbot/links?pair=true` 提交角色、机器人配置 ID、已核对的账号引用和读写模式。每条连接限定同一平台。插件用 `POST /api/access/astrbot` 兑换一次性串，持久凭据留在 AstrBot 的插件存储。列表 `GET /api/astrbot/links` 不返回明文密钥。撤销沿用 `DELETE /api/tokens/{token_id}`。
+2. [插件](../../adapters/astrbot/astrbot_plugin_anima/main.py)按宿主事件判断私聊、平台、机器人和稳定发送者 ID。先在客户端匹配，再核实 `status` 的账号范围。每次读取或记录由[服务端](../../src/anima/core/services/astrbot.py)重新校验令牌、角色、授权账号和操作。账号解除后重新绑定会产生新引用。
+3. 模型请求前通过 `recall` 加入相处提示。本人还可使用角色的专属记忆和有权访问的「关于我」。发送后通过 `capture` 提交有消息 ID 的成对纯文本。按身份分开，重复事件只写一次。插件不替宿主管理平台会话，也无法证明投递成功。
+4. 每条连接独立记录读取和写入时间。已连接的机器人不等待其他失联服务重连。拒绝或超时后暂时跳过该连接，下一次符合条件的请求再检查。离线消息不做补传。详情见[私聊接入](../adapters/astrbot.md)。
 
 ## 从原话到下一次回应
 
@@ -65,4 +75,4 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - [切换数据](../../src/anima/core/services/recovery.py)前保存恢复点。替换中断时根据本地阶段记录继续或恢复原库。恢复后的数据库更换实例和接口标识，吊销应用令牌、清除模型用途并暂停整理。恢复点与备份内含私人数据。
 - 单灵魂 `.anima` 和网页文本胶囊各自独立。公开模板导出会重新核对预览摘要。网页复制会重新核对勾选内容。手工导入的正文仍需由使用者判断。
 
-[隐私边界](../security/principles.md) · [构建和验证](../../scripts/windows/README.md) · [当前验证记录](../development/verification/1.0-rc1.md)
+[隐私边界](../security/principles.md) · [构建和验证](../../scripts/windows/README.md) · [当前验证记录](../development/verification/1.0-rc2.md)

@@ -6,15 +6,21 @@
 
 **Different vessels, one soul.**
 
-Keep memories on your own computer and pick up work in another AI client.
+Keep memories on your computer or private server and pick up work in another AI client.
 
 [中文](README.md) · [Latest public release](https://github.com/TJY723/Anima/releases/latest) · [Source setup](#source) · [Apache-2.0](LICENSE)
 
 </div>
 
-This branch contains **1.0.0-rc.1**, a release candidate. The latest public installer may be an earlier version. The interface and most of the documentation are currently in Chinese.
+This branch contains **1.0.0-rc.2**, a [pre-release](https://github.com/TJY723/Anima/releases/tag/v1.0.0-rc.2). Use the matching SHA-256 files. The latest public installer may be an earlier version. The interface and most of the documentation are currently in Chinese.
 
 The optional `Anima-Preview-x64.exe` runs a separate trial profile. Try a private chat and a group recall during setup. Client discovery and automatic configuration are disabled. Trial records persist across launches of this version, while API keys stay in memory only.
+
+## Choose where to run it
+
+- **Windows** includes a self-contained installer and a separate preview. Use the regular installer to connect clients.
+- **[Single-owner server](docs/product/server.md)** uses Docker Compose. Choose the offline Linux x86-64 archive or build from source. Run `sh deploy/start-server.sh` in the extracted folder. The service publishes on loopback by default. Use an SSH tunnel or a trusted HTTPS proxy and a one-time pairing code. Desktop and server libraries do not sync automatically.
+- **[AstrBot plugin](docs/adapters/astrbot.md)** works with either a regular desktop instance or the server. Install the dedicated plugin ZIP and pair a verified sender with a specific character and bot. Start with read-only access. Obtain consent before recording. Direct text messages only, with simulated QQ and WeChat events tested on an isolated AstrBot 4.29.4 host. The plugin has not been submitted to the marketplace.
 
 ## Try one memory
 
@@ -63,4 +69,4 @@ uv run --locked --extra server python benchmarks/chat_quality.py
 
 In the included 10,000-record fixture, local lexical search ranked the expected memory first on 30 of 32 author-written queries. Both paraphrases without overlapping terms missed. The conversation suite replays annotated responses by default. It measures how Anima handles structured output and continuity across restarts. Live model quality requires a separate evaluation.
 
-[Architecture and MCP](docs/architecture/current.md) · [Verification notes](docs/development/verification/1.0-rc1.md) · [Privacy](docs/security/principles.md) · [Third-party notices](NOTICE.md)
+[Architecture and MCP](docs/architecture/current.md) · [Verification notes](docs/development/verification/1.0-rc2.md) · [Privacy](docs/security/principles.md) · [Third-party notices](NOTICE.md)

@@ -14,16 +14,18 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import shutil
+import secrets
 import sqlite3
 import tempfile
 import zipfile
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
+from anima.core.lock import DirectoryLock
 from anima.core.modules import SOUL_PRESETS, resolve_modules
+from anima.core.services import backup_io, recovery
 from anima.core.services.agents import AgentService
 from anima.core.services.characters import CharacterService
 from anima.core.services.memories import MemoryService
@@ -54,16 +56,6 @@ def _check_zip_limits(zf: zipfile.ZipFile, *, max_total: int, max_member: int, m
         total += info.file_size
         if total > max_total:
             raise PolicyViolation(f"{label}解压后总大小超出上限（> {max_total} 字节）")
-
-
-def _is_unsafe_member_name(name: str) -> bool:
-    if not name or "\x00" in name:
-        return True
-    if name.startswith(("/", "\\")) or ":" in name:
-        return True
-    if PurePosixPath(name).is_absolute() or PureWindowsPath(name).is_absolute() or PureWindowsPath(name).drive:
-        return True
-    return False
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -141,141 +133,42 @@ class ArchiveService:
     # ------------------------------------------------------------------ full instance backup & restore
 
     def export_full_backup(self, target_path: str | Path) -> dict[str, Any]:
-        target = Path(target_path).expanduser().resolve()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp_zip = target.with_suffix(target.suffix + ".tmp")
+        return backup_io.export_snapshot(self.data_dir, Path(target_path), self.db)
 
-        checksums: dict[str, str] = {}
-        with tempfile.TemporaryDirectory() as td:
-            snap_db = Path(td) / "anima.db"
-            self.db.backup_to(snap_db)
-            db_bytes = snap_db.read_bytes()
-
-            schema_ver = self.db.query_one("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")[0]
-            counts = {
-                "souls": int(self.db.query_one("SELECT COUNT(*) FROM principals WHERE kind != 'user' AND archived_at IS NULL")[0]),
-                "memories": int(self.db.query_one("SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL")[0]),
-                "documents": int(self.db.query_one("SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL")[0]),
-                "events": int(self.db.query_one("SELECT COUNT(*) FROM raw_events")[0]),
-            }
-
-            with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr("anima.db", db_bytes)
-                checksums["anima.db"] = _sha256_bytes(db_bytes)
-
-                files_dir = self.data_dir / "files"
-                if files_dir.is_dir():
-                    for fp in sorted(files_dir.rglob("*")):
-                        if fp.is_file():
-                            rel = "files/" + fp.relative_to(files_dir).as_posix()
-                            raw = fp.read_bytes()
-                            zf.writestr(rel, raw)
-                            checksums[rel] = _sha256_bytes(raw)
-
-                readme = (
-                    "# Anima Full Backup\n\n"
-                    f"- Created: {utcnow()}\n"
-                    f"- Instance ID: {self.instance_id}\n"
-                    f"- Schema Version: {schema_ver}\n"
-                    f"- Counts: {json.dumps(counts, ensure_ascii=False)}\n"
-                ).encode("utf-8")
-                zf.writestr("readable/README.md", readme)
-                checksums["readable/README.md"] = _sha256_bytes(readme)
-
-                manifest = {
-                    "format_version": "1.0",
-                    "kind": "full_backup",
-                    "instance_id": self.instance_id,
-                    "schema_version": int(schema_ver),
-                    "created_at": utcnow(),
-                    "counts": counts,
-                    "checksums": checksums,
-                }
-                zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
-
-        tmp_zip.replace(target)
-        return {
-            "path": str(target),
-            "size": target.stat().st_size,
-            "schema_version": int(schema_ver),
-            "counts": counts,
-            "files_count": len(checksums),
-        }
+    @staticmethod
+    def prepare_restore(archive_path: Path, stage: Path) -> dict[str, Any]:
+        if not archive_path.is_file():
+            raise NotFound("未找到整库备份文件")
+        try:
+            with zipfile.ZipFile(archive_path, "r") as zf:
+                _check_zip_limits(zf, max_total=FULL_BACKUP_MAX_TOTAL_BYTES,
+                                  max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
+                                  max_members=FULL_BACKUP_MAX_MEMBERS, label="备份包")
+                return backup_io.prepare(zf, stage)
+        except (zipfile.BadZipFile, sqlite3.DatabaseError, ValueError, TypeError, KeyError,
+                RuntimeError, EOFError, OverflowError, RecursionError) as exc:
+            raise PolicyViolation("备份文件损坏或版本不兼容，请重新导出整库备份") from exc
+        except OSError as exc:
+            raise PolicyViolation("无法暂存备份，请检查可用磁盘空间和目录写入权限") from exc
 
     def restore_full_backup(self, archive_path: str | Path, target_dir: str | Path, *, overwrite: bool = False) -> dict[str, Any]:
-        arc = Path(archive_path).expanduser().resolve()
-        if not arc.is_file():
-            raise NotFound(str(arc))
-        dst = Path(target_dir).expanduser().resolve()
-        if (dst / "anima.db").exists() and not overwrite:
-            raise PolicyViolation(f"目标目录已存在 anima.db：{dst}（如需覆盖请显式确认 overwrite）")
-
-        with zipfile.ZipFile(arc, "r") as zf:
-            _check_zip_limits(
-                zf,
-                max_total=FULL_BACKUP_MAX_TOTAL_BYTES,
-                max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
-                max_members=FULL_BACKUP_MAX_MEMBERS,
-                label="备份包",
-            )
-            try:
-                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-            except Exception as exc:
-                raise PolicyViolation("备份文件缺少有效的 manifest.json") from exc
-            if manifest.get("kind") != "full_backup" or "anima.db" not in zf.namelist():
-                raise PolicyViolation("不是有效的 Anima 全量备份包")
-
-            checksums: dict[str, str] = manifest.get("checksums") or {}
-            for rel, expected in checksums.items():
-                try:
-                    raw = zf.read(rel)
-                except KeyError as exc:
-                    raise PolicyViolation(f"备份包文件缺失：{rel}") from exc
-                if _sha256_bytes(raw) != expected:
-                    raise PolicyViolation(f"备份校验失败（SHA-256 不匹配）：{rel}")
-
-            with tempfile.TemporaryDirectory() as td:
-                stage = Path(td)
-                stage_root = stage.resolve()
-                for name in zf.namelist():
-                    if name == "manifest.json" or name.endswith("/"):
-                        continue
-                    if _is_unsafe_member_name(name):
-                        raise PolicyViolation(f"非法压缩包路径：{name}")
-                    out_p = (stage_root / name).resolve()
-                    if out_p == stage_root or not out_p.is_relative_to(stage_root):
-                        raise PolicyViolation(f"非法压缩包路径：{name}")
-                    if name not in checksums:
-                        raise PolicyViolation(f"备份包含未经校验的文件：{name}")
-                    out_p.parent.mkdir(parents=True, exist_ok=True)
-                    out_p.write_bytes(zf.read(name))
-
-                # Verify SQLite structural integrity before touching destination
-                conn = sqlite3.connect(stage / "anima.db")
-                try:
-                    chk = conn.execute("PRAGMA integrity_check").fetchone()[0]
-                    if chk != "ok":
-                        raise PolicyViolation(f"恢复数据库完整性检查失败：{chk}")
-                finally:
-                    conn.close()
-
-                dst.mkdir(parents=True, exist_ok=True)
-                for suffix in ("", "-wal", "-shm"):
-                    old = dst / f"anima.db{suffix}"
-                    if old.exists():
-                        old.unlink()
-                shutil.copy2(stage / "anima.db", dst / "anima.db")
-                if (stage / "files").is_dir():
-                    if (dst / "files").exists():
-                        shutil.rmtree(dst / "files")
-                    shutil.copytree(stage / "files", dst / "files")
-
-        return {
-            "restored_to": str(dst),
-            "instance_id": manifest.get("instance_id"),
-            "schema_version": manifest.get("schema_version"),
-            "counts": manifest.get("counts", {}),
-        }
+        target = Path(target_dir).expanduser().resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        lock = DirectoryLock(target)
+        lock.acquire()
+        try:
+            if not overwrite and ((target / "anima.db").exists() or (target / "files").exists()):
+                raise PolicyViolation("目标目录包含数据，请选择新目录或显式确认覆盖")
+            with tempfile.TemporaryDirectory(dir=target, prefix="restore-") as temp:
+                stage = Path(temp) / "data"
+                stage.mkdir()
+                meta = self.prepare_restore(Path(archive_path).expanduser().resolve(), stage)
+                recovery.queue(target, secrets.token_hex(16), stage, recovery.fingerprint(stage))
+            if recovery.activate_pending(target) != "complete":
+                raise PolicyViolation("未能切换备份，请检查可用磁盘空间和目录权限")
+            return {**meta, "restored_to": str(target)}
+        finally:
+            lock.release()
 
     # ------------------------------------------------------------------ single-soul .anima bundle export & import
 

@@ -31,6 +31,7 @@ from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
 from anima.core.services.projects import ProjectService
 from anima.core.services.recall import RecallMode, RecallService
+from anima.core.services.recovery import activate_pending, save_before_upgrade
 from anima.core.services.relationships import RelationshipService
 from anima.core.services.souls import SoulService
 from anima.core.services.vectors import VectorService
@@ -88,12 +89,16 @@ class Anima:
         data_dir.mkdir(parents=True, exist_ok=True)
         lock = DirectoryLock(data_dir)
         lock.acquire()
+        db = None
         try:
-            db = Database(data_dir / "anima.db")
-        except Exception:
+            activate_pending(data_dir)
+            db = Database(data_dir / "anima.db", before_upgrade=save_before_upgrade)
+            return cls(data_dir, db, lock, secret_store=secret_store, transport=transport)
+        except BaseException:
+            if db:
+                db.close()
             lock.release()
             raise
-        return cls(data_dir, db, lock, secret_store=secret_store, transport=transport)
 
     def close(self) -> None:
         try:
@@ -120,6 +125,9 @@ class Anima:
             "dormant_memories": q("SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL AND pinned=0 AND activation < 0.25"),
             "documents": q("SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL"),
             "collections": q("SELECT COUNT(*) FROM collections"),
+            "projects": self.db.query_one(
+                "SELECT COUNT(*) FROM namespaces WHERE kind='project' AND owner_principal_id=?", (self.owner_id,)
+            )[0],
             "sessions": q("SELECT COUNT(*) FROM sessions"),
             "events": q("SELECT COUNT(*) FROM raw_events"),
             "import_batches": q("SELECT COUNT(*) FROM import_batches WHERE reverted_at IS NULL"),

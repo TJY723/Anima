@@ -12,6 +12,7 @@ from anima.cli import WEBUI_DIR, default_data_dir
 from anima.core.errors import InstanceLockedError
 from anima.core.instance import Anima
 from anima.server.app import create_app
+from anima.server.security import OwnerAccess
 
 
 class DesktopServer(uvicorn.Server):
@@ -22,28 +23,46 @@ class DesktopServer(uvicorn.Server):
 
 
 def main(port: int) -> int:
-    try:
-        instance = Anima.open(default_data_dir())
-    except InstanceLockedError:
-        return 3
-    with instance:
-        # Headless installations can inject an owner secret through the parent environment.
-        owner = os.environ.get("ANIMA_OWNER_TOKEN") if os.environ.get("ANIMA_NO_BROWSER") == "1" else None
-        app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True, owner_token=owner)
-        server = DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
-                                               access_log=False, server_header=False, proxy_headers=False))
+    closed = threading.Event()
+    restart = threading.Event()
+    # Keep one tray pipe across the hand-off, but never carry over arbitrary browser sessions.
+    owner = os.environ.get("ANIMA_OWNER_TOKEN") if os.environ.get("ANIMA_NO_BROWSER") == "1" else None
+    access = OwnerAccess(owner)
+    server: DesktopServer | None = None
 
-        def watch_parent():
-            try:
-                for request in sys.stdin.buffer:
-                    if request.strip() == b"open":
-                        # stdout is the private, redirected pipe to the tray, never a log.
-                        print("ANIMA_OPEN " + app.state.access.issue_ticket(), flush=True)
-            finally:
+    def watch_parent():
+        try:
+            for request in sys.stdin.buffer:
+                if request.strip() == b"open" and not restart.is_set():
+                    print("ANIMA_OPEN " + access.issue_ticket(), flush=True)
+        finally:
+            closed.set()
+            if server:
                 server.should_exit = True
 
-        threading.Thread(target=watch_parent, daemon=True).start()
-        server.run()
+    def request_restart():
+        restart.set()
+        if server:
+            server.should_exit = True
+
+    threading.Thread(target=watch_parent, daemon=True).start()
+    while not closed.is_set():
+        try:
+            instance = Anima.open(default_data_dir())
+        except InstanceLockedError:
+            return 3
+        with instance:
+            app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True, owner_token=owner,
+                             restart_desktop=request_restart, owner_access=access)
+            server = DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+                                                   access_log=False, server_header=False, proxy_headers=False))
+            if closed.is_set():
+                break
+            restart.clear()
+            server.run()
+            if not restart.is_set():
+                break
+            access = app.state.next_access
     return 0
 
 

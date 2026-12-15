@@ -25,6 +25,7 @@ class OwnerAccess:
     """Process-local, one-time links. The browser keeps its resulting session in one tab."""
 
     def __init__(self, owner_token: str | None = None) -> None:
+        self.generation = secrets.token_urlsafe(16)
         self._owner = (owner_token or "").strip().encode()
         self._tickets: dict[str, float] = {}
         self._sessions: dict[str, float] = {}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Download, PlugZap, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { Check, PlugZap, Plus, RefreshCw, ShieldAlert, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { api, type CostSummary, type EgressEntry, type ModelPreset, type ModelPr
 import { useApp } from "../store";
 import { Callout, Empty, ErrorNote, H2, Loading, Page, Tag, mono, useAction } from "../bits";
 import { fmtTime } from "../labels";
+import Recovery from "./Recovery";
 
 const PURPOSE_LABEL: Record<string, string> = {
   dream_extract: "梦境提取",
@@ -25,7 +26,7 @@ const PURPOSE_LABEL: Record<string, string> = {
 };
 
 export default function Settings() {
-  const { reload, overview } = useApp();
+  const { reload } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
   const [egress, setEgress] = useState<EgressEntry[] | null>(null);
@@ -128,38 +129,18 @@ export default function Settings() {
     }
   };
 
-  if (!cfg) return <Page title="模型与整理设置"><Loading /><ErrorNote error={act.error} /></Page>;
+  if (!cfg) return <Page title="设置与备份"><Loading /><ErrorNote error={act.error} /></Page>;
 
   return (
     <Page
       title="模型与整理设置"
-      desc="配置用于自动提取记忆的模型接口、每日 Token 预算，并审计每一次向外部模型发送的数据记录。API Key 保存在本机凭据库中，不写入数据库。"
+      desc="保管你的记忆库，选择整理模型，查看用量和外发记录。模型密钥单独保存在本机，不随备份导出。"
     >
       <ErrorNote error={act.error} />
 
       {/* 0. Data Sovereignty & Full Backup + Cost Control Strip */}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="surface-card flex flex-col justify-between rounded-2xl border p-5">
-          <div>
-            <div className="flex items-center gap-2 text-[15px] font-medium">
-              <ShieldCheck className="size-4 text-primary" />数据主权与整库完整备份
-            </div>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
-              使用 SQLite 在线一致性快照打包 <code className="font-mono">anima.db</code>、知识库文件及每项 SHA-256 校验，可用于跨机器迁移与灾备恢复。
-            </p>
-            <div className="mt-2 font-mono text-[11px] text-faint">数据目录：{overview.data_dir}</div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => void act.run(() => api.download("/archive/backup", "Anima-" + new Date().toISOString().slice(0, 10) + ".zip"))}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[12.5px] text-background transition-transform active:scale-95"
-            >
-              <Download className="size-3.5" />下载整库备份（.zip）
-            </button>
-            <span className="text-[11.5px] text-faint">CLI 恢复：<code className="font-mono">anima restore &lt;zip&gt;</code></span>
-          </div>
-        </div>
-
+        <Recovery />
         <div className="surface-card flex flex-col justify-between rounded-2xl border p-5">
           <div>
             <div className="flex items-center justify-between gap-2">

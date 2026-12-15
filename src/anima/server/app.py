@@ -11,17 +11,19 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import anima
@@ -44,6 +46,7 @@ from anima.core.services.events import EventIn
 from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
 from anima.core.services.memory_actions import Batch, MemoryActions
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
+from anima.core.services.recovery import RestoreService
 from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
@@ -55,6 +58,19 @@ UPLOAD_TTL = 24 * 3600
 
 
 # ------------------------------------------------------------------ request models
+
+class RestoreSource(BaseModel):
+    upload_id: str | None = Field(None, pattern="^[a-f0-9]{32}$")
+    point_id: str | None = Field(None, pattern="^[a-f0-9]{32}$")
+
+
+class RestoreChoice(BaseModel):
+    preview_id: str = Field(pattern="^[a-f0-9]{32}$")
+
+
+class RestoreConfirm(RestoreChoice):
+    confirm: bool = Field(strict=True)
+
 
 class CharacterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -382,8 +398,11 @@ def create_app(
     background_worker: bool = False,
     allow_remote: bool = False,
     owner_token: str | None = None,
+    restart_desktop: Callable[[], None] | None = None,
+    owner_access: OwnerAccess | None = None,
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
+    restores = RestoreService(jr.archive)
     # Connection receipts are scoped to this process and contain no query or memory text.
     clients: dict[str, dict] = {}
     mcp_dispatcher = McpDispatcher(jr, on_events_logged=(worker.wake if worker else None))
@@ -397,11 +416,13 @@ def create_app(
         finally:
             if worker:
                 worker.stop()
+            restores.close()
 
     # Interactive docs are off: they load scripts from a CDN, which the CSP (and offline use) forbids.
     app = FastAPI(title="Anima", version=anima.__version__, docs_url=None,
                   openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
-    app.state.access = OwnerAccess(owner_token)
+    app.state.access = owner_access or OwnerAccess(owner_token)
+    app.state.next_access = OwnerAccess(owner_token) if restart_desktop else None
     app.add_middleware(
         LocalOnlyGuard,
         allow_remote=allow_remote,
@@ -446,7 +467,10 @@ def create_app(
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": anima.__version__, "remote_mode": allow_remote}
+        data = {"status": "ok", "version": anima.__version__, "remote_mode": allow_remote}
+        if restart_desktop:
+            data["generation"] = app.state.access.generation
+        return data
 
     @app.post("/api/access/exchange")
     def exchange_ticket(body: dict):
@@ -934,23 +958,71 @@ def create_app(
     def create_project_space(body: ProjectNamespaceCreate):
         return jr.create_project_namespace(body.title, body.member_soul_ids, can_write=body.can_write)
 
+    def local_restore() -> None:
+        if allow_remote:
+            raise PermissionDenied("整库恢复仅可从本机管理界面操作")
+
+    def backup_file(point_id: str | None = None):
+        work = tempfile.TemporaryDirectory(prefix="anima-download-")
+        path = Path(work.name) / "backup.zip"
+        try:
+            if point_id:
+                restores.export_point(point_id, path)
+            else:
+                jr.archive.export_full_backup(path)
+        except BaseException:
+            work.cleanup()
+            raise
+        name = "anima-before" if point_id else "anima-backup"
+        return FileResponse(path, filename=f"{name}-{utcnow()[:10]}.zip",
+                            media_type="application/zip", background=BackgroundTask(work.cleanup))
+
     @app.get("/api/archive/backup")
-    async def download_full_backup():
-        import tempfile
+    def download_full_backup():
+        return backup_file()
 
-        def _build() -> bytes:
-            with tempfile.TemporaryDirectory() as td:
-                out_p = Path(td) / "anima-full-backup.zip"
-                jr.archive.export_full_backup(out_p)
-                return out_p.read_bytes()
+    @app.get("/api/archive/points/{point_id}")
+    def download_point(point_id: str):
+        local_restore()
+        return backup_file(point_id)
 
-        data = await asyncio.to_thread(_build)
-        fname = f"anima-backup-{utcnow()[:10]}.zip"
-        return Response(
-            content=data,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
-        )
+    @app.get("/api/archive/restore")
+    def restore_status():
+        local_restore()
+        return {**restores.status(), "auto_restart": restart_desktop is not None}
+
+    @app.post("/api/archive/restore/preview")
+    def preview_restore(body: RestoreSource):
+        local_restore()
+        if bool(body.upload_id) == bool(body.point_id):
+            raise PolicyViolation("请只选择一个备份文件或本机恢复点")
+        if body.point_id:
+            return {**restores.preview(None, body.point_id), "current_counts": jr.stats()}
+        source = uploads / str(body.upload_id)
+        if source.is_symlink():
+            raise PolicyViolation("备份应为普通文件")
+        try:
+            return {**restores.preview(source), "current_counts": jr.stats()}
+        finally:
+            source.unlink(missing_ok=True)
+            source.with_suffix(".name").unlink(missing_ok=True)
+
+    @app.post("/api/archive/restore/cancel")
+    def cancel_restore(body: RestoreChoice):
+        local_restore()
+        restores.cancel(body.preview_id)
+        return {"state": "cancelled"}
+
+    @app.post("/api/archive/restore/confirm")
+    def confirm_restore(body: RestoreConfirm):
+        local_restore()
+        if not body.confirm:
+            raise PolicyViolation("请先确认切换记忆库并保留恢复点")
+        restores.confirm(body.preview_id)
+        reply = {"state": "pending", "auto_restart": restart_desktop is not None}
+        if restart_desktop:
+            reply.update(generation=app.state.next_access.generation, ticket=app.state.next_access.issue_ticket())
+        return JSONResponse(reply, background=BackgroundTask(restart_desktop) if restart_desktop else None)
 
     @app.post("/api/souls/{sid}/channels", status_code=201)
     def bind_soul_channel(sid: str, body: SoulChannelBind):

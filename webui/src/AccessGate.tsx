@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { LockKeyhole } from "lucide-react";
-import { loginWithToken, openSession } from "./access";
+import { loginWithToken, openSession, resumeAfterRestore, type RestartReceipt } from "./access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -12,12 +12,25 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [remote, setRemote] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   useEffect(() => {
     let current = true;
     void initial.then(ok => { if (current) setOpen(ok); });
     const lock = () => { setToken(""); setMessage(""); setOpen(false); };
+    const restart = async (event: Event) => {
+      setRestoring(true);
+      const resumed = await resumeAfterRestore((event as CustomEvent<RestartReceipt>).detail).catch(() => false);
+      if (!current) return;
+      setOpen(resumed); setRestoring(false);
+      if (!resumed) setMessage("未能自动重新连接，请从托盘打开 Anima，在备份与恢复中检查结果。");
+    };
     window.addEventListener("anima-lock", lock);
-    return () => { current = false; window.removeEventListener("anima-lock", lock); };
+    window.addEventListener("anima-restart", restart);
+    return () => {
+      current = false;
+      window.removeEventListener("anima-lock", lock);
+      window.removeEventListener("anima-restart", restart);
+    };
   }, []);
   useEffect(() => {
     if (open !== false) return;
@@ -34,6 +47,13 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       setMessage("无法打开，请检查管理令牌和服务状态。");
     } finally { setBusy(false); }
   };
+  if (restoring) return <main className="anima-shell grid min-h-dvh place-items-center bg-background p-6" role="status">
+    <div className="text-center">
+      <img src="/anima.svg" width={74} height={74} className="soul-mark mx-auto mb-6 motion-safe:animate-pulse" alt="Anima" />
+      <h1 className="text-xl font-medium">正在切换记忆库</h1>
+      <p className="mt-3 text-sm text-muted-foreground">正在保留恢复点并重新打开 Anima，请稍候。</p>
+    </div>
+  </main>;
   if (open === undefined) return null;
   if (open) return children;
   return (

@@ -34,6 +34,32 @@ export async function loginWithToken(value: string) {
   remember(value);
 }
 
+export type RestartReceipt = { auto_restart: boolean; generation?: string; ticket?: string };
+
+export async function resumeAfterRestore({ generation, ticket }: RestartReceipt) {
+  remember("");
+  if (!generation || !ticket) return false;
+  const start = performance.now();
+  while (performance.now() - start < 85000) {
+    await new Promise(resolve => window.setTimeout(resolve, 650));
+    let active = "";
+    try {
+      const health = await fetch("/api/health", { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(2500) });
+      if (health.ok) active = (await health.json()).generation;
+    } catch { continue; }
+    if (active !== generation) continue;
+    const response = await fetch("/api/access/exchange", {
+      method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "X-Anima-Client": "webui" },
+      body: JSON.stringify({ ticket }),
+    });
+    if (!response.ok) return false;
+    remember((await response.json()).session);
+    history.replaceState(null, "", location.pathname + "#/settings");
+    return true;
+  }
+  return false;
+}
+
 // Start exactly once, outside React's development double mount. The short-lived
 // launch ticket is removed before the first route or an external request is read.
 export async function openSession() {

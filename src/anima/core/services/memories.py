@@ -243,25 +243,22 @@ class MemoryService:
                 " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
                 " FROM memories_fts f JOIN memories m ON m.rowid=f.rowid"
                 " JOIN namespaces n ON n.id=m.namespace_id LEFT JOIN principals p ON p.id=n.owner_principal_id"
-                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} LIMIT 120",
+                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} ORDER BY f.rank LIMIT 120",
                 [expr, *params],
             ):
                 candidates[r["id"]] = dict(r)
-        # Skip expensive LIKE fallback whenever trigram already yielded a strong candidate pool.
-        if len(candidates) < max(6, limit * 2):
-            like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
-            if len(candidates) < limit:
-                like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
-            for term in list(dict.fromkeys(like_terms))[:8]:
-                for r in self.db.query(
-                    "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
-                    " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
-                    " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
-                    f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE m.content LIKE ? AND {' AND '.join(where)}"
-                    " LIMIT 80",
-                    [f"%{term}%", *params],
-                ):
-                    candidates.setdefault(r["id"], dict(r))
+        for words in textsearch.short_matches(query, candidates, max_terms=8):
+            condition = " AND ".join("instr(lower(m.content),?)>0" if word.isascii() else
+                                     "instr(m.content,?)>0" for word in words)
+            for r in self.db.query(
+                "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
+                " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
+                " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
+                f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE {condition} AND {' AND '.join(where)}"
+                " ORDER BY m.rowid DESC LIMIT 80",
+                [*words, *params],
+            ):
+                candidates.setdefault(r["id"], dict(r))
 
         hits = []
         for row in candidates.values():
@@ -279,7 +276,7 @@ class MemoryService:
                 "status": f"{row['realm']} / {row['epistemic']} / {row['temporal']}",
             }
             hits.append(row)
-        hits.sort(key=lambda h: h["score"], reverse=True)
+        hits.sort(key=lambda h: (h["score"], h["updated_at"], h["id"]), reverse=True)
         hits = hits[:limit]
         if log_access:
             self.log_recall(reader_id, hits)

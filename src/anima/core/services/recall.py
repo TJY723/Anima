@@ -613,20 +613,29 @@ class RecallService:
             vmarks = ",".join("?" * len(allowed_visibilities))
             vis_cond = f" AND m.visibility IN ({vmarks})"
             params.extend(allowed_visibilities)
+        where = f"m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired'{vis_cond}"
+        allowed_ids = self.db.query(
+            "SELECT m.id FROM memories m JOIN embeddings e ON e.target_kind='memory' AND e.target_id=m.id"
+            f" WHERE e.model_key=? AND {where}", [mk, *params])
+        sem_scores = self.vectors.score_candidates("memory", q_arr, mk, (r["id"] for r in allowed_ids))
+        best = [(mid, sim) for mid, sim in sorted(sem_scores.items(), key=lambda kv: -kv[1])
+                if sim >= 0.25][:max(limit * 2, 24)]
+        if not best:
+            return base_hits
+        # Fetch text only for the top matches, checking visibility and deletion again.
         allowed_rows = self.db.query(
             "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
             " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
             " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
             " LEFT JOIN principals p ON p.id=n.owner_principal_id"
-            f" WHERE m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired'{vis_cond} LIMIT 2000",
-            params,
+            f" WHERE {where} AND m.id IN ({','.join('?' * len(best))})",
+            [*params, *(mid for mid, _ in best)],
         )
         allowed_map = {r["id"]: dict(r) for r in allowed_rows}
-        sem_scores = self.vectors.score_candidates("memory", q_arr, mk, allowed_map.keys())
 
         by_id: dict[str, dict[str, Any]] = {h["id"]: h for h in base_hits}
-        for mid, sim in sorted(sem_scores.items(), key=lambda kv: kv[1], reverse=True)[:max(limit * 2, 24)]:
-            if sim < 0.25:
+        for mid, sim in best:
+            if mid not in allowed_map:
                 continue
             row = by_id.get(mid)
             if row is None:
@@ -665,21 +674,20 @@ class RecallService:
                 " s.title AS session_title, s.platform, s.character_id, s.channel_label"
                 " FROM raw_events_fts f JOIN raw_events e ON e.rowid=f.rowid"
                 " JOIN sessions s ON s.id=e.session_id"
-                f" WHERE raw_events_fts MATCH ? AND e.session_id IN ({marks}) LIMIT 200",
+                f" WHERE raw_events_fts MATCH ? AND e.session_id IN ({marks}) ORDER BY f.rank LIMIT 200",
                 [expr, *session_ids],
             ):
                 candidates.setdefault(r["id"], dict(r))
 
-        like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
-        if len(candidates) < limit * 3:
-            like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
-        for term in list(dict.fromkeys(like_terms))[:12]:
+        for words in textsearch.short_matches(query, candidates, max_terms=12):
+            condition = " AND ".join("instr(lower(e.content),?)>0" if word.isascii() else
+                                     "instr(e.content,?)>0" for word in words)
             for r in self.db.query(
                 "SELECT e.rowid AS _rowid, e.id, e.session_id, e.role, e.content, e.occurred_at,"
                 " s.title AS session_title, s.platform, s.character_id, s.channel_label"
                 " FROM raw_events e JOIN sessions s ON s.id=e.session_id"
-                f" WHERE e.content LIKE ? AND e.session_id IN ({marks}) LIMIT 100",
-                [f"%{term}%", *session_ids],
+                f" WHERE {condition} AND e.session_id IN ({marks}) LIMIT 100",
+                [*words, *session_ids],
             ):
                 candidates.setdefault(r["id"], dict(r))
 

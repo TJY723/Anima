@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import threading
 from array import array
 from typing import Any, Iterable, Literal
 
@@ -53,8 +52,6 @@ class VectorService:
     def __init__(self, db: Database, gateway: ModelGateway) -> None:
         self.db = db
         self.gateway = gateway
-        self._lock = threading.RLock()
-        self._cache: dict[tuple[str, str], dict[str, array]] = {}
 
     def stats(self) -> dict[str, Any]:
         mk = self.gateway.embedding_model_key()
@@ -125,7 +122,18 @@ class VectorService:
             )
             now = utcnow()
             with self.db.tx() as c:
-                for (tid, _, ch), vec in zip(batch, vectors, strict=False):
+                for (tid, _, ch), vec in zip(batch, vectors, strict=True):
+                    live_query = {
+                        "memory": "SELECT content FROM memories WHERE id=? AND deleted_at IS NULL",
+                        "chunk": ("SELECT c.content FROM chunks c JOIN document_versions v ON v.id=c.document_version_id"
+                                  " JOIN documents d ON d.id=v.document_id WHERE c.id=? AND d.deleted_at IS NULL"
+                                  " AND d.current_version=v.version"),
+                        "event": "SELECT content FROM raw_events WHERE id=?",
+                    }[target_kind]
+                    latest = c.execute(live_query, (tid,)).fetchone()
+                    if not latest or _content_hash(latest[0].strip()) != ch:
+                        skipped += 1
+                        continue
                     c.execute(
                         "INSERT INTO embeddings(target_kind, target_id, model_key, dims, vector_blob,"
                         " content_hash, updated_at) VALUES (?,?,?,?,?,?,?)"
@@ -135,8 +143,6 @@ class VectorService:
                         (target_kind, tid, used_mk, len(vec), pack_unit_vector(vec), ch, now),
                     )
                     indexed += 1
-            with self._lock:
-                self._cache.pop((target_kind, used_mk), None)
         return {"indexed": indexed, "skipped": skipped}
 
     def reindex_all(self) -> dict[str, Any]:
@@ -178,34 +184,22 @@ class VectorService:
         except ModelGatewayError:
             return None
 
-    def _load_bucket(self, target_kind: TargetKind, model_key: str) -> dict[str, array]:
-        key = (target_kind, model_key)
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached is not None:
-                return cached
-        rows = self.db.query(
-            "SELECT target_id, vector_blob FROM embeddings WHERE target_kind=? AND model_key=?",
-            (target_kind, model_key),
-        )
-        bucket = {r["target_id"]: unpack_vector(r["vector_blob"]) for r in rows}
-        with self._lock:
-            self._cache[key] = bucket
-        return bucket
-
     def score_candidates(self, target_kind: TargetKind, query_vec: array, model_key: str,
                          allowed_ids: Iterable[str]) -> dict[str, float]:
         ids = list(dict.fromkeys(allowed_ids))
         if not ids:
             return {}
-        bucket = self._load_bucket(target_kind, model_key)
+        # The database is authoritative. Decode only vectors for currently readable records.
         scores: dict[str, float] = {}
-        for tid in ids:
-            vec = bucket.get(tid)
-            if vec is not None:
-                sim = dot(query_vec, vec)
+        for start in range(0, len(ids), 400):
+            part = ids[start:start + 400]
+            rows = self.db.query(
+                "SELECT target_id,vector_blob FROM embeddings WHERE target_kind=? AND model_key=?"
+                f" AND target_id IN ({','.join('?' * len(part))})", [target_kind, model_key, *part])
+            for row in rows:
+                sim = dot(query_vec, unpack_vector(row["vector_blob"]))
                 if sim > 0:
-                    scores[tid] = round(sim, 4)
+                    scores[row["target_id"]] = round(sim, 4)
         return scores
 
     def delete_for(self, target_kind: TargetKind, target_ids: Iterable[str]) -> None:
@@ -218,6 +212,3 @@ class VectorService:
                 marks = ",".join("?" * len(batch))
                 c.execute(f"DELETE FROM embeddings WHERE target_kind=? AND target_id IN ({marks})",
                           [target_kind, *batch])
-        with self._lock:
-            for k in [k for k in self._cache if k[0] == target_kind]:
-                self._cache.pop(k, None)

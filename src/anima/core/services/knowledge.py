@@ -383,21 +383,20 @@ class KnowledgeService:
                 "SELECT c.id, c.ordinal, c.content, c.token_count, d.id AS document_id, d.title AS document_title,"
                 " col.id AS collection_id, col.title AS collection_title"
                 f" FROM chunks_fts f JOIN chunks c ON c.rowid=f.rowid {base_join}"
-                f" WHERE chunks_fts MATCH ? AND {base_where} LIMIT 300",
+                f" WHERE chunks_fts MATCH ? AND {base_where} ORDER BY f.rank LIMIT 300",
                 [expr, *scope],
             ):
                 candidates.setdefault(r["id"], dict(r))
 
-        like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
-        if len(candidates) < limit * 3:
-            like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
-        for term in list(dict.fromkeys(like_terms))[:16]:
+        for words in textsearch.short_matches(query, candidates, max_terms=16):
+            condition = " AND ".join("instr(lower(c.content),?)>0" if word.isascii() else
+                                     "instr(c.content,?)>0" for word in words)
             for r in self.db.query(
                 "SELECT c.id, c.ordinal, c.content, c.token_count, d.id AS document_id, d.title AS document_title,"
                 " col.id AS collection_id, col.title AS collection_title"
                 f" FROM chunks c {base_join}"
-                f" WHERE c.content LIKE ? AND {base_where} LIMIT 150",
-                [f"%{term}%", *scope],
+                f" WHERE {condition} AND {base_where} LIMIT 150",
+                [*words, *scope],
             ):
                 candidates.setdefault(r["id"], dict(r))
 
@@ -405,17 +404,21 @@ class KnowledgeService:
         sem_scores: dict[str, float] = {}
         if query_vec is not None:
             q_arr, mk = query_vec
-            all_allowed = self.db.query(
-                "SELECT DISTINCT c.id, c.ordinal, c.content, c.token_count, d.id AS document_id,"
-                " d.title AS document_title, col.id AS collection_id, col.title AS collection_title"
-                f" FROM chunks c {base_join} WHERE {base_where} LIMIT 2000",
-                scope,
-            )
-            allowed_map = {r["id"]: dict(r) for r in all_allowed}
-            sem_scores = self.vectors.score_candidates("chunk", q_arr, mk, allowed_map.keys())
-            for cid, sim in sorted(sem_scores.items(), key=lambda kv: kv[1], reverse=True)[:max(limit * 3, 25)]:
-                if sim >= 0.25:
-                    candidates.setdefault(cid, allowed_map[cid])
+            allowed = self.db.query(
+                f"SELECT DISTINCT c.id FROM chunks c {base_join}"
+                " JOIN embeddings e ON e.target_kind='chunk' AND e.target_id=c.id"
+                f" WHERE e.model_key=? AND {base_where}", [mk, *scope])
+            sem_scores = self.vectors.score_candidates("chunk", q_arr, mk, (r["id"] for r in allowed))
+            best = [cid for cid, sim in sorted(sem_scores.items(), key=lambda kv: -kv[1])
+                    if sim >= 0.25][:max(limit * 3, 25)]
+            if best:
+                for row in self.db.query(
+                    "SELECT c.id, c.ordinal, c.content, c.token_count, d.id AS document_id,"
+                    " d.title AS document_title, col.id AS collection_id, col.title AS collection_title"
+                    f" FROM chunks c {base_join} WHERE {base_where} AND c.id IN ({','.join('?' * len(best))})",
+                    [*scope, *best],
+                ):
+                    candidates.setdefault(row["id"], dict(row))
 
         hits: list[dict[str, Any]] = []
         for cid, row in candidates.items():

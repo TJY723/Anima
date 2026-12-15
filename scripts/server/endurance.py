@@ -10,6 +10,7 @@ import secrets
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -169,6 +170,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=20)
     parser.add_argument("--interval", type=int, default=5)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--offline-zip", type=Path, help="Trusted offline ZIP with image already loaded locally")
     args = parser.parse_args()
     if not (1 <= args.seconds <= 86400 and 1 <= args.interval <= 600):
         parser.error("Invalid duration or interval")
@@ -191,7 +193,15 @@ def main():
 
     report("starting")
     try:
-        with isolated() as (compose, client):
+        with ExitStack() as resources:
+            directory = None
+            if args.offline_zip:
+                from distribution_smoke import unpack
+
+                base = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="anima-offline-")))
+                directory = unpack(args.offline_zip, base.resolve())
+                info["image"] = (directory / "deploy/image-id.txt").read_text("ascii").strip()
+            compose, client = resources.enter_context(isolated(directory))
             result = asyncio.run(exercise(args, compose, client, report))
     except BaseException as exc:
         report("failed", error_type=type(exc).__name__)

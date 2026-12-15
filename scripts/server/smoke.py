@@ -37,13 +37,14 @@ def docker(*args: str, env: dict | None = None, data: bytes = b"", expect: int =
 
 
 @contextmanager
-def isolated():
+def isolated(offline: Path | None = None):
     name = "anima-check-" + secrets.token_hex(8)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(os.environ, ANIMA_PORT=str(port), COMPOSE_DISABLE_ENV_FILE="1")
-    args = ["compose", "-f", "compose.yaml", "-p", name]
+    manifest = str(offline / "compose.yaml") if offline else "compose.yaml"
+    args = ["compose", "-f", manifest, "-p", name]
 
     def compose(*action, **kwargs):
         return docker(*args, *action, env=env, **kwargs)
@@ -56,8 +57,15 @@ def isolated():
     assert app["read_only"] and app["cap_drop"] == ["ALL"]
     [binding] = app["ports"]
     assert binding["host_ip"] == "127.0.0.1" and str(binding["published"]) == str(port)
+    if offline:
+        assert app["pull_policy"] == "never" and "build" not in app
+        expected = (offline / "deploy/image-id.txt").read_text("ascii").strip()
+        actual = docker("image", "inspect", "--format", "{{.Id}}", app["image"]).decode().strip()
+        if actual != expected:
+            raise RuntimeError("Load the matching offline image before running this test.")
     try:
-        compose("build")
+        if not offline:
+            compose("build")
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=15) as client:
             yield compose, client
     finally:

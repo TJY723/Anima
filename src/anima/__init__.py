@@ -3,4 +3,4 @@
 from anima.core.instance import Anima
 
 __all__ = ["Anima"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"

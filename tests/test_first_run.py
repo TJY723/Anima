@@ -165,3 +165,37 @@ def test_capsule_review_only_lists_active_memories_from_the_chosen_spaces(isolat
         assert c.get(path, params=params).json()["memory_count"] == 1
         a.agents.archive(app["id"])
         assert c.get(path, params=params).status_code == 404
+
+
+def test_connection_receipt_belongs_to_current_managed_token(isolated):
+    app, home = isolated
+    base = "http://127.0.0.1:9876"
+    with owner_client(app, base_url=base, headers={"X-Anima-Client": "webui"}) as c:
+        def current_config():
+            return tomllib.loads((home / ".codex/config.toml").read_text())["mcp_servers"]["anima"]
+
+        def receipts():
+            return c.get("/api/first-run/progress").json()["clients"]
+
+        path = "/api/vessels/codex/infuse"
+        payload = {"server_url": base, "share_global": True}
+        agent = c.post(path, json=payload).json()["agent"]
+        manual = app.agents.issue_token(agent["id"], label="other machine")
+        first = current_config()
+        app.memories.add(app.owner_id, app.global_namespace_id, "喜欢冰茶")
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "recall_memory", "arguments": {"query": "冰茶", "mode": "eco"}}}
+        other = {"Authorization": "Bearer " + manual["token"]}
+        assert c.post(first["url"], headers=other, json=body).json()["result"]["structuredContent"]["about_me"]
+        assert "codex" not in receipts()
+        assert c.post(first["url"], headers=first["http_headers"], json=body).is_success
+        assert receipts()["codex"]["recalled"]
+        assert c.delete("/api/tokens/" + manual["id"]).is_success
+        assert receipts()["codex"]["recalled"]
+
+        assert c.post(path, json=payload).is_success
+        assert "codex" not in receipts()
+        assert c.post(first["url"], headers=first["http_headers"], json=body).status_code == 401
+        second = current_config()
+        assert c.post(second["url"], headers=second["http_headers"], json=body).is_success
+        assert receipts()["codex"]["recalled"]

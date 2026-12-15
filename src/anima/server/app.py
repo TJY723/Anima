@@ -405,8 +405,34 @@ def create_app(
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
     restores = RestoreService(jr.archive)
-    # Connection receipts are scoped to this process and contain no query or memory text.
-    clients: dict[str, dict] = {}
+    # Only the managed token can verify the local connection. Another machine
+    # can legitimately have its own token for the same application identity.
+    clients: dict[str, tuple[str, bool]] = {}
+
+    def record_receipt(agent: str, token_id: str, recalled: bool | None) -> None:
+        with jr.db.tx() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM managed_connections m JOIN app_tokens t ON t.id=m.token_id"
+                " WHERE m.client_id=? AND m.token_id=? AND t.revoked_at IS NULL", (agent, token_id)
+            ).fetchone():
+                return
+            previous = clients.get(agent)
+            if recalled is not None or not previous or previous[0] != token_id:
+                clients[agent] = (token_id, bool(recalled))
+
+    def connection_receipts() -> dict:
+        current = clients.copy()
+        if not current:
+            return {}
+        managed = jr.db.query(
+            "SELECT client_id,token_id FROM managed_connections m JOIN app_tokens t ON t.id=m.token_id"
+            " WHERE t.revoked_at IS NULL"
+        )
+        return {
+            agent: {"connected": True, "recalled": current[agent][1]}
+            for agent, tid in managed if agent in current and current[agent][0] == tid
+        }
+
     mcp_dispatcher = McpDispatcher(jr, on_events_logged=(worker.wake if worker else None))
 
     @asynccontextmanager
@@ -623,9 +649,7 @@ def create_app(
 
     @app.delete("/api/agents/{aid}")
     def archive_agent(aid: str):
-        slug = jr.agents.get(aid)["slug"]
         jr.agents.archive(aid)
-        clients.pop(slug, None)
         return {"archived": aid}
 
     @app.post("/api/agents/{aid}/reactivate")
@@ -642,10 +666,7 @@ def create_app(
 
     @app.delete("/api/tokens/{tid}")
     def revoke_token(tid: str):
-        principal = jr.db.query_one("SELECT slug FROM app_tokens JOIN agents ON principal_id = agents.id WHERE app_tokens.id=?", (tid,))
         jr.agents.revoke_token(tid)
-        if principal:
-            clients.pop(principal["slug"], None)
         return {"revoked": tid}
 
     # ---------- vessels (local discovery, one-click infusion & Soul Capsule)
@@ -668,7 +689,7 @@ def create_app(
             "preferences": counts[1] or 0, "shared": counts[2] or 0, "pending": status["pending_candidates"],
             "configured": status["configured"], "running": status["running"], "paused": status["policy"]["paused"],
             "queued": status["active_jobs"], "automatic": status["policy"]["auto_extract"],
-            "failed": bool(latest and latest[0] == "failed"), "clients": clients.copy(),
+            "failed": bool(latest and latest[0] == "failed"), "clients": connection_receipts(),
         }
 
     @app.get("/api/vessels/detect")
@@ -679,7 +700,6 @@ def create_app(
     def infuse_vessel(vid: str, body: VesselInfuseRequest, request: Request):
         if allow_remote or (not body.token and body.server_url.rstrip("/") != str(request.base_url).rstrip("/")):
             raise PolicyViolation("自动连接只能从当前本机 Anima 发起。远程客户端请使用手动连接。")
-        clients.pop(vid, None)
         return jr.vessels.infuse(
             vid,
             server_url=body.server_url,
@@ -692,9 +712,7 @@ def create_app(
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
         if allow_remote:
             raise PolicyViolation("请在客户端本机解除自动连接。")
-        result = jr.vessels.uninfuse(vid, config_path_override=body.config_path)
-        clients.pop(vid, None)
-        return result
+        return jr.vessels.uninfuse(vid, config_path_override=body.config_path)
 
     @app.get("/api/vessels/capsule")
     def vessel_capsule(principal_id: str | None = None, limit: int = Query(12, ge=1, le=40)):
@@ -1355,10 +1373,11 @@ def create_app(
             if result and not result.get("isError"):
                 params = payload.get("params") or {}
                 if payload.get("method") == "initialize":
-                    clients.setdefault(agent, {"connected": True, "recalled": False})
+                    await asyncio.to_thread(record_receipt, agent, tp["id"], None)
                 elif payload.get("method") == "tools/call" and params.get("name") == "recall_memory":
                     data = result.get("structuredContent") or {}
-                    clients[agent] = {"connected": True, "recalled": bool(data.get("about_me") or data.get("own_memories"))}
+                    recalled = bool(data.get("about_me") or data.get("own_memories"))
+                    await asyncio.to_thread(record_receipt, agent, tp["id"], recalled)
         headers = {"Mcp-Session-Id": new_sid} if new_sid else {}
         if resp is None:
             return Response(status_code=202, headers=headers)

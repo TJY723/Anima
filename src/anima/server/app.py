@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import re
 import secrets
 import tempfile
 import time
@@ -57,6 +58,14 @@ from anima.server.security import OWNER_HEADER, LocalOnlyGuard, OwnerAccess, ext
 
 MAX_UPLOAD = 512 * 1024 * 1024
 UPLOAD_TTL = 24 * 3600
+
+
+class _ImportProgress:
+    # Publish the two numbers together. Do not store text, filenames or a second copy of the upload.
+    counts = (0, 0)
+
+    def report(self, processed: int, total: int) -> None:
+        self.counts = (processed, total)
 
 
 # ------------------------------------------------------------------ request models
@@ -471,6 +480,7 @@ def create_app(
     uploads = jr.data_dir / "tmp" / "uploads"
     uploads.mkdir(parents=True, exist_ok=True)
     _sweep(uploads)
+    active_imports: dict[str, _ImportProgress] = {}
 
     @app.exception_handler(AnimaError)
     async def _core_error(_: Request, exc: AnimaError):
@@ -1519,23 +1529,56 @@ def create_app(
         upload_id = secrets.token_hex(16)
         path = uploads / upload_id
         size = 0
-        with path.open("wb") as f:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_UPLOAD:
-                    f.close()
-                    path.unlink(missing_ok=True)
-                    raise HTTPException(413, "文件超过 512 MB")
-                f.write(chunk)
-        (uploads / f"{upload_id}.name").write_text(Path(filename).name, encoding="utf-8")
+        created = complete = False
+        try:
+            with path.open("xb") as f:
+                created = True
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD:
+                        raise HTTPException(413, "文件超过 512 MB")
+                    f.write(chunk)
+            (uploads / f"{upload_id}.name").write_text(Path(filename).name, encoding="utf-8")
+            complete = True
+        except OSError as exc:
+            raise HTTPException(507, "无法保存临时文件，请检查剩余磁盘空间与写入权限。") from exc
+        finally:
+            if created and not complete:
+                _discard_upload(upload_id)
         return {"upload_id": upload_id, "size": size, "filename": Path(filename).name}
 
+    def _discard_upload(upload_id: str) -> None:
+        if not re.fullmatch("[0-9a-f]{32}", upload_id):
+            raise HTTPException(422, "上传编号格式无效")
+        for path in (uploads / upload_id, uploads / f"{upload_id}.name"):
+            path.unlink(missing_ok=True)
+
+    @app.delete("/api/uploads/{upload_id}")
+    async def discard_upload(upload_id: str):
+        if upload_id in active_imports:
+            raise Conflict("文件正在导入，请等待保存完成。")
+        try:
+            _discard_upload(upload_id)
+        except OSError as exc:
+            raise Conflict("暂时无法移除预览副本，请稍后重试。") from exc
+        return {"discarded": True}
+
+    @app.get("/api/imports/progress/{upload_id}")
+    async def import_progress(upload_id: str):
+        status = active_imports.get(upload_id)
+        if not status:
+            return {"active": False}
+        processed, total = status.counts
+        return {"active": True, "processed": processed, "total": total}
+
     def _read_upload(upload_id: str) -> tuple[bytes, str]:
-        if not upload_id.isalnum() or not (uploads / upload_id).is_file():
-            raise HTTPException(404, "上传的文件不存在或已过期，请重新选择文件")
-        name_file = uploads / f"{upload_id}.name"
-        name = name_file.read_text(encoding="utf-8") if name_file.exists() else ""
-        return (uploads / upload_id).read_bytes(), name
+        if re.fullmatch("[0-9a-f]{32}", upload_id):
+            try:
+                name = (uploads / f"{upload_id}.name").read_text(encoding="utf-8")
+                return (uploads / upload_id).read_bytes(), name
+            except FileNotFoundError:
+                pass
+        raise HTTPException(404, "上传的文件不存在或已过期，请重新选择文件")
 
     @app.post("/api/imports/preview")
     async def import_preview(body: ImportRequest):
@@ -1544,12 +1587,21 @@ def create_app(
 
     @app.post("/api/imports", status_code=201)
     async def import_run(body: ImportRequest):
-        data, name = await asyncio.to_thread(_read_upload, body.upload_id)
-        result = await asyncio.to_thread(jr.imports.run, data, name, fmt=body.format,
-                                         character_id=body.character_id, speaker_roles=body.speaker_roles,
-                                         learn_relationship=body.learn_relationship)
-        for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
-            p.unlink(missing_ok=True)
+        if body.upload_id in active_imports:
+            raise Conflict("同一份文件正在导入，请等待保存完成。")
+        status = active_imports[body.upload_id] = _ImportProgress()
+        try:
+            data, name = await asyncio.to_thread(_read_upload, body.upload_id)
+            result = await asyncio.to_thread(
+                jr.imports.run, data, name, fmt=body.format, character_id=body.character_id,
+                speaker_roles=body.speaker_roles, learn_relationship=body.learn_relationship, on_progress=status.report,
+            )
+            try:
+                _discard_upload(body.upload_id)
+            except OSError:
+                result["warnings"].append("记录已保存，临时副本未能立即移除。应用下次启动时会尝试清理过期副本。")
+        finally:
+            active_imports.pop(body.upload_id, None)
         if worker and result.get("inserted", 0) > 0:
             worker.wake()
         return result

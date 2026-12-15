@@ -47,16 +47,18 @@ class Correction(BaseModel):
         return self
 
 
-def observe(c: sqlite3.Connection, person: str, soul: str, event_id: str) -> None:
-    """Called in the raw event transaction for a new, attributed direct message only."""
+def observe(c: sqlite3.Connection, person: str, soul: str, source_id: str, *, batch: bool = False) -> None:
+    """Use only new, attributed messages inside the same transaction as ingestion."""
+    match = "e.import_batch_id=?" if batch else "e.id=?"
     c.execute("INSERT OR IGNORE INTO relationship_settings(person_id,soul_id) VALUES (?,?)", (person, soul))
     c.execute(
         "INSERT INTO relationship_sources(event_id,person_id,soul_id,spoken_at)"
         " SELECT e.id,r.person_id,r.soul_id,CASE WHEN e.time_estimated AND e.import_batch_id IS NOT NULL THEN 0"
         " ELSE COALESCE(julianday(e.occurred_at), julianday(e.ingested_at)) END"
-        " FROM relationship_settings r JOIN raw_events e ON e.id=?"
-        " WHERE r.person_id=? AND r.soul_id=? AND r.paused=0",
-        (event_id, person, soul),
+        f" FROM relationship_settings r JOIN raw_events e ON {match}"
+        " WHERE r.person_id=? AND r.soul_id=? AND r.paused=0"
+        " AND e.role='user' AND e.sender_principal_id=r.person_id ORDER BY e.rowid",
+        (source_id, person, soul),
     )
 
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from dataclasses import dataclass
-from typing import Any, Iterable
+from itertools import islice
+from typing import Any, Callable, Iterable
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
@@ -72,7 +74,7 @@ class EventService:
     def ingest(self, platform: str, external_session_id: str, events: Iterable[EventIn], *,
                character_id: str | None = None, import_kind: str | None = None,
                source_name: str = "", import_batch_id: str | None = None, title: str = "",
-               direct_soul_id: str | None = None) -> IngestResult:
+               direct_soul_id: str | None = None, on_progress: Callable[[int], None] | None = None) -> IngestResult:
         """Insert events; duplicates (same platform message id, or same content+time in session) are skipped.
 
         Pass ``import_kind`` to open a one-off batch, or ``import_batch_id`` to add to an existing one.
@@ -88,22 +90,31 @@ class EventService:
                 if (source["character_id"] != character_id or source["namespace_id"] is not None
                         or (source["soul_id"] and source["soul_id"] != character_id)):
                     raise PolicyViolation("这段记录已归属其他角色，请选择原角色，或先核对先前的导入。")
-            for ev in events:
-                event_id = new_id("event")
-                cur = c.execute(
-                    "INSERT OR IGNORE INTO raw_events(id, session_id, platform, external_event_id,"
-                    " sender_principal_id, role, content, occurred_at, ingested_at, content_hash, import_batch_id,"
-                    " time_estimated, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (event_id, sid, platform, ev.external_event_id, ev.sender_principal_id, ev.role,
-                     ev.content, ev.occurred_at, now, content_hash(ev.role, ev.content), batch_id,
-                     int(ev.time_estimated), ev.seq),
-                )
-                if cur.rowcount:
-                    inserted += 1
-                    if direct_soul_id and ev.role == "user" and ev.sender_principal_id and ev.content.strip():
-                        observe(c, ev.sender_principal_id, direct_soul_id, event_id)
-                else:
-                    duplicates += 1
+            # Amortize full-text trigger overhead for imports without relaxing uniqueness
+            # checks. Real-time speakers still need the exact id of each accepted message.
+            cols = ("id,session_id,platform,external_event_id,sender_principal_id,role,content,"
+                    "occurred_at,ingested_at,content_hash,import_batch_id,time_estimated,seq")
+            block = 1
+            if batch_id and not direct_soul_id:
+                block = min(250, max(1, c.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // 13))
+            stream = iter(events)
+            while chunk := list(islice(stream, block)):
+                values = []
+                for ev in chunk:
+                    event_id = new_id("event")
+                    values.extend((event_id, sid, platform, ev.external_event_id, ev.sender_principal_id, ev.role,
+                                   ev.content, ev.occurred_at, now, content_hash(ev.role, ev.content), batch_id,
+                                   int(ev.time_estimated), ev.seq))
+                slots = ",".join(["(?,?,?,?,?,?,?,?,?,?,?,?,?)"] * len(chunk))
+                count = c.execute(f"INSERT OR IGNORE INTO raw_events({cols}) VALUES {slots}", values).rowcount
+                inserted += count
+                duplicates += len(chunk) - count
+                if direct_soul_id and count:
+                    [message] = chunk
+                    if message.role == "user" and message.sender_principal_id and message.content.strip():
+                        observe(c, message.sender_principal_id, direct_soul_id, values[0])
+                if on_progress:
+                    on_progress(inserted + duplicates)
         if own_batch:
             self.set_batch_stats(batch_id, {"inserted": inserted, "duplicates": duplicates})
         return IngestResult(sid, inserted, duplicates, batch_id)
@@ -236,6 +247,8 @@ class EventService:
     def window(self, session_id: str, owner_id: str, *, anchor: str | None = None, offset: int = 0,
                limit: int = 60, context: bool = False) -> dict[str, Any]:
         """Open an exact source, including in long or undated conversations."""
+        if not 1 <= limit <= 100 or offset < 0:
+            raise PolicyViolation("请检查查看原文的分页范围。")
         with self.db.tx() as conn:
             if not conn.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
                 raise NotFound("找不到这段对话，可能已撤销导入。")

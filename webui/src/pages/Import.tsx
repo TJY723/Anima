@@ -118,6 +118,35 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
   );
 }
 
+type ImportStatus = { active: false } | { active: true; processed: number; total: number };
+
+function Saving({ id }: { id: string }) {
+  const [status, setStatus] = useState<ImportStatus>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function update() {
+      try {
+        const value = await api.get<ImportStatus>("/imports/progress/" + id);
+        if (active) { setStatus(value); setError(false); }
+      } catch { if (active) setError(true); }
+      if (active) timer = setTimeout(update, document.hidden ? 2500 : 500);
+    }
+    timer = setTimeout(update, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [id]);
+  const counts = status?.active && status.total > 0 ? status : undefined;
+  return <div className="memory-meter compact w-full" role="status">
+    <strong>{error ? "进度暂时不可用，正在重连…" : !counts ? "正在核对文件…" :
+      counts.processed === counts.total ? "已核对全部消息，正在完成保存…" :
+      <>已处理 {counts.processed.toLocaleString()} / {counts.total.toLocaleString()} 条消息</>}</strong>
+    <progress aria-label="导入原文进度"
+      max={counts?.total} value={counts?.processed}/>
+    <span className="text-muted-foreground">正在本机去重并保存原文，请保持 Anima 运行。</span>
+  </div>;
+}
+
 export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
   upload: Upload;
   onCancel: () => void;
@@ -146,11 +175,19 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
   const assistants = p?.speakers.filter((s) => roleOf(s.name, s.suggested) === "assistant").length ?? 0;
   const canLearn = charId !== "none" && assistants === 1 && p?.speakers.length === 2 &&
     p.speakers.some(s => roleOf(s.name, s.suggested) === "user");
+  const [writing, setWriting] = useState(false);
+  const cancel = async () => {
+    if (act.busy) return;
+    const discarded = await act.run(() => api.del("/uploads/" + upload.upload_id));
+    if (discarded) onCancel();
+  };
   const run = async () => {
     if (!p || act.busy) return;
+    setWriting(true);
     const speaker_roles = Object.fromEntries(p.speakers.map((s) => [s.name, roleOf(s.name, s.suggested)]));
     onBusyChange?.(true);
     const r = await act.run(() => api.post<ImportResult>("/imports", { upload_id: upload.upload_id, format: p.format, character_id: charId === "none" ? null : charId, speaker_roles, learn_relationship: canLearn && learn }));
+    setWriting(false);
     onBusyChange?.(false);
     if (r) onDone(r);
   };
@@ -169,7 +206,8 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
       <ErrorNote error={previewError} />
       {!p && <>
         {!previewError && <Loading>正在分析文件……</Loading>}
-        <Button className="mt-4" variant="outline" onClick={onCancel}>重新选择文件</Button>
+        <ErrorNote error={act.error}/>
+        <Button className="mt-4" variant="outline" disabled={act.busy} onClick={() => void cancel()}>重新选择文件</Button>
       </>}
       {p && (<>
         <div className={cn(mono, "mt-3 flex flex-wrap gap-x-5 text-[12px] text-muted-foreground")}>
@@ -226,9 +264,10 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
           </div>
         </>)}
         <ErrorNote error={act.error} />
+        {writing && <Saving id={upload.upload_id}/>}
         <div className="mt-6 flex flex-wrap gap-2">
           <Button disabled={act.busy} onClick={() => void run()}>{act.busy ? "导入中……" : `导入 ${p.message_count} 条消息`}</Button>
-          <Button disabled={act.busy} variant="outline" onClick={onCancel}>取消</Button>
+          <Button disabled={act.busy} variant="outline" onClick={() => void cancel()}>取消</Button>
         </div>
       </>)}
     </div>

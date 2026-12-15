@@ -1,0 +1,203 @@
+"""Bounded Compose soak with disposable accounts, a real adapter and no external model."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import secrets
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+from smoke import ROOT, SECRET, docker, isolated, pair, start
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+async def exercise(args, compose, c, report):
+    sys.path.insert(0, str(ROOT / "adapters/astrbot"))
+    from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused
+
+    original = start(compose, c)
+    h = pair(compose, c)
+    first = time.monotonic()
+    initial = c.get("/api/overview", headers=h).raise_for_status().json()
+    people = [
+        initial["owner_id"],
+        c.post("/api/people", json={"name": "Guest"}, headers=h).raise_for_status().json()["id"],
+    ]
+    role = c.post("/api/characters", headers=h, json={"name": "River", "preset": "full_soul", "share_global": True})
+    soul = role.raise_for_status().json()["id"]
+    private = "本轮偏好 " + secrets.token_hex(8)
+    c.post(
+        "/api/memories",
+        headers=h,
+        json={"pinned": True, "namespace_id": initial["global_namespace_id"], "content": private},
+    ).raise_for_status()
+    ids = []
+    for i, owner in enumerate(people):
+        row = c.post(
+            "/api/people/" + owner + "/accounts",
+            headers=h,
+            json={"platform": "qq", "external_id": "001" + str(i), "confirmed": True},
+        )
+        ids.append(row.raise_for_status().json()["id"])
+
+    def issue(adapter):
+        row = c.post(
+            "/api/astrbot/links?pair=true",
+            headers=h,
+            json={"adapter_id": adapter, "soul_id": soul, "account_ids": ids, "mode": "both"},
+        )
+        return row.raise_for_status().json()
+
+    current = issue("demo")
+    unused = issue("unused")
+    browser_code = compose("exec", "-T", "anima", "pair").decode().strip()
+    issued = time.monotonic()
+    endpoint = Endpoint.parse(f"anima1 {c.base_url} {current['token']}")
+    summary = dict(
+        cycles=0,
+        elapsed_s=0,
+        max_gap_s=0,
+        max_turn_ms=0,
+        duplicates=0,
+        codes_expired=False,
+        session_expired=False,
+        restart_verified=False,
+        revoked=False,
+    )
+
+    def verify_counts():
+        view = c.get("/api/overview", headers=h).raise_for_status().json()
+        assert view["owner_id"] == people[0] and view["stats"]["events"] == summary["cycles"] * 4
+        for user in people:
+            result = c.get("/api/people/" + user + "/relationships/" + soul, headers=h).raise_for_status()
+            assert result.json()["messages"] == summary["cycles"]
+
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=6) as http:
+        bridge = Bridge(endpoint, http)
+        key = await bridge.connect()
+        previous = first
+        deadline = first + args.seconds
+        while True:
+            tick = time.monotonic()
+            elapsed = tick - first
+            summary["max_gap_s"] = round(max(summary["max_gap_s"], tick - previous), 2)
+            previous = tick
+            if tick - issued > 302 and not summary["codes_expired"]:
+                assert (
+                    c.post("/api/access/login", headers={SECRET: browser_code, "X-Anima-Client": "smoke"}).status_code
+                    == 401
+                )
+                assert (
+                    c.post(
+                        "/api/access/astrbot", headers={"X-Anima-Pairing": unused["token"], "X-Anima-Client": "astrbot"}
+                    ).status_code
+                    == 401
+                )
+                summary["codes_expired"] = True
+            if not summary["session_expired"]:
+                status = c.get("/api/overview", headers=h).status_code
+                if elapsed < 16 * 3600 - 5:
+                    assert status == 200
+                if elapsed > 16 * 3600 + 2:
+                    assert status == 401
+                if status == 401:
+                    h = pair(compose, c)
+                    summary["session_expired"] = True
+            await bridge.connect()
+            assert bridge.accept("qq", "demo", "unknown") is None
+
+            async def exchange(i):
+                started = time.monotonic()
+                tag = bridge.accept("qq", "demo", "001" + str(i))
+                assert tag
+                message = "先给我一个简单的例子。"
+                hint = await bridge.recall(tag, message)
+                assert (private in hint) == (i == 0)
+                for _ in range(2):
+                    await bridge.capture(tag, message, "好，我们从一个例子开始。", str(summary["cycles"]), "session")
+                return round((time.monotonic() - started) * 1000, 2)
+
+            timing = await asyncio.gather(exchange(0), exchange(1))
+            summary["max_turn_ms"] = max(summary["max_turn_ms"], *timing)
+            summary["cycles"] += 1
+            summary["duplicates"] += 2
+            summary["elapsed_s"] = round(elapsed, 2)
+            verify_counts()
+            report("running", **summary)
+            if tick >= deadline:
+                break
+            await asyncio.sleep(max(0, min(tick + args.interval, deadline) - time.monotonic()))
+
+        assert original != start(compose, c)
+        assert c.get("/api/overview", headers=h).status_code == 401
+        h = pair(compose, c)
+        verify_counts()
+        again = Bridge(endpoint, http)
+        assert await again.connect(key) == key
+        tag = again.accept("qq", "demo", "0010")
+        assert private in await again.recall(tag, "偏好")
+        summary["restart_verified"] = True
+        c.delete("/api/tokens/" + current["id"], headers=h).raise_for_status()
+        try:
+            await again.connect()
+        except Refused:
+            assert again.accept("qq", "demo", "0010") is None
+            summary["revoked"] = True
+        assert summary["revoked"]
+        assert args.seconds < 310 or summary["codes_expired"]
+        assert args.seconds < 16 * 3600 + 5 or summary["session_expired"]
+        logs = compose("logs", "--no-color")
+        assert all(x.encode() not in logs for x in (key, private, browser_code, current["token"], h[SECRET]))
+        summary["events"] = 4 * summary["cycles"]
+        return summary
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Run with assertions enabled.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seconds", type=int, default=20)
+    parser.add_argument("--interval", type=int, default=5)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if not (1 <= args.seconds <= 86400 and 1 <= args.interval <= 600):
+        parser.error("Invalid duration or interval")
+    if args.report and (args.report.exists() or not args.report.parent.is_dir()):
+        parser.error("Choose an unused report path in an existing folder")
+    ctx = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode().strip()
+    if not ctx.startswith(("unix://", "npipe://")) or os.environ.get("DOCKER_HOST"):
+        raise SystemExit("Only a local Docker engine is supported.")
+    info = dict(started=now(), duration_s=args.seconds, interval_s=args.interval)
+
+    def report(state, **extra):
+        info.update(updated=now(), state=state, **extra)
+        text = json.dumps(info, indent=2)
+        if args.report:
+            with tempfile.NamedTemporaryFile(dir=args.report.parent, mode="w", encoding="utf8", delete=False) as file:
+                file.write(text + "\n")
+            Path(file.name).replace(args.report)
+        if state != "running":
+            print(text, flush=True)
+
+    report("starting")
+    try:
+        with isolated() as (compose, client):
+            result = asyncio.run(exercise(args, compose, client, report))
+    except BaseException as exc:
+        report("failed", error_type=type(exc).__name__)
+        raise
+    report("passed", **result)
+
+
+if __name__ == "__main__":
+    main()

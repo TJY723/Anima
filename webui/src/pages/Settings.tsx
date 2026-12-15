@@ -357,7 +357,7 @@ export default function Settings() {
         <div className="flex items-center justify-between gap-4 py-3.5">
           <div>
             <div className="text-[14.5px]">免打扰自动整理（推荐）</div>
-            <div className="text-[12.5px] text-muted-foreground">开启后，明确事实与合理推断直接静默入库并更新摘要，只在出现真正冲突或触及锁定记忆时才请你确认；关闭则每次推断都需要你逐条确认。</div>
+            <div className="text-[12.5px] text-muted-foreground">开启后，有你原话支持的明确事实和合理推断会自动保存。仅由助手提出的个人偏好、冲突或不确定的内容仍需确认。关闭后逐条核对推断。</div>
           </div>
           <Switch checked={cfg.policy.quiet_mode} onCheckedChange={(v) => void savePolicy({ quiet_mode: v })} />
         </div>

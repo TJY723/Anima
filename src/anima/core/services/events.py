@@ -109,21 +109,53 @@ class EventService:
         return IngestResult(sid, inserted, duplicates, batch_id)
 
     def revert_batch(self, batch_id: str) -> int:
+        return self.revert_detail(batch_id)["deleted_events"]
+
+    def revert_detail(self, batch_id: str) -> dict[str, int]:
         """Remove the events this batch inserted. Events first imported by other batches are untouched."""
-        row = self.db.query_one("SELECT reverted_at FROM import_batches WHERE id=?", (batch_id,))
-        if not row:
-            raise NotFound(batch_id)
-        if row["reverted_at"]:
-            return 0
+        now = utcnow()
+        result = {"deleted_events": 0, "trashed_memories": 0, "preserved_memories": 0}
         with self.db.tx() as c:
+            row = c.execute("SELECT reverted_at FROM import_batches WHERE id=?", (batch_id,)).fetchone()
+            if not row:
+                raise NotFound(batch_id)
+            if row["reverted_at"]:
+                return result
             sessions = [r[0] for r in c.execute(
                 "SELECT DISTINCT session_id FROM raw_events WHERE import_batch_id=?", (batch_id,))]
-            deleted = c.execute("DELETE FROM raw_events WHERE import_batch_id=?", (batch_id,)).rowcount
-            for sid in sessions:  # drop sessions the batch created and nothing else uses
+            # Withdraw only untouched automatic entries entirely supported by this import.
+            affected = c.execute(
+                "SELECT DISTINCT m.id, m.locked, m.current_version, v.change_set_id FROM memory_sources s"
+                " JOIN raw_events e ON e.id=s.source_id AND s.source_kind='event'"
+                " JOIN memories m ON m.id=s.memory_id AND m.deleted_at IS NULL"
+                " JOIN memory_versions v ON v.memory_id=m.id AND v.version=1"
+                " WHERE e.import_batch_id=?", (batch_id,),
+            ).fetchall()
+            c.execute("DELETE FROM memory_sources WHERE source_kind='event' AND source_id IN"
+                      " (SELECT id FROM raw_events WHERE import_batch_id=?)", (batch_id,))
+            for mem in affected:
+                remaining = c.execute("SELECT 1 FROM memory_sources WHERE memory_id=? LIMIT 1", (mem["id"],)).fetchone()
+                if mem["change_set_id"] and mem["current_version"] == 1 and not mem["locked"] and not remaining:
+                    c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (now, now, mem["id"]))
+                    result["trashed_memories"] += 1
+                else:
+                    result["preserved_memories"] += 1
+            result["deleted_events"] = c.execute("DELETE FROM raw_events WHERE import_batch_id=?", (batch_id,)).rowcount
+            for sid in sessions:
+                # SQLite may reuse a deleted tail rowid. Do not skip the first event on reimport.
+                last = c.execute("SELECT e.id, e.rowid FROM raw_events e JOIN watermarks w"
+                                 " ON w.scope_id=e.session_id AND w.job_kind='extract'"
+                                 " WHERE e.session_id=? AND e.rowid<=w.last_rowid ORDER BY e.rowid DESC LIMIT 1",
+                                 (sid,)).fetchone()
+                if last:
+                    c.execute("UPDATE watermarks SET last_event_id=?, last_rowid=?, updated_at=?"
+                              " WHERE job_kind='extract' AND scope_id=?", (*last, now, sid))
+                else:
+                    c.execute("DELETE FROM watermarks WHERE job_kind='extract' AND scope_id=?", (sid,))
                 c.execute("DELETE FROM sessions WHERE id=? AND platform LIKE 'import:%'"
                           " AND NOT EXISTS (SELECT 1 FROM raw_events WHERE session_id=?)", (sid, sid))
-            c.execute("UPDATE import_batches SET reverted_at=? WHERE id=?", (utcnow(), batch_id))
-        return deleted
+            c.execute("UPDATE import_batches SET reverted_at=? WHERE id=?", (now, batch_id))
+        return result
 
     def list_batches(self) -> list[dict[str, Any]]:
         rows = self.db.query(

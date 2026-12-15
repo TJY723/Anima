@@ -1420,9 +1420,9 @@ def create_app(
 
     @app.post("/api/imports/{batch_id}/revert")
     def import_revert(batch_id: str):
-        deleted = jr.events.revert_batch(batch_id)
-        reverted_cands = jr.dreaming.cleanup_orphaned_candidates()
-        return {"deleted_events": deleted, "reverted_candidates": reverted_cands}
+        with jr.db.tx():
+            result = jr.events.revert_detail(batch_id)
+            return {**result, "reverted_candidates": jr.dreaming.cleanup_orphaned_candidates()}
 
     @app.get("/api/sessions")
     def sessions(character_id: str | None = None, limit: int = Query(200, ge=1, le=1000)):

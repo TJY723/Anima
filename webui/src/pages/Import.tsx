@@ -68,7 +68,7 @@ export default function Import() {
         </div>
       )}
 
-      <H2 right={<span className="text-[12.5px] text-faint">撤销会删除这一批导入的全部消息</span>}>导入记录</H2>
+      <H2 right={<span className="text-[12.5px] text-faint">撤销会移除原始消息，未编辑且仅由这批对话提取的自动记忆会移入回收站</span>}>导入记录</H2>
       {!batches ? <Loading /> : batches.length === 0 ? <p className="py-2 text-muted-foreground">还没有导入过。</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-[13.5px]">
@@ -84,7 +84,17 @@ export default function Import() {
 function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const act = useAction();
-  const revert = async () => { const r = await act.run(() => api.post<{ deleted_events: number }>(`/imports/${b.id}/revert`)); if (r) { toast(`已撤销，删除了 ${r.deleted_events} 条消息`); onReverted(); } };
+  const revert = async () => {
+    const result = await act.run(() => api.post<{
+      deleted_events: number; trashed_memories: number; preserved_memories: number;
+    }>("/imports/" + b.id + "/revert"));
+    if (result) {
+      toast("已撤销 " + result.deleted_events + " 条消息", {
+        description: result.trashed_memories + " 条自动记忆移入回收站，另保留 " + result.preserved_memories + " 条经编辑、锁定或有其他来源的记忆。",
+      });
+      onReverted();
+    }
+  };
   return (
     <tr className={cn("border-b last:border-0 [&>td]:px-2 [&>td]:py-2.5", b.reverted_at && "text-muted-foreground")}>
       <td className="max-w-[220px] truncate">{b.source_name || "—"}</td>
@@ -98,7 +108,7 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
         {b.reverted_at ? <Tag>已撤销</Tag> : !confirm ? (
           <Button size="sm" variant="ghost" className="h-7 text-destructive hover:text-destructive" onClick={() => setConfirm(true)}><RotateCcw />撤销</Button>
         ) : (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px]">删除 {b.live_events} 条消息？
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px]">撤销 {b.live_events} 条消息和相关自动记忆？
             <Button size="sm" variant="destructive" className="h-7" disabled={act.busy} onClick={() => void revert()}>确定</Button>
             <Button size="sm" variant="ghost" className="h-7" onClick={() => setConfirm(false)}>取消</Button></span>
         )}

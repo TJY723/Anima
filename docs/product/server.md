@@ -7,7 +7,7 @@
 准备有 Docker Engine 和 Docker Compose v2 的 Linux 主机，使用支持 `--wait` 的版本。先核对同版 SHA-256，解压到固定目录 `anima-server`，在该目录打开终端。
 
 - **Linux x86-64 离线包** 带有 `image.tar`。启动脚本用 `sha256sum` 核对镜像，导入后再比对镜像 ID。仅在本机运行，无需镜像仓库或在线依赖。
-- **源码包** 或仓库源码首次启动会联网拉取固定的基础镜像与依赖。其他架构需另行验证。两个包均不含用户数据或预设密码。
+- **源码包** 或仓库源码需要联网拉取固定的基础镜像与依赖，首次构建时间取决于网络和机器性能。其他架构需另行验证。两个包均不含用户数据或预设密码。
 
 两种包使用同一条启动命令。
 
@@ -24,7 +24,7 @@ docker compose exec anima pair
 ```
 
 1. **打开页面。** 服务所在机器可以直接访问 `http://127.0.0.1:8730/`。如果在另一台电脑使用，先选下方的 SSH 隧道或 HTTPS。
-2. **配对。** 在「连接服务器」粘贴刚取得的码，点「打开记忆空间」。每个码只能用一次，5 分钟失效。用完可在「更多」里锁定。再次打开或服务重启后，重新执行第二条命令获取新码。
+2. **配对。** 在「连接服务器」粘贴刚取得的码，点「打开记忆空间」。每个码只能用一次，5 分钟失效。用完可在「更多」里锁定。会话失效或服务重启后，执行 `docker compose exec anima pair` 获取新码。
 3. **试一句话。** 创建灵魂，选「喜欢举例」并保存。点「试试私聊」查看偏好，再点「换到群聊」确认这条私密偏好消失。该检查只在自己的 Anima 实例中检索。
 4. **连接应用。** 到「更多 → 连接应用」按需授权。服务器无法替你写入个人电脑上的客户端配置。连接 Codex 和 Claude Code 请分别签发应用凭据。不要将管理令牌、配对码或备份发给机器人。
 
@@ -83,6 +83,8 @@ docker compose -p anima-recovery exec anima pair
 ## 开发验收
 
 开发者可在单独的本机 Linux Docker 引擎上运行 [隔离验收脚本](../../scripts/server/smoke.py)。脚本用随机项目名和临时数据卷演练空白部署、配对、重建、备份及恢复，结束时只释放该轮创建的测试资源。
+
+从已提交的源码生成部署包可运行 `python scripts/server/package.py dist/deploy-check --offline`，请选用新的输出目录。构建离线版需本地 Linux x86-64 Docker 引擎。解压和部署验收请执行 `python scripts/server/distribution_smoke.py <部署包.zip>`，同目录应有与之对应的 `.zip.sha256`。两种包要分别验证。
 
 在源码根目录另可运行 `python scripts/server/proxy_smoke.py`，通过测试容器里的 Caddy 验证 [HTTPS](https://caddyserver.com/docs/automatic-https) 与专用网络。测试 CA 只传给一次性的客户端，不改变主机信任库。长时间测试使用 `python scripts/server/endurance.py --seconds 60300 --interval 180 --report dist/compose-check.json`。请使用独立的报告路径和已准备好的开发环境。
 

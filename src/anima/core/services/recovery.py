@@ -200,7 +200,7 @@ class RestoreService:
         if (not (folder / "point.json").is_file() or not (folder / "before" / "anima.db").is_file()
                 or folder.resolve() != folder.absolute()):
             raise NotFound("未找到恢复点")
-        export_snapshot(folder / "before", out)
+        export_snapshot(folder / "before", out, check_limits=self.archive.check_backup_limits)
 
     def preview(self, source: Path | None, point_id: str | None = None) -> dict:
         with self._lock:

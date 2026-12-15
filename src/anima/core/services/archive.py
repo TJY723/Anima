@@ -54,6 +54,11 @@ def _check_zip_limits(zf: zipfile.ZipFile, *, max_total: int, max_member: int, m
             raise PolicyViolation(f"{label}解压后总大小超出上限（> {max_total} 字节）")
 
 
+def _check_soul_limits(zf: zipfile.ZipFile) -> None:
+    _check_zip_limits(zf, max_total=SOUL_BUNDLE_MAX_TOTAL_BYTES, max_member=SOUL_BUNDLE_MAX_MEMBER_BYTES,
+                      max_members=SOUL_BUNDLE_MAX_MEMBERS, label=".anima 包")
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -128,8 +133,14 @@ class ArchiveService:
 
     # ------------------------------------------------------------------ full instance backup & restore
 
+    @staticmethod
+    def check_backup_limits(zf: zipfile.ZipFile) -> None:
+        _check_zip_limits(zf, max_total=FULL_BACKUP_MAX_TOTAL_BYTES, max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
+                          max_members=FULL_BACKUP_MAX_MEMBERS, label="备份包")
+
     def export_full_backup(self, target_path: str | Path) -> dict[str, Any]:
-        return backup_io.export_snapshot(self.data_dir, Path(target_path), self.db)
+        return backup_io.export_snapshot(self.data_dir, Path(target_path), self.db,
+                                         check_limits=self.check_backup_limits)
 
     @staticmethod
     def prepare_restore(archive_path: Path, stage: Path) -> dict[str, Any]:
@@ -137,9 +148,7 @@ class ArchiveService:
             raise NotFound("未找到整库备份文件")
         try:
             with zipfile.ZipFile(archive_path, "r") as zf:
-                _check_zip_limits(zf, max_total=FULL_BACKUP_MAX_TOTAL_BYTES,
-                                  max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
-                                  max_members=FULL_BACKUP_MAX_MEMBERS, label="备份包")
+                ArchiveService.check_backup_limits(zf)
                 return backup_io.prepare(zf, stage)
         except (zipfile.BadZipFile, sqlite3.DatabaseError, ValueError, TypeError, KeyError,
                 RuntimeError, EOFError, OverflowError, RecursionError) as exc:
@@ -314,6 +323,7 @@ class ArchiveService:
                 "checksums": checksums,
             }
             zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+            _check_soul_limits(zf)
 
         return buf.getvalue()
 
@@ -334,13 +344,7 @@ class ArchiveService:
             raise PolicyViolation("上传的文件不是有效的 .anima 压缩包") from exc
 
         with zf:
-            _check_zip_limits(
-                zf,
-                max_total=SOUL_BUNDLE_MAX_TOTAL_BYTES,
-                max_member=SOUL_BUNDLE_MAX_MEMBER_BYTES,
-                max_members=SOUL_BUNDLE_MAX_MEMBERS,
-                label=".anima 包",
-            )
+            _check_soul_limits(zf)
             try:
                 manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             except Exception as exc:

@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+from collections.abc import Callable
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -163,7 +164,8 @@ def _stream_into_zip(z: zipfile.ZipFile, name: str, path: Path) -> str:
     return digest.hexdigest()
 
 
-def export_snapshot(root: Path, target: Path, db: Database | None = None) -> dict:
+def export_snapshot(root: Path, target: Path, db: Database | None = None, *,
+                    check_limits: Callable[[zipfile.ZipFile], None]) -> dict:
     """All counts and file references come from the same SQLite snapshot."""
     target = target.expanduser().resolve()
     if (target == (root / "anima.db").resolve() or target.is_relative_to((root / "files").resolve())
@@ -194,7 +196,12 @@ def export_snapshot(root: Path, target: Path, db: Database | None = None) -> dic
             checks["readable/README.md"] = hashlib.sha256(readme).hexdigest()
             manifest = {**meta, "format_version": "1.0", "kind": "full_backup",
                         "created_at": created, "checksums": checks}
-            z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode())
+            manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
+            if len(manifest_bytes) > MANIFEST_SIZE:
+                raise PolicyViolation("备份清单超出当前版本可恢复的大小，已保留原有备份")
+            z.writestr("manifest.json", manifest_bytes)
+            # Never replace a known-good archive with one this version cannot restore.
+            check_limits(z)
         with packed.open("rb+") as f:
             os.fsync(f.fileno())
         packed.replace(target)

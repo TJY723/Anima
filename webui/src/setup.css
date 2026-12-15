@@ -107,6 +107,8 @@
 .memory-meter dl div { flex: 1; }
 .memory-meter dd { color: var(--foreground); font-size: 21px; font-weight: 600; }
 .memory-meter button { color: var(--primary); display: inline-flex; align-items: center; gap: 3px; }
+.anima-start .import-review button[data-variant="default"] { color: var(--primary-foreground); }
+.start-phrases button[aria-pressed="true"] { outline: 1px solid var(--primary); }
 .start-phrases { margin-block: 14px; font-size: 13px; }
 .start-phrases button { padding: 7px 12px; text-align: left; background: var(--wash); margin-top: 5px; border-radius: 10px; }
 @media (min-width: 801px) {

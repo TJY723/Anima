@@ -1530,12 +1530,12 @@ def create_app(
 
     @app.post("/api/imports/preview")
     async def import_preview(body: ImportRequest):
-        data, name = _read_upload(body.upload_id)
+        data, name = await asyncio.to_thread(_read_upload, body.upload_id)
         return await asyncio.to_thread(jr.imports.preview, data, name, body.format)
 
     @app.post("/api/imports", status_code=201)
     async def import_run(body: ImportRequest):
-        data, name = _read_upload(body.upload_id)
+        data, name = await asyncio.to_thread(_read_upload, body.upload_id)
         result = await asyncio.to_thread(jr.imports.run, data, name, fmt=body.format,
                                          character_id=body.character_id, speaker_roles=body.speaker_roles,
                                          learn_relationship=body.learn_relationship)

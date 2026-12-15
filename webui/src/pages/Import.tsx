@@ -97,7 +97,7 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
   };
   return (
     <tr className={cn("border-b last:border-0 [&>td]:px-2 [&>td]:py-2.5", b.reverted_at && "text-muted-foreground")}>
-      <td className="max-w-[220px] truncate">{b.source_name || "—"}</td>
+      <td title={b.source_name} className="max-w-[220px] truncate">{b.source_name || "—"}</td>
       <td>{FORMAT[b.kind] ?? b.kind}</td>
       <td>{who ?? "—"}</td>
       <td className="tabular-nums">{b.stats.inserted ?? 0}</td>
@@ -118,44 +118,59 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
   );
 }
 
-export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel: () => void; onDone: (r: ImportResult) => void }) {
+export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
+  upload: Upload;
+  onCancel: () => void;
+  onDone: (r: ImportResult) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const { chars, currentSoul, overview } = useApp();
   const [format, setFormat] = useState("");
   const [p, setP] = useState<ImportPreview | null>(null);
   const [learn, setLearn] = useState(false);
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [charId, setCharId] = useState<string>(currentSoul?.soul_type === "character" ? currentSoul.id : "none");
-  const pre = useAction();
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const act = useAction();
   useEffect(() => {
+    let current = true;
     setP(null);
-    void pre.run(() => api.post<ImportPreview>("/imports/preview", { upload_id: upload.upload_id, format: format || null })).then((x) => x && setP(x));
-  }, [upload.upload_id, format]); // eslint-disable-line react-hooks/exhaustive-deps
+    setPreviewError(null);
+    void api.post<ImportPreview>("/imports/preview", { upload_id: upload.upload_id, format: format || null })
+      .then(result => { if (current) setP(result); })
+      .catch((e: Error) => { if (current) setPreviewError(e.message); });
+    return () => { current = false; };
+  }, [upload.upload_id, format]);
   useEffect(() => { setLearn(false); }, [roles, charId, format, upload.upload_id]);
-  const roleOf = (name: string, suggested: string) => roles[name] ?? suggested;
+  const roleOf = (name: string, suggested: string) => Object.prototype.hasOwnProperty.call(roles, name) ? roles[name] : suggested;
   const assistants = p?.speakers.filter((s) => roleOf(s.name, s.suggested) === "assistant").length ?? 0;
   const canLearn = charId !== "none" && assistants === 1 && p?.speakers.length === 2 &&
     p.speakers.some(s => roleOf(s.name, s.suggested) === "user");
   const run = async () => {
-    if (!p) return;
+    if (!p || act.busy) return;
     const speaker_roles = Object.fromEntries(p.speakers.map((s) => [s.name, roleOf(s.name, s.suggested)]));
+    onBusyChange?.(true);
     const r = await act.run(() => api.post<ImportResult>("/imports", { upload_id: upload.upload_id, format: p.format, character_id: charId === "none" ? null : charId, speaker_roles, learn_relationship: canLearn && learn }));
+    onBusyChange?.(false);
     if (r) onDone(r);
   };
-  const sel = "h-8 w-auto gap-1.5";
+  const sel = "h-8 w-auto max-w-full gap-1.5";
   return (
-    <div className="rounded-2xl border bg-card p-5">
+    <div className="import-review rounded-2xl border bg-card p-3 [overflow-wrap:anywhere] sm:p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[15px]">{upload.filename}</span><span className={cn(mono, "text-faint")}>{fmtSize(upload.size)}</span>
+        <span className="min-w-0 text-[15px]">{upload.filename}</span><span className={cn(mono, "text-faint")}>{fmtSize(upload.size)}</span>
         <span className="ml-auto flex items-center gap-2 text-[13px] text-muted-foreground">格式
-          <Select value={format || p?.format || ""} onValueChange={(v) => { setFormat(v); setRoles({}); }}>
+          <Select disabled={act.busy} value={format || p?.format || ""} onValueChange={(v) => { setFormat(v); setRoles({}); }}>
             <SelectTrigger size="sm" aria-label="格式" className={sel}><SelectValue placeholder="自动识别" /></SelectTrigger>
             <SelectContent>{Object.entries(FORMAT).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
           </Select>
         </span>
       </div>
-      <ErrorNote error={pre.error} />
-      {pre.busy && !p && <Loading>正在分析文件……</Loading>}
+      <ErrorNote error={previewError} />
+      {!p && <>
+        {!previewError && <Loading>正在分析文件……</Loading>}
+        <Button className="mt-4" variant="outline" onClick={onCancel}>重新选择文件</Button>
+      </>}
       {p && (<>
         <div className={cn(mono, "mt-3 flex flex-wrap gap-x-5 text-[12px] text-muted-foreground")}>
           <span><b className="text-[15px] font-normal text-foreground">{p.conversation_count}</b> 段对话</span>
@@ -169,7 +184,7 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
           {p.speakers.map((s) => (
             <li key={s.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b py-2.5 last:border-0">
               <div className="min-w-0"><div className="text-[14.5px]">{s.name} <span className={cn(mono, "text-faint")}>{s.count} 条</span></div><div className="truncate text-[12.5px] text-muted-foreground">{s.sample}</div></div>
-              <Select value={roleOf(s.name, s.suggested)} onValueChange={(v) => setRoles({ ...roles, [s.name]: v })}>
+              <Select disabled={act.busy} value={roleOf(s.name, s.suggested)} onValueChange={(v) => setRoles({ ...roles, [s.name]: v })}>
                 <SelectTrigger size="sm" aria-label={`${s.name} 导入为`} className={sel}><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(ROLE).filter(([k]) => k !== "merge" || p.format === "text").map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
               </Select>
@@ -182,14 +197,14 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
           <Callout tone="yellow" className="mt-3">导入后将自动把对话交给已配置的整理模型。若要仅保存原文，请先在设置中暂停自动整理。</Callout>}
         <H2 className="mt-7">归属角色</H2>
         <div className="flex flex-wrap items-center gap-3">
-          <Select value={charId} onValueChange={setCharId}>
+          <Select disabled={act.busy} value={charId} onValueChange={setCharId}>
             <SelectTrigger size="sm" aria-label="归属角色" className={sel}><SelectValue /></SelectTrigger>
             <SelectContent>{chars.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}<SelectItem value="none">不关联角色</SelectItem></SelectContent>
           </Select>
           <span className="text-[12.5px] text-muted-foreground">“角色”一方的消息记在这个角色名下，对话出现在它的时间线里。</span>
         </div>
         {canLearn && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border bg-secondary/40 p-3 text-sm">
-          <input className="mt-1 size-4 shrink-0 accent-primary" type="checkbox" checked={learn} onChange={e => setLearn(e.target.checked)}/>
+          <input className="mt-1 size-4 shrink-0 accent-primary" type="checkbox" disabled={act.busy} checked={learn} onChange={e => setLearn(e.target.checked)}/>
           <span>确认是我与{chars.find(c => c.id === charId)?.name}的私聊，用来学习相处习惯
             <small className="mt-1 block leading-5 text-muted-foreground">只分析我说的话。可在印象依据中纠正，暂停学习期间不采用。撤销导入也会撤回这些依据。</small>
           </span>
@@ -211,9 +226,9 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
           </div>
         </>)}
         <ErrorNote error={act.error} />
-        <div className="mt-6 flex gap-2">
+        <div className="mt-6 flex flex-wrap gap-2">
           <Button disabled={act.busy} onClick={() => void run()}>{act.busy ? "导入中……" : `导入 ${p.message_count} 条消息`}</Button>
-          <Button variant="outline" onClick={onCancel}>取消</Button>
+          <Button disabled={act.busy} variant="outline" onClick={onCancel}>取消</Button>
         </div>
       </>)}
     </div>

@@ -8,6 +8,7 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import PolicyViolation
 from anima.core.services.characters import CharacterService
 from anima.core.services.events import EventIn, EventService
+from anima.core.services.relationship_signals import preference_candidate
 from anima.importers import ParsedFile, parse
 
 SPEAKER_ACTIONS = ("user", "assistant", "system", "skip", "merge")
@@ -77,7 +78,7 @@ class ImportService:
             if (not character_id or len(speakers) != 2 or {roles[name] for name in speakers} != {"user", "assistant"}
                     or not speaker_roles or not all(name in speaker_roles for name in speakers)):
                 raise PolicyViolation("学习相处习惯前，请指定角色并确认只有你和它两位说话人。")
-        with self.db.tx():
+        with self.db.tx() as conn:
             batch_id = self.events.create_batch(pf.format, filename)
             inserted = duplicates = 0
             sessions = []
@@ -102,10 +103,25 @@ class ImportService:
                      "skipped": skipped, "character_id": character_id, "speaker_roles": roles,
                      "learn_relationship": learn_relationship}
             self.events.set_batch_stats(batch_id, stats)
+            # Select across every new session, excluding duplicates, ignored speakers and earlier batches.
+            # Keep these owner-only options out of batch history, logs and automatic memory writes.
+            choices: list[str] = []
+            if inserted:
+                rows = conn.execute(
+                    "SELECT content FROM raw_events WHERE import_batch_id=? AND role='user' "
+                    "AND sender_principal_id=? AND length(content) BETWEEN 3 AND 120 "
+                    "ORDER BY occurred_at DESC, rowid DESC", (batch_id, self.owner_id))
+                for row in rows:
+                    text = row[0].strip()
+                    if text not in choices and preference_candidate(text):
+                        choices.append(text)
+                        if len(choices) == 3:
+                            break
+                rows.close()
         if inserted > 0 and sessions and self._on_ingested:
             self._on_ingested(sessions)
         return {"import_batch_id": batch_id, "format": pf.format, "session_ids": sessions,
-                "warnings": pf.warnings, **stats}
+                "warnings": pf.warnings, "preference_suggestions": choices, **stats}
 
     @staticmethod
     def _apply_roles(pf: ParsedFile, roles: dict[str, str]):

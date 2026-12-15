@@ -549,6 +549,7 @@ export interface ImportPreview {
 
 export interface ImportResult {
   import_batch_id: string;
+  preference_suggestions?: string[];
   format: string;
   session_ids?: string[];
   conversations: number;

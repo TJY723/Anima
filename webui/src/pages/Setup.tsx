@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
-import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
+import { api, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
 import { CapsulePicker } from "../components/CapsulePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
 import { checkedMemory, connectionState, startStep, type Progress } from "../lib/setup";
-import { MemoryProgress, useProgress } from "../components/MemoryProgress";
+import { LiveProgress, MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
 
 const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
@@ -146,25 +146,17 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const [connecting, setConnecting] = useState(false);
   const [upload, setUpload] = useState<Awaited<ReturnType<typeof api.upload>>>();
   const [result, setResult] = useState<ImportResult>();
-  const [phrases, setPhrases] = useState<string[]>([]);
-  async function imported(batch: ImportResult) {
+  const [importing, setImporting] = useState(false);
+  const phrases = result?.preference_suggestions ?? [];
+  function imported(batch: ImportResult) {
     setResult(batch);
     setUpload(undefined);
     document.querySelector("main")?.scrollTo(0, 0);
     void reload();
-    const session = batch.session_ids?.[0];
-    if (!session || !batch.inserted || overview.dreaming?.configured) return;
-    const events = await act.run(() => api.get<(ChatEvent & { import_batch_id: string })[]>(
-      "/sessions/" + session + "/events", { limit: 80 }));
-    if (!events) return;
-    // Only surface the owner's own words from this import. Nothing is saved until confirmed.
-    const options = events.filter(e => e.import_batch_id === batch.import_batch_id && e.role === "user")
-      .map(e => e.content.trim()).filter(s => s.length <= 120 && /喜欢|偏好|希望|习惯|请先|prefer|I like/i.test(s));
-    setPhrases(Array.from(new Set(options)).slice(0, 3));
   }
   const created = useRef(currentSoul?.id);
   const act = useAction();
-  const { data, error } = useProgress(step !== 0, step);
+  const { data, error } = useProgress(step >= 2, step);
   const change = (n: number) => {
     setupState(owner, String(n)); act.setError(null); setStep(n);
     if (n === 1) setPrivate(false);
@@ -210,7 +202,10 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   async function pick(file?: File) {
     if (!file || act.busy) return;
     const up = await act.run(() => api.upload(file));
-    if (up) setUpload(up);
+    if (up) {
+      setUpload(up);
+      document.querySelector("main")?.scrollTo(0, 0);
+    }
   }
   const trial = overview.preview_mode;
   const steps = ["唤醒灵魂", "带入记忆", trial ? "核对记忆" : "连接应用", "确认结果"];
@@ -221,7 +216,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
     overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
   ];
-  const busy = saving || act.busy || connecting;
+  const busy = saving || act.busy || connecting || importing;
   const review = step === 1 && upload;
   return <div className="anima-start" data-step={step}>
     <header><span><img src="/anima.svg" alt="" className="soul-mark"/>Anima</span>
@@ -238,7 +233,8 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       <section className="start-body" key={step}>
         <div className="start-counter">ANIMA <i/> 0{step+1} / 04{overview.preview_mode && <small className="trial-mark">独立试用</small>}</div>
         <h1>{review ? "核对聊天记录" : titles[step]}</h1>
-        <p>{review ? "确认谁是你，谁是对话中的角色。" : subtitles[step]}</p>
+        <p>{review ? "确认谁是你，谁是对话中的角色。" :
+          step === 1 && result ? <span role="status">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</span> : subtitles[step]}</p>
         {step === 0 && <>
           <label className="start-field">灵魂的名字
             <input autoComplete="off" maxLength={80} value={name} onChange={e => setName(e.target.value)}
@@ -247,12 +243,14 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           <p className="start-tip">先用 Anima 也可以。它能读取「关于我」，以后可在角色权限里调整。</p>
         </>}
         {step === 1 && !review && <>
-          {result && <><p role="status" className="start-tip">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</p>
+          {result && <>
             {result.warnings.map(w => <p className="start-tip" key={w}>{w}</p>)}
-            <MemoryProgress data={data} error={error} compact/></>}
+            {overview.dreaming?.configured ? <LiveProgress/> :
+              <p className="start-tip">未配置整理模型。原文在时间线里，你可以先手动保存一条偏好。</p>}
+          </>}
           {phrases.length > 0 && <div className="start-phrases">
-            <p>从你的原话里选一句，可以编辑后再保存。</p>
-            {phrases.map(s => <button key={s} onClick={() => setNote(s)}>{s}</button>)}
+            <p>从你标为“我”的原话里选一句。可以先编辑，保存后才会成为偏好。</p>
+            {phrases.map(s => <button key={s} onClick={() => setNote(s)} aria-pressed={note === s}>{s}</button>)}
           </div>}
           <label className="start-field">一条偏好
             <textarea value={note} maxLength={1000} placeholder="比如，解释问题时请先给我一个例子。" onChange={e => setNote(e.target.value)} />
@@ -267,7 +265,10 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
             <input type="file" className="sr-only" disabled={busy} accept=".zip,.json,.jsonl,.txt,.md" onChange={e => void pick(e.target.files?.[0])} />
           </label>}
         </>}
-        {review && <Wizard upload={review} onCancel={() => setUpload(undefined)} onDone={r => void imported(r)}/>}
+        {review && <Wizard upload={review} onBusyChange={setImporting} onCancel={() => {
+          setUpload(undefined);
+          document.querySelector("main")?.scrollTo(0, 0);
+        }} onDone={imported}/>}
         {step === 2 && trial && <>
           {savedId || data?.memories ? <LocalCheck savedId={savedId}/> :
             <button className="start-link" onClick={() => change(1)}>先写一条偏好 <ArrowRight size={14}/></button>}

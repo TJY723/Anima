@@ -229,6 +229,24 @@ def _clean(text: str) -> bool:
     )
 
 
+_PREFERENCE = re.compile(
+    r"^(?:我(?:更|比较|最|一直|通常|平时|一般)?(?:喜欢|不喜欢|偏好|希望|习惯)|(?:以后|平时)?请先|I (?:like|prefer|usually|dislike)\b)",
+    re.I,
+)
+_EXCLUDE_CHOICE = re.compile(
+    r"[\r\n?？@]|今天|现在|这次|这回|暂时|别记|不(?:要|用|必)记|忘掉|忘记|密码|验证码|电话|住址|地址|账号|证件|密钥|"
+    r"\d{6}|[a-z0-9_-]{24}|api.?key|password|secret|token|do not (?:save|remember)|forget|today|for now", re.I,
+)
+
+
+def preference_candidate(text: str) -> bool:
+    """Offer a short line for owner review only. Never infer or save a memory from this match."""
+    return bool(
+        3 <= len(text) <= 120 and _PREFERENCE.search(text) and _clean(text)
+        and not _TEMPORARY.search(text) and not _EXCLUDE_CHOICE.search(text)
+    )
+
+
 _SERIOUS = re.compile(
     r"认真|严肃|正式|难过|伤心|好累|崩溃|心情很差|别开玩笑|不要开玩笑|\b(?:serious|no jokes|upset|rough day)\b",
     re.I,

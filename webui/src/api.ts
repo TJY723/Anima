@@ -161,6 +161,10 @@ export interface Agent {
 
 export interface Memory {
   id: string;
+  revision: number;
+  can_unmerge?: boolean;
+  deleted_at?: string | null;
+  recent_access?: { name: string; at: string; action: string }[];
   namespace_id: string;
   namespace_title?: string;
   namespace_kind?: string;

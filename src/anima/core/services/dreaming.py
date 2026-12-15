@@ -1082,6 +1082,8 @@ class DreamingService:
                 restore_changes = {k: snap[k] for k in ("content", "kind", "realm", "epistemic", "temporal",
                                                         "valid_from", "valid_to", "occurred_at", "importance",
                                                         "stability", "pinned", "visibility") if k in snap}
+                if "pinned" in restore_changes:
+                    restore_changes["pinned"] = bool(restore_changes["pinned"])
                 self.memories.update(self.owner_id, tid, restore_changes,
                                      reason=f"退回梦境整理（{change_set_id}）")
                 added_srcs = json.loads(item["added_sources_json"] or "[]")

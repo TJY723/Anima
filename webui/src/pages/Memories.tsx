@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarRange, Cpu, Lock, LockOpen, Pin, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, User, Users, X } from "lucide-react";
+import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Cpu, Lock, LockOpen, Merge, Pin, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, User, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Bar, EASE, Num, Segmented } from "../motion";
 import { Callout, CharMark, Empty, NsTag, Tag, mono, useAction } from "../bits";
 import { EPISTEMIC, IMP_NAMES, KIND, TEMPORAL, fmtTime, kindLabel, memDate, memWhen, memYear, platformLabel, toDots } from "../labels";
 import { MemTags } from "./Peek";
+import { applyBatch, MergeDialog, offerUndo, RecycleBin, type MemoryAction } from "./MemoryTools";
 
 const VIEWS: { k: MemView; l: string; icon: React.ReactNode }[] = [
   { k: "owners", l: "按归属", icon: <Users /> },
@@ -26,6 +27,7 @@ export default function Memories() {
   const view = route.page === "memories" ? route.view : "owners";
   const initialSubject = route.page === "memories" ? route.subject : undefined;
   const [filter, setFilter] = useState<Filter>({});
+  const [trash, setTrash] = useState(false);
   const n = (f: (m: Memory) => boolean) => mems.filter(f).length;
   const toTable = (f: Filter) => { setFilter(f); go("memories/table"); };
 
@@ -35,10 +37,14 @@ export default function Memories() {
         <div className="min-w-0">
           <h1 className="text-[28px] font-light leading-tight tracking-[-0.02em]"><Num value={mems.length} /> 条记忆</h1>
           <p className="mt-1.5 max-w-[640px] text-[14px] text-muted-foreground">
-            清清楚楚区分「关于我」、每个「角色」以及每个「工具与 Agent」记住的内容，并自动汇总成摘要。
+            按归属看谁记住了什么。在「全部」里勾选多条，就能一起整理。
           </p>
         </div>
-        <Button onClick={() => setCreating(true)}><Plus />新建记忆</Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setTrash(true)}><ArchiveRestore />回收站</Button>
+          <Button onClick={() => setCreating(true)}><Plus />新建记忆</Button>
+        </div>
+        {trash && <RecycleBin close={() => setTrash(false)} />}
       </div>
       <div className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11.5px] text-muted-foreground">
         <span>常驻 <b className="font-medium text-foreground">{n((m) => !!m.pinned)}</b></span>
@@ -52,7 +58,7 @@ export default function Memories() {
 
       {mems.length === 0 ? (
         <Empty title="还没有记忆" className="mt-6">
-          连接你的 Agent 或导入历史对话后，Anima会自动帮你总结和归档；也可以随时手动记一条。
+          先手动记一条，或连接常用的 AI。导入聊天记录后，可以在整理页核对提取结果。
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button size="sm" onClick={() => go("vessels")}>前往容器中心</Button>
             <Button size="sm" variant="outline" onClick={() => go("import")}>导入聊天记录</Button>
@@ -437,7 +443,11 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
   const [state, setState] = useState("all");
   const [sort, setSort] = useState<Sort>("created");
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState<string[]>([]);
+  const [selected, setSel] = useState<Memory[]>([]);
+  const [merging, setMerging] = useState(false);
+  const sel = selected.map(m => m.id);
+  const locked = selected.every(m => m.locked);
+  const pinned = selected.every(m => m.pinned);
   const [limit, setLimit] = useState(200);
   const [confirmDel, setConfirmDel] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -461,11 +471,32 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
   }, [mems, ns, plat, kind, year, state, q, sort]);
   const shown = list.slice(0, limit);
 
-  const bulk = async (label: string, fn: (id: string) => Promise<unknown>) => {
-    setBusy(true); let ok = 0; const fails: string[] = [];
-    for (const id of sel) { try { await fn(id); ok++; } catch (e) { fails.push((e as Error).message); } }
-    setBusy(false); setSel([]); setConfirmDel(false); await reload();
-    if (fails.length) toast.error(`${label}：成功 ${ok} 条，失败 ${fails.length} 条`, { description: fails[0] }); else toast(`已${label} ${ok} 条记忆`);
+  useEffect(() => {
+    setSel([]); setConfirmDel(false); setMerging(false);
+  }, [ns, plat, kind, year, state, q, sort]);
+
+  const bulk = async (action: MemoryAction, label: string, content?: string) => {
+    setBusy(true);
+    try {
+      const result = await applyBatch(action, selected, content);
+      setSel([]); setConfirmDel(false); setMerging(false);
+      if (action === "trash" || action === "merge") offerUndo(action, result, reload);
+      else toast("已" + label + " " + result.count + " 条记忆");
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message, { action: { label: "刷新", onClick: () => {
+        setSel([]); setMerging(false); setConfirmDel(false); void reload();
+      } } });
+    } finally { setBusy(false); }
+  };
+  const openMerge = () => {
+    if (new Set(selected.map(m => m.namespace_id)).size !== 1 || new Set(selected.map(m => m.realm)).size !== 1) {
+      toast.error("只能合并同一空间、同一世界的记忆");
+    } else if (selected.some(GUESS)) {
+      toast.error("请先逐条确认推测是否属实，再合并记忆");
+    } else if (selected.some(m => m.temporal === "expired")) {
+      toast.error("请先核对已过期的记忆，避免把历史信息带回当前对话");
+    } else setMerging(true);
   };
   const Pick = ({ v, set, opts, label }: { v: string; set: (v: string) => void; opts: Record<string, string>; label: string }) => (
     <Select value={v} onValueChange={set}>
@@ -473,7 +504,10 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
       <SelectContent>{Object.entries(opts).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
     </Select>
   );
-  const toggleSel = (id: string, v: boolean) => setSel((x) => (v ? [...x, id] : x.filter((y) => y !== id)));
+  const toggleSel = (m: Memory, v: boolean) => {
+    if (v && selected.length >= 200) { toast("每次最多整理 200 条记忆"); return; }
+    setSel(x => v ? [...x, m] : x.filter(y => y.id !== m.id));
+  };
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -491,10 +525,10 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
         </label>
       </div>
 
-      <ul className="mt-4 md:hidden">
+      <ul className="mt-4 pb-16 md:hidden">
         {shown.map((m) => (
           <li key={m.id} className="flex items-start gap-3 border-b py-3">
-            <Checkbox className="mt-1" aria-label="选择" checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m.id, !!v)} />
+            <Checkbox className="mt-1" aria-label={"选择 " + m.content.slice(0, 36)} disabled={busy || confirmDel} checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m, !!v)} />
             <button onClick={() => setPeek(m.id)} className="min-w-0 flex-1 text-left">
               <span className="block text-[15.5px] leading-relaxed">{m.content}</span>
               <span className="mt-1.5 flex flex-wrap items-center gap-1.5"><MemTags m={m} /><span className="text-[12.5px] text-faint">{platformLabel(m.source_platform)} · {memDate(m).slice(0, 10)}</span></span>
@@ -507,14 +541,14 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
         <table className="w-full min-w-[960px] border-collapse text-[14px]">
           <thead>
             <tr className="border-b bg-muted/60 text-left text-[12.5px] text-muted-foreground [&>th]:h-10 [&>th]:px-3 [&>th]:font-medium">
-              <th className="w-10"><Checkbox aria-label="全选当前列表" checked={sel.length > 0 && sel.length === shown.length} onCheckedChange={(v) => setSel(v ? shown.map((m) => m.id) : [])} /></th>
+              <th className="w-10"><Checkbox aria-label="全选当前列表" disabled={busy || confirmDel} checked={sel.length > 0 && sel.length === shown.length} onCheckedChange={v => { setSel(v ? shown.slice(0, 200) : []); if (v && shown.length > 200) toast("已选前 200 条记忆"); }} /></th>
               <th>内容</th><th className="w-[140px]">归属空间</th><th className="w-[96px]">来源平台</th><th className="w-[70px]">类型</th><th className="w-[86px]">状态</th><th className="w-[80px]">重要度</th><th className="w-[100px]">发生</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((m) => (
               <tr key={m.id} onClick={() => setPeek(m.id)} className={cn("cursor-pointer border-b transition-colors last:border-0 hover:bg-hover/50 [&>td]:px-3 [&>td]:py-2.5", sel.includes(m.id) && "bg-primary/[.06]")}>
-                <td onClick={(e) => e.stopPropagation()}><Checkbox aria-label="选择" checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m.id, !!v)} /></td>
+                <td onClick={(e) => e.stopPropagation()}><Checkbox aria-label={"选择 " + m.content.slice(0, 36)} disabled={busy || confirmDel} checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m, !!v)} /></td>
                 <td><span className="flex items-center gap-2"><span className={cn("line-clamp-1 text-[15px]", m.temporal === "expired" && "text-muted-foreground")}>{m.content}</span>{!!m.locked && <Lock className="size-3.5 shrink-0 text-faint" aria-label="已锁定" />}{!!m.pinned && <Tag color="blue">常驻</Tag>}</span></td>
                 <td><NsTag kind={m.namespace_kind ?? ""} title={m.namespace_title} /></td>
                 <td className="text-[13px] text-muted-foreground">{platformLabel(m.source_platform)}</td>
@@ -532,19 +566,25 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
         共 {list.length} 条{list.length > limit && <>，显示前 {limit} 条 <button onClick={() => setLimit(limit + 200)} className="text-primary hover:underline">再显示 200 条</button></>}
       </div>
 
+      {merging && selected.length > 1 && <MergeDialog rows={selected} busy={busy} cancel={() => setMerging(false)}
+        accept={text => void bulk("merge", "合并", text)} />}
       <AnimatePresence>{sel.length > 0 && (
         <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }} transition={{ type: "spring", stiffness: 420, damping: 32 }}
-          className="fixed bottom-6 left-1/2 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-1 rounded-xl border bg-popover p-1.5 shadow-[0_8px_30px_rgba(15,15,15,.16)]">
+          className="fixed bottom-4 max-[900px]:bottom-[calc(70px+env(safe-area-inset-bottom))] left-1/2 z-30 flex w-max max-w-[calc(100%-24px)] justify-center -translate-x-1/2 flex-wrap items-center gap-1 rounded-xl border bg-popover p-1.5 shadow-[0_8px_30px_rgba(15,15,15,.16)]">
           {!confirmDel ? (<>
             <span className="px-2 text-[13.5px] text-primary">已选 {sel.length} 条</span>
             <div className="mx-1 h-5 w-px bg-border" />
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk("锁定", (id) => api.put(`/memories/${id}/lock`, { locked: true }))}><Lock />锁定</Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk("解除锁定", (id) => api.put(`/memories/${id}/lock`, { locked: false }))}><LockOpen />解锁</Button>
-            <Button variant="ghost" size="sm" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />删除</Button>
-            <Button variant="ghost" size="icon" className="size-8" aria-label="取消选择" onClick={() => setSel([])}><X /></Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(locked ? "unlock" : "lock", locked ? "解锁" : "锁定")}>
+              {locked ? <LockOpen /> : <Lock />}{locked ? "解锁" : "锁定"}</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(pinned ? "unpin" : "pin", pinned ? "取消常驻" : "设为常驻")}>
+              <Pin />{pinned ? "取消常驻" : "常驻"}</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk("expire", "标记过期")}><Clock />标为过期</Button>
+            {sel.length > 1 && <Button variant="ghost" size="sm" disabled={busy} onClick={openMerge}><Merge />合并</Button>}
+            <Button variant="ghost" size="sm" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />移除</Button>
+            <Button variant="ghost" size="icon" className="size-8" disabled={busy} aria-label="取消选择" onClick={() => setSel([])}><X /></Button>
           </>) : (
-            <Callout tone="red" className="mx-2 my-1">删除这 {sel.length} 条？所有角色和工具会立刻读不到；当前版本还没有在界面里恢复的入口。
-              <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={busy} onClick={() => void bulk("删除", (id) => api.del(`/memories/${id}`))}>确认删除</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div>
+            <Callout tone="red" className="mx-2 my-1">将这 {sel.length} 条记忆移到回收站？可以随时恢复。
+              <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={busy} onClick={() => void bulk("trash", "移除")}>移入回收站</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div>
             </Callout>
           )}
         </motion.div>

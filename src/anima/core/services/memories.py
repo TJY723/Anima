@@ -7,7 +7,7 @@ from typing import Any, Iterable
 
 from anima.core import textsearch
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.permissions import PermissionService
 
@@ -35,6 +35,33 @@ def memory_clarity_state(mem: dict[str, Any]) -> str:
 
 def _valid_realm(realm: str) -> bool:
     return realm in ("reality", "character_self") or (realm.startswith("fiction:") and len(realm) > 8)
+
+
+def _validate_changes(values: dict[str, Any]) -> dict[str, Any]:
+    if not values or set(values).difference(_MUTABLE):
+        raise PolicyViolation("请选择可修改的记忆字段")
+    cleaned = dict(values)
+    for key, value in values.items():
+        if key in ("importance", "stability", "activation", "emotion_intensity"):
+            if type(value) not in (float, int) or not 0 <= value <= 1:
+                raise PolicyViolation(f"{key} 应为 0 到 1 之间的数字")
+        elif key == "pinned":
+            if type(value) is not bool:
+                raise PolicyViolation("常驻开关应为布尔值")
+            cleaned[key] = int(value)
+        elif key in ("valid_from", "valid_to", "occurred_at") and value is None:
+            continue
+        elif not isinstance(value, str) or "\0" in value:
+            raise PolicyViolation(f"{key} 应为有效文本")
+        else:
+            cleaned[key] = value.strip()
+            if not cleaned[key] and key not in ("emotion_tag", "source_channel"):
+                raise PolicyViolation("记忆内容和状态不能为空")
+            if key == "visibility" and value not in ("private", "shareable", "public"):
+                raise PolicyViolation("未知的记忆可见范围")
+            if len(value) > (100_000 if key == "content" else 256):
+                raise PolicyViolation(f"{key} 内容过长，请分段保存")
+    return cleaned
 
 
 class MemoryService:
@@ -70,10 +97,12 @@ class MemoryService:
             emotion_tag: str = "", emotion_intensity: float = 0.0,
             source_channel: str = "") -> str:
         self.permissions.require(actor_id, namespace_id, "write")
+        clean = _validate_changes(dict(content=content, kind=kind, realm=realm, epistemic=epistemic,
+                                       temporal=temporal, importance=importance, pinned=pinned,
+                                       visibility=visibility, stability=stability, occurred_at=occurred_at,
+                                       valid_from=valid_from, valid_to=valid_to))
         self._check_policy(namespace_id, realm, epistemic, temporal, pinned)
-        content = content.strip()
-        if not content:
-            raise PolicyViolation("记忆内容不能为空")
+        content, kind = clean["content"], clean["kind"]
         mid, now = new_id("memory"), utcnow()
         act_val = max(0.05, min(1.0, float(activation)))
         emo_int = max(0.0, min(1.0, float(emotion_intensity)))
@@ -86,6 +115,13 @@ class MemoryService:
                    emotion_tag=emotion_tag.strip()[:24], emotion_intensity=emo_int,
                    source_channel=source_channel.strip()[:96])
         with self.db.tx() as c:
+            if supersedes_id:
+                old = self._get_raw(supersedes_id)
+                if old["namespace_id"] != namespace_id or old["realm"] != realm:
+                    raise PolicyViolation("只能替代同一空间和世界中的记忆")
+                self.update(actor_id, supersedes_id, {"temporal": "expired"},
+                            automated=actor_id != self.permissions.owner_id,
+                            reason="已由新记忆替代", change_set_id=change_set_id)
             cols = ",".join(row)
             c.execute(f"INSERT INTO memories({cols}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
             c.execute(
@@ -96,23 +132,22 @@ class MemoryService:
             )
             for source_kind, source_id in sources:
                 c.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?)", (mid, source_kind, source_id))
-            if supersedes_id:
-                c.execute("UPDATE memories SET temporal='expired', updated_at=? WHERE id=?", (now, supersedes_id))
         return mid
 
     def update(self, actor_id: str, memory_id: str, changes: dict[str, Any], *, reason: str = "",
-               automated: bool = False, change_set_id: str | None = None) -> int:
-        current = self._get_raw(memory_id)
-        self.permissions.require(actor_id, current["namespace_id"], "write")
-        if automated and current["locked"]:
-            raise PolicyViolation("该记忆已被用户锁定，自动整理不可修改")
-        merged = {**current, **{k: v for k, v in changes.items() if k in _MUTABLE}}
-        self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
-                           bool(merged["pinned"]))
-        version, now = current["current_version"] + 1, utcnow()
-        merged.update(current_version=version, updated_at=now)
-        sets = [k for k in _MUTABLE if k in changes]
+               automated: bool = False, change_set_id: str | None = None,
+               revision: int | None = None) -> int:
+        changes = _validate_changes(changes)
         with self.db.tx() as c:
+            current = self._editable(actor_id, memory_id, revision)
+            if automated and current["locked"]:
+                raise PolicyViolation("该记忆已被用户锁定，自动整理不可修改")
+            merged = {**current, **changes}
+            self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
+                               bool(merged["pinned"]))
+            version, now = current["current_version"] + 1, utcnow()
+            merged.update(current_version=version, updated_at=now, revision=current.get("revision", 1) + 1)
+            sets = list(changes)
             c.execute(
                 f"UPDATE memories SET {', '.join(f'{k}=?' for k in sets)}, current_version=?, updated_at=? WHERE id=?",
                 (*[merged[k] for k in sets], version, now, memory_id),
@@ -125,17 +160,23 @@ class MemoryService:
             )
         return version
 
-    def set_locked(self, actor_id: str, memory_id: str, locked: bool) -> None:
+    def _editable(self, actor_id: str, memory_id: str, revision: int | None) -> dict[str, Any]:
         current = self._get_raw(memory_id)
         self.permissions.require(actor_id, current["namespace_id"], "write")
+        if revision is not None and revision != current.get("revision"):
+            raise Conflict("这条记忆已在别处改动，请重新打开后核对")
+        return current
+
+    def set_locked(self, actor_id: str, memory_id: str, locked: bool, *, revision: int | None = None) -> None:
         with self.db.tx() as c:
-            c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
+            current = self._editable(actor_id, memory_id, revision)
+            if bool(current["locked"]) != locked:
+                c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
 
     def delete(self, actor_id: str, memory_id: str) -> None:
         """Soft delete (recycle bin). Hard purge is a separate, explicit operation."""
-        current = self._get_raw(memory_id)
-        self.permissions.require(actor_id, current["namespace_id"], "write")
         with self.db.tx() as c:
+            self._editable(actor_id, memory_id, None)
             c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (utcnow(), utcnow(), memory_id))
 
     # ---------- read ----------
@@ -240,14 +281,19 @@ class MemoryService:
             hits.append(row)
         hits.sort(key=lambda h: h["score"], reverse=True)
         hits = hits[:limit]
-        if log_access and hits:
+        if log_access:
+            self.log_recall(reader_id, hits)
+        return hits
+
+    def log_recall(self, reader_id: str, hits: list[dict[str, Any]]) -> None:
+        """Record only results actually exposed to the reader, never intermediate candidates."""
+        if hits:
             with self.db.tx() as c:
                 now = utcnow()
                 c.executemany(
                     "INSERT INTO access_log(id, principal_id, action, target_kind, target_id, at) VALUES (?,?,?,?,?,?)",
                     [(new_id("access"), reader_id, "recall", "memory", h["id"], now) for h in hits],
                 )
-        return hits
 
     def _log_access(self, principal_id: str, action: str, memory_id: str) -> None:
         with self.db.tx() as c:

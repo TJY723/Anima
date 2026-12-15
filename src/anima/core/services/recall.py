@@ -158,7 +158,8 @@ class RecallService:
             "will": False, "deliberation": True,
         }
         forgetting_on = bool(mods.get("forgetting", True))
-        knowledge_on = bool(mods.get("knowledge", True)) and include_knowledge and not other_sender
+        # A collection grant does not authorize relaying the documents to a shared audience.
+        knowledge_on = bool(mods.get("knowledge", True)) and include_knowledge and personal
 
         # Profiles, long-term goals and cached digests can mix private and public
         # sources. Only pass explicitly shareable fields to a shared audience.
@@ -341,6 +342,7 @@ class RecallService:
             dormant_skipped=dormant_skipped,
         )
 
+        self.memories.log_recall(principal_id, mem_hits)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         return {
             "mode": mode,
@@ -595,7 +597,7 @@ class RecallService:
     def _search_memories(self, principal_id: str, query: str, *, limit: int,
                          query_vec, allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
         base_hits = self.memories.search(
-            principal_id, query, limit=limit, allowed_visibilities=allowed_visibilities
+            principal_id, query, limit=limit, allowed_visibilities=allowed_visibilities, log_access=False
         )
         if query_vec is None:
             return base_hits

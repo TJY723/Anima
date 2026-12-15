@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Memory } from "../api";
+import { applyBatch, offerUndo } from "./MemoryTools";
 import { useApp } from "../store";
 import { Callout, ErrorNote, Loading, NsTag, Tag, useAction } from "../bits";
 import { EPISTEMIC, EPISTEMIC_DESC, IMP_NAMES, KIND, NS_DESC, NS_KIND, TEMPORAL, TEMPORAL_DESC, fmtTime, fromDots, kindLabel, platformLabel, realmLabel, toDots } from "../labels";
@@ -79,15 +80,21 @@ function PeekBody({ id }: { id: string }) {
   if (!m) return <div className="px-8 pt-14"><Loading /></div>;
 
   const patch = async (changes: Record<string, unknown>, reason: string, done?: string) => {
-    const next = await act.run(() => api.patch<Memory>(`/memories/${m.id}`, { changes, reason }));
+    const next = await act.run(() => api.patch<Memory>(`/memories/${m.id}`, { changes, reason, revision: m.revision }));
     if (next) { setM(next); setText(next.content); void reload(); if (done) toast(done); }
   };
   const lock = async (locked: boolean) => {
-    const next = await act.run(() => api.put<Memory>(`/memories/${m.id}/lock`, { locked }));
+    const next = await act.run(() => api.put<Memory>(`/memories/${m.id}/lock`, { locked, revision: m.revision }));
     if (next) { setM(next); void reload(); }
   };
   const remove = async () => {
-    if (await act.run(() => api.del(`/memories/${m.id}`))) { setPeek(null); void reload(); toast("已删除这条记忆"); }
+    const result = await act.run(() => applyBatch("trash", [m]));
+    if (result) { setPeek(null); void reload(); offerUndo("trash", result, reload); }
+  };
+  const unmerge = async () => {
+    if (await act.run(() => applyBatch("unmerge", [m]))) {
+      await fetchOne(); void reload(); toast("已恢复合并前的记忆");
+    }
   };
   const saveText = () => { const t = text.trim(); if (t && t !== m.content) void patch({ content: t }, "你修改了内容", `已保存为 v${m.current_version + 1}，旧内容留在版本历史里`); else setText(m.content); };
   const guess = GUESS.has(m.epistemic);
@@ -105,7 +112,11 @@ function PeekBody({ id }: { id: string }) {
       <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.max(2, Math.ceil(text.length / 22))}
         className="mt-1 w-full resize-none bg-transparent text-[24px] font-light leading-[1.5] outline-none" aria-label="记忆内容（点击即可编辑）" />
       <p className="mb-5 text-[12.5px] text-faint">点击文字即可修改，离开输入框时保存为新版本。</p>
+      {m.can_unmerge && <Callout className="mb-3">这条记忆由多条内容合并而来。再次编辑前可以一并恢复。
+        <Button size="sm" variant="outline" className="ml-2" disabled={act.busy} onClick={() => void unmerge()}><RotateCcw />撤销合并</Button>
+      </Callout>}
       <ErrorNote error={act.error} />
+      {act.error && <Button size="sm" variant="outline" onClick={() => { act.setError(null); void fetchOne(); }}>重新载入已保存的版本</Button>}
 
       <div className="border-y py-3">
         <Prop icon={<Layers />} label="空间">
@@ -132,15 +143,20 @@ function PeekBody({ id }: { id: string }) {
         </Prop>
         <Prop icon={<Pin />} label="常驻">
           <label className="flex items-center gap-2"><Switch aria-label="常驻" checked={!!m.pinned} disabled={act.busy || (guess && !m.pinned)} onCheckedChange={(v) => void patch({ pinned: v }, v ? "设为常驻" : "取消常驻")} />
-            <span className="text-[12.5px] text-faint">{guess && !m.pinned ? "未经确认的推断不能常驻" : "常驻的记忆每次对话都会带上"}</span></label>
+            <span className="text-[12.5px] text-faint">{guess && !m.pinned ? "未经确认的推断不能常驻" : "常驻会优先召回，仍受权限和对话场合限制"}</span></label>
         </Prop>
         <Prop icon={<Lock />} label="锁定">
           <label className="flex items-center gap-2"><Switch aria-label="锁定" checked={!!m.locked} disabled={act.busy} onCheckedChange={(v) => void lock(v)} /><span className="text-[12.5px] text-faint">锁定后，自动整理不能修改它；你仍然可以改</span></label>
         </Prop>
+        <Prop icon={<Eye />} label="分享范围">
+          <Pick label="分享范围" disabled={act.busy} value={m.visibility ?? "private"}
+            options={{ private: "仅私聊", shareable: "可在群聊使用", public: "可公开使用" }}
+            onChange={v => void patch({ visibility: v }, "调整分享范围")} />
+        </Prop>
         <Prop icon={<Eye />} label="现实或设定"><span>{realmLabel(m.realm)}</span></Prop>
         <Prop icon={<FileText />} label="来源">
           <span>{platformLabel(m.source_platform)}</span>
-          <span className="text-faint"> · {m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "直接写入" : s.source_kind === "event" ? "对话提取" : s.source_kind)).join("、") : "记录"} · {fmtTime(m.created_at)}</span>
+          <span className="text-faint"> · {m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "直接写入" : s.source_kind === "event" ? "对话提取" : s.source_kind === "memory" ? "合并记忆" : s.source_kind)).join("、") : "记录"} · {fmtTime(m.created_at)}</span>
         </Prop>
         <Prop icon={<Send />} label="出站记录">
           {m.egress?.length ? (
@@ -193,18 +209,23 @@ function PeekBody({ id }: { id: string }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-[12px] text-faint">恢复不会删除任何版本，而是把旧内容另存为新版本。</p>
+        <p className="mt-2 text-[12px] text-faint">恢复会另存为新版本，并保留当前分享范围。</p>
       </section>
 
       <section className="mt-6 text-[13px] text-muted-foreground">
-        召回记录（哪个角色在什么时候想起它）服务端已在记录，但还没有查看接口，这里暂不显示。
+        <h3 className="mb-2 font-medium text-foreground">最近的访问</h3>
+        {m.recent_access?.length ? <ul className="mb-2 divide-y">
+          {m.recent_access.map((r, i) => <li className="flex justify-between gap-2 py-2" key={i}>
+            <span>{r.name} · {r.action === "recall" ? "召回" : "读取"}</span><span>{fmtTime(r.at)}</span>
+          </li>)}
+        </ul> : <p className="mb-2">还没有其他角色或应用单独访问这条记忆。</p>}
         {m.sources?.some((s) => s.source_kind !== "manual") && <button onClick={() => { setPeek(null); go("timeline"); }} className="ml-1 text-primary hover:underline">去时间线看原始对话 →</button>}
       </section>
 
       <div className="mt-10 border-t pt-4">
-        {!confirmDel ? <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />删除这条记忆</Button> : (
-          <Callout tone="red"><b className="font-medium text-foreground">删除这条记忆？</b> 所有角色会立刻读不到它，原始对话不受影响。数据库里会保留一份（软删除），但当前版本还没有在界面里恢复的入口。
-            <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={act.busy} onClick={() => void remove()}>确认删除</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div></Callout>
+        {!confirmDel ? <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />移入回收站</Button> : (
+          <Callout tone="red"><b className="font-medium text-foreground">移除这条记忆？</b> 之后它不会被召回。原始对话保留，可在「全部记忆管理」的回收站恢复。
+            <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={act.busy} onClick={() => void remove()}>确认移除</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div></Callout>
         )}
       </div>
     </div>

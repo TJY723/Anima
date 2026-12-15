@@ -42,6 +42,7 @@ from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
 from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
+from anima.core.services.memory_actions import Batch, MemoryActions
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
@@ -84,6 +85,7 @@ class GrantSet(BaseModel):
 
 
 class MemoryCreate(BaseModel):
+    visibility: Literal["private", "shareable", "public"] = "private"
     namespace_id: str
     content: str = Field(min_length=1)
     kind: str = "fact"
@@ -102,11 +104,13 @@ class MemoryCreate(BaseModel):
 
 
 class MemoryUpdate(BaseModel):
+    revision: int | None = Field(None, ge=1, strict=True)
     changes: dict[str, Any]
     reason: str = ""
 
 
 class LockFlag(BaseModel):
+    revision: int | None = Field(None, ge=1, strict=True)
     locked: bool
 
 
@@ -714,7 +718,7 @@ def create_app(
             " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
             " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
             " LEFT JOIN principals p ON p.id=n.owner_principal_id"
-            f" WHERE {' AND '.join(where)} ORDER BY m.created_at DESC LIMIT ? OFFSET ?",
+            f" WHERE {' AND '.join(where)} ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
         return [dict(r) for r in rows]
@@ -728,6 +732,24 @@ def create_app(
                               reason=reason or "用户手动添加", source_platform=src_plat, **data)
         jr.digests.refresh_for_namespace(ns, use_llm=False)
         return jr.memories.get(jr.owner_id, mid)
+
+    @app.get("/api/memories/state")
+    def memory_state():
+        row = jr.db.query_one("SELECT value FROM instance_meta WHERE key='memories_version'")
+        return {"version": int(row[0])}
+
+    @app.get("/api/memories/trash")
+    def memory_trash(limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0),
+                     q: str = Query("", max_length=256)):
+        return [dict(r) for r in jr.db.query(
+            "SELECT m.*, n.title AS namespace_title, n.kind AS namespace_kind FROM memories m"
+            " JOIN namespaces n ON n.id=m.namespace_id WHERE m.deleted_at IS NOT NULL"
+            " AND instr(lower(m.content), lower(?))>0 ORDER BY m.deleted_at DESC, m.id DESC LIMIT ? OFFSET ?",
+            (q.strip(), limit, offset))]
+
+    @app.post("/api/memories/batch")
+    def batch_memory(body: Batch):
+        return MemoryActions(jr.memories).apply(body)
 
     @app.get("/api/memories/{mid}")
     def get_memory(mid: str):
@@ -760,20 +782,30 @@ def create_app(
             "owner_name": ns["owner_name"],
             "history": history,
             "readers": readers,
+            "recent_access": [dict(r) for r in jr.db.query(
+                "SELECT p.display_name AS name, l.at, l.action FROM access_log l"
+                " JOIN principals p ON p.id=l.principal_id WHERE l.target_kind='memory'"
+                " AND l.target_id=? AND l.principal_id<>? ORDER BY l.at DESC LIMIT 10", (mid, jr.owner_id))],
+            "can_unmerge": bool(jr.db.query_one(
+                "SELECT 1 FROM memory_merges mm WHERE memory_id=? AND revision=? AND NOT EXISTS"
+                " (SELECT 1 FROM json_each(mm.members_json) j LEFT JOIN memories m"
+                " ON m.id=json_extract(j.value,'$.id') WHERE m.deleted_at IS NULL"
+                " OR m.revision<>json_extract(j.value,'$.revision'))", (mid, mem["revision"]))),
             "source_events": source_events,
             "egress": egress,
         }
 
     @app.patch("/api/memories/{mid}")
     def update_memory(mid: str, body: MemoryUpdate):
-        jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑")
+        jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑",
+                           revision=body.revision)
         detail = get_memory(mid)
         jr.digests.refresh_for_namespace(detail["namespace_id"], use_llm=False)
         return detail
 
     @app.put("/api/memories/{mid}/lock")
     def lock_memory(mid: str, body: LockFlag):
-        jr.memories.set_locked(jr.owner_id, mid, body.locked)
+        jr.memories.set_locked(jr.owner_id, mid, body.locked, revision=body.revision)
         return get_memory(mid)
 
     @app.delete("/api/memories/{mid}")

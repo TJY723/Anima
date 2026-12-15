@@ -25,7 +25,9 @@ export type MemView = "owners" | "years" | "table";
 
 function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, "").split("?")[0];
-  const [p = "", a, b] = raw.split("/").map(decodeURIComponent);
+  const [p = "", a, b] = raw.split("/").map(part => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
   switch (p) {
     case "": case "me": return { page: "overview", soulId: a };
     case "shared": return { page: "shared", soulId: a };
@@ -55,7 +57,8 @@ function parse(): Route {
 
 const MEM_PAGE = 500;
 async function loadAll() {
-  const [overview, list, agents, souls, namespaces, digests, moduleSpecs] = await Promise.all([
+  const [changes, overview, list, agents, souls, namespaces, digests, moduleSpecs] = await Promise.all([
+    api.get<{ version: number }>("/memories/state"),
     api.get<Overview>("/overview"),
     api.get<Character[]>("/characters"),
     api.get<Agent[]>("/agents"),
@@ -69,9 +72,9 @@ async function loadAll() {
   for (let offset = 0; ; offset += MEM_PAGE) {
     const page = await api.get<Memory[]>("/memories", { limit: MEM_PAGE, offset });
     mems.push(...page);
-    if (page.length < MEM_PAGE || offset > 20000) break;
+    if (page.length < MEM_PAGE) break;
   }
-  return { overview, chars, agents, souls, namespaces, digests, moduleSpecs, mems };
+  return { version: changes.version, overview, chars, agents, souls, namespaces, digests, moduleSpecs, mems };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
@@ -103,6 +106,7 @@ const initialDark = () => { try { return localStorage.getItem(THEME_KEY) === "da
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>({
+    version: -1,
     overview: null as unknown as Overview,
     chars: [],
     agents: [],
@@ -144,6 +148,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch (e) { if (id === requestId.current) setError((e as Error).message); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true, checking = false;
+    const check = async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      const request = requestId.current;
+      try {
+        const { version } = await api.get<{ version: number }>("/memories/state");
+        if (active && request === requestId.current && version !== data.version) await reload();
+      } catch (e) {
+        if (active && request === requestId.current) setError((e as Error).message);
+      } finally { checking = false; }
+    };
+    const poll = window.setInterval(check, 8000);
+    window.addEventListener("focus", check);
+    window.addEventListener("hashchange", check);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("hashchange", check);
+    };
+  }, [ready, data.version, reload]);
   useEffect(() => {
     const f = () => { setRoute(parse()); setPeek(null); document.querySelector("main")?.scrollTo(0, 0); };
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);

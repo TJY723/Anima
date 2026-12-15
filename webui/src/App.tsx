@@ -292,7 +292,7 @@ export default function App() {
           </main>
         </div>
         {ready && !intro && <><CommandMenu /><MemoryPeek /><NewMemory /></>}
-        <Toaster position="bottom-left" />
+        <Toaster position={route.page === "memories" ? "top-right" : "bottom-left"} closeButton />
       </TooltipProvider>
     </MotionConfig>
   );

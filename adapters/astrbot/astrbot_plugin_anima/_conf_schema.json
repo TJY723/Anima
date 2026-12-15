@@ -1,0 +1,8 @@
+{
+  "connections": {
+    "description": "Anima 专属配对串",
+    "type": "text",
+    "default": "",
+    "hint": "在 Anima 的「更多 → 连接应用 → AstrBot」选择灵魂、机器人和账号，复制配对串，5 分钟内粘贴并保存。每行一条，每个机器人只保留一条，最多 8 条。不要填管理令牌。"
+  }
+}

@@ -30,6 +30,7 @@ packages = ["src/anima"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["adapters/astrbot"]
 
 [tool.ruff]
 line-length = 120

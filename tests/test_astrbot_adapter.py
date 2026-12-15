@@ -1,0 +1,157 @@
+"""Exercise the standalone wire client without installing AstrBot into Anima."""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import secrets
+
+import httpx
+import pytest
+from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused, identity_tag, skip_text
+
+
+def sample():
+    return "abp_" + secrets.token_urlsafe(24), "anb_" + secrets.token_urlsafe(24)
+
+
+def test_pairing_format_is_strict_and_secrets_are_not_repr():
+    code, key = sample()
+    for good in ("http://127.0.0.1:8730", "https://memory.example.org", "http://[::1]:8730", "http://anima:8730"):
+        target = Endpoint.parse(f"anima1 {good}/ {code}")
+        assert target.base == good
+        assert code not in repr(target)
+    for bad in (
+        "http://memory.example.org",
+        "http://user@127.0.0.1:8730",
+        "http://localhost.example:8730",
+        "https://memory.example.org/app",
+        "https://memory.example.org/?a",
+        "https://memory.example.org#frag",
+        "https://localhost:123456",
+        "http://anima:5000",
+        "file:///tmp/test",
+        "https://127.0.0.1\\@example.org",
+        "https://a b",
+        "http://anima.",
+        "http://anima:8730/api",
+    ):
+        with pytest.raises(Refused):
+            Endpoint.parse(f"anima1 {bad} {code}")
+    with pytest.raises(Refused):
+        Endpoint.parse(f"anima1 http://127.0.0.1 {key}")
+
+
+def test_transport_pairs_once_and_passes_only_the_correct_identity():
+    code, key = sample()
+    permitted = hmac.digest(key.encode(), b"qq\ntest\n00003", "sha256").hex()
+    assert identity_tag(key, "qq", "test", "00003") == permitted
+    calls = []
+    target = Endpoint.parse(f"anima1 https://memory.example.org {code}")
+
+    def handle(req):
+        path = req.url.path
+        calls.append(path)
+        assert req.url.host == "memory.example.org" and not req.url.query
+        if path == "/api/access/astrbot":
+            assert req.headers["X-Anima-Pairing"] == code and "authorization" not in req.headers
+            return httpx.Response(200, json={"token": key})
+        assert req.headers["Authorization"] == "Bearer " + key
+        if path.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "platform": "qq",
+                    "adapter_id": "test",
+                    "mode": "both",
+                    "accounts": [hashlib.sha256(permitted.encode()).hexdigest()],
+                },
+            )
+        assert json.loads(req.content)["sender_tag"] == permitted
+        assert b"00003" not in req.content
+        if path.endswith("/recall"):
+            return httpx.Response(200, json={"context": "湖水采样"})
+        return httpx.Response(201, json={"inserted": 2, "duplicates": 0})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            channel = Bridge(target, client)
+            assert await channel.connect() == key
+            assert channel.accept("qq", "other", "00003") is None
+            assert channel.accept("wechat", "test", "00003") is None
+            assert channel.accept("qq", "test", "3") is None
+            assert channel.accept("qq", "test", "00003") == permitted
+            assert await channel.recall(permitted, "湖水") == "湖水采样"
+            await channel.capture(permitted, "湖水", "好呀", "event", "conv")
+            again = Bridge(target, client)
+            assert await again.connect(key) == key
+            assert again.accept("qq", "test", "00003") == permitted
+
+    asyncio.run(run())
+    assert [s.split("/")[-1] for s in calls] == ["astrbot", "status", "recall", "capture", "status"]
+
+
+@pytest.mark.parametrize("status", [301, 307, 401, 403, 429, 500, 200])
+def test_errors_do_not_follow_redirects_or_log_provider_body(status):
+    code, key = sample()
+    calls = []
+
+    def failed(req):
+        calls.append(req.url.host)
+        return httpx.Response(status, headers={"location": "https://untrusted.example.org"}, text=key)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(failed), follow_redirects=True) as client:
+            channel = Bridge(Endpoint.parse(f"anima1 http://localhost:8730 {code}"), client)
+            with pytest.raises(Refused) as error:
+                await channel.connect()
+            assert key not in str(error.value) and code not in str(error.value)
+
+    asyncio.run(run())
+    assert calls == ["localhost"]
+
+
+def test_opt_out_and_sensitive_markers_are_skipped_locally():
+    for text in ["密码", "这次别记", "不用记录", "不要保存", "DO NOT SAVE this", "api_key", "验证码", "/help"]:
+        assert skip_text(text)
+    assert not skip_text("我想先听一个例子。")
+
+
+def test_concurrent_turns_do_not_hide_each_other_during_membership_refresh():
+    code, key = sample()
+    target = Endpoint.parse(f"anima1 https://memory.example.org {code}")
+    tag = identity_tag(key, "qq", "demo", "one")
+    started = asyncio.Event()
+    complete = asyncio.Event()
+    requests = []
+
+    async def handle(req):
+        requests.append(req.url.path)
+        if len(requests) > 1:
+            started.set()
+            await complete.wait()
+        return httpx.Response(
+            200,
+            json={
+                "platform": "qq",
+                "adapter_id": "demo",
+                "mode": "both",
+                "accounts": [hashlib.sha256(tag.encode()).hexdigest()] if len(requests) == 1 else [],
+            },
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            channel = Bridge(target, client)
+            await channel.connect(key)
+            refresh = asyncio.create_task(channel.connect())
+            await asyncio.wait_for(started.wait(), 1)
+            try:
+                # Each turn must pass its own live membership check before sending text.
+                assert channel.accept("qq", "demo", "one") == tag
+            finally:
+                complete.set()
+                await refresh
+            assert channel.accept("qq", "demo", "one") is None
+
+    asyncio.run(run())

@@ -22,7 +22,12 @@ SECRET = "X-Anima-Owner-Token"
 
 def docker(*args: str, env: dict | None = None, data: bytes = b"", expect: int = 0) -> bytes:
     proc = subprocess.run(
-        [*DOCKER, *args], cwd=ROOT, env=env, input=data, capture_output=True, timeout=600,
+        [*DOCKER, *args],
+        cwd=ROOT,
+        env=env,
+        input=data,
+        capture_output=True,
+        timeout=600,
     )
     if proc.returncode != expect:
         # stdout can contain a live code, stderr is intentionally limited to diagnostics.
@@ -91,9 +96,14 @@ def export_sample():
         view = c.get("/api/overview", headers=h).json()
         assert not view["stats"]["memories"]
         sample = "偏好演示 " + secrets.token_hex(8)
-        row = c.post("/api/memories", headers=h, json={
-            "namespace_id": view["global_namespace_id"], "content": sample,
-        })
+        row = c.post(
+            "/api/memories",
+            headers=h,
+            json={
+                "namespace_id": view["global_namespace_id"],
+                "content": sample,
+            },
+        )
         assert row.status_code == 201
         aid = c.post("/api/agents", headers=h, json={"name": "Example", "platform": "custom"}).json()["id"]
         key = c.post(f"/api/agents/{aid}/tokens", headers=h, json={}).json()["token"]

@@ -54,7 +54,7 @@ from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
-from anima.server.security import OWNER_HEADER, LocalOnlyGuard, OwnerAccess, extract_bearer
+from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
 UPLOAD_TTL = 24 * 3600
@@ -529,6 +529,20 @@ def create_app(
             if session:
                 return {"session": session}
         raise HTTPException(401, "打开链接已失效，请从 Anima 托盘图标重新打开。")
+
+    @app.post("/api/access/pair")
+    def pair_browser(request: Request):
+        key = extract_bearer(request) or request.headers.get(OWNER_HEADER, "")
+        if not allow_remote or not app.state.access.is_owner_key(key):
+            raise PermissionDenied("请在服务器控制台生成配对码")
+        return {"code": app.state.access.issue_code(), "expires_in": PAIRING_SECONDS}
+
+    @app.post("/api/access/login")
+    def login_browser(request: Request):
+        session = app.state.access.login(request.headers.get(OWNER_HEADER, ""))
+        if not session:
+            raise HTTPException(401, "配对码已失效或管理令牌不正确。")
+        return {"session": session}
 
     @app.get("/api/access/check")
     def check_session():

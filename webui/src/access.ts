@@ -1,4 +1,4 @@
-const KEY = "anima.tab.session";
+const KEY = "anima.tab.session.v2";
 let session = "";
 
 export function ownerHeaders(): Record<string, string> {
@@ -27,11 +27,13 @@ export async function lockSession() {
 }
 
 export async function loginWithToken(value: string) {
-  const result = await fetch("/api/access/check", {
-    headers: { "X-Anima-Owner-Token": value }, redirect: "error",
+  const result = await fetch("/api/access/login", {
+    method: "POST", headers: { "X-Anima-Owner-Token": value, "X-Anima-Client": "webui" }, redirect: "error",
   });
-  if (!result.ok) throw new Error("管理令牌无效或已过期");
-  remember(value);
+  if (!result.ok) throw new Error("配对码已失效或管理令牌不正确");
+  const { session } = await result.json();
+  if (!session || typeof session !== "string") throw new Error("未取得管理会话");
+  remember(session);
 }
 
 export type RestartReceipt = { auto_restart: boolean; generation?: string; ticket?: string };
@@ -63,6 +65,8 @@ export async function resumeAfterRestore({ generation, ticket }: RestartReceipt)
 // Start exactly once, outside React's development double mount. The short-lived
 // launch ticket is removed before the first route or an external request is read.
 export async function openSession() {
+  try { sessionStorage.removeItem("anima.tab.session"); } catch { /* Storage can be unavailable. */ }
+  if (!window.isSecureContext) return false;
   if (location.hash.startsWith("#unlock=")) {
     const ticket = location.hash.slice(8);
     history.replaceState(null, "", location.pathname + location.search);

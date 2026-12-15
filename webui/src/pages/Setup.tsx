@@ -127,8 +127,9 @@ function Result({ apps, change, data, error, savedId }: { apps: string[]; savedI
       }}>{prompt}<Copy size={16}/></button>
     </> : <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
       "试用数据已与日常库分开。下次从试用入口打开，记录仍在。" :
+      overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 AstrBot 或其他应用</button></> :
       <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
-    {!overview.preview_mode && !apps.length && savedId && <LocalCheck savedId={savedId}/>}
+    {!overview.preview_mode && !overview.remote_mode && !apps.length && savedId && <LocalCheck savedId={savedId}/>}
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
   </>;
 }
@@ -207,14 +208,16 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       document.querySelector("main")?.scrollTo(0, 0);
     }
   }
-  const trial = overview.preview_mode;
+  const trial = overview.preview_mode || overview.remote_mode;
   const steps = ["唤醒灵魂", "带入记忆", trial ? "核对记忆" : "连接应用", "确认结果"];
   const titles = ["给灵魂取个名字", "让它记住你", trial ? "它记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
     "从一句话开始，或者带入过去的聊天记录。",
-    overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
-    overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
+    overview.remote_mode ? "在服务器上核对私聊和群聊的区别，下一步可连接 AstrBot。" :
+      overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
+    overview.remote_mode ? "从「更多 → 连接应用」管理 AstrBot 和其他应用的权限。" :
+      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
   ];
   const busy = saving || act.busy || connecting || importing;
   const review = step === 1 && upload;
@@ -231,7 +234,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         <div className="start-motto">容器会换，灵魂不散。</div>
       </aside>}
       <section className="start-body" key={step}>
-        <div className="start-counter">ANIMA <i/> 0{step+1} / 04{overview.preview_mode && <small className="trial-mark">独立试用</small>}</div>
+        <div className="start-counter">ANIMA <i/> 0{step+1} / 04{trial && <small className="trial-mark">{overview.remote_mode ? "自托管" : "独立试用"}</small>}</div>
         <h1>{review ? "核对聊天记录" : titles[step]}</h1>
         <p>{review ? "确认谁是你，谁是对话中的角色。" :
           step === 1 && result ? <span role="status">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</span> : subtitles[step]}</p>
@@ -279,12 +282,12 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         {!review && <div className="start-actions">
           {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
           <button className="start-next" disabled={busy || (step === 0 && !name.trim())} onClick={() => void next()}>
-            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", trial ? "查看试用结果" : apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
+            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
           </button>
         </div>}
       </section>
     </section>
-    <footer><LockKeyhole size={14}/>记忆保存在{overview.preview_mode ? "独立试用库" : overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需注册或填写密钥" : trial ? "随时可以修改记忆" : "你可以随时修改或撤回授权"}
+    <footer><LockKeyhole size={14}/>记忆保存在{overview.preview_mode ? "独立试用库" : overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需模型密钥" : trial ? "随时可以修改记忆" : "你可以随时修改或撤回授权"}
       {step > 0 && step < 3 && <button onClick={() => leave()} disabled={busy}>稍后继续</button>}</footer>
   </div>;
 }

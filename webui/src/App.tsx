@@ -256,7 +256,7 @@ export default function App() {
     if (ready && showIntro === undefined) {
       const saved = setupState(overview.owner_id);
       const first = !souls.length && !overview.stats.memories && !overview.stats.events;
-      setIntro(!location.hash && (saved ? saved !== "done" : first && !overview.remote_mode));
+      setIntro(!location.hash && (saved ? saved !== "done" : first));
     }
   }, [ready, showIntro, overview, souls]);
   const intro = route.page === "setup" || (showIntro && route.page === "overview" && !location.hash);

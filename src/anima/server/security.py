@@ -17,6 +17,7 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CLIENT_HEADER = "x-anima-client"
 OWNER_HEADER = "x-anima-owner-token"
+PAIRING_SECONDS = 300
 
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -29,6 +30,7 @@ class OwnerAccess:
         self.generation = secrets.token_urlsafe(16)
         self._owner = (owner_token or "").strip().encode()
         self._tickets: dict[str, float] = {}
+        self._codes: dict[str, float] = {}
         self._sessions: dict[str, float] = {}
         self._lock = threading.Lock()
 
@@ -50,10 +52,24 @@ class OwnerAccess:
                 return self._issue(self._sessions, 16 * 3600, 32)
             return None
 
+    def is_owner_key(self, value: str) -> bool:
+        return bool(self._owner and secrets.compare_digest(value.encode(), self._owner))
+
+    def issue_code(self) -> str:
+        with self._lock:
+            return self._issue(self._codes, PAIRING_SECONDS, 8)
+
+    def login(self, value: str) -> str | None:
+        # A session can neither mint more sessions nor extend its own lifetime.
+        with self._lock:
+            if self.is_owner_key(value) or self._codes.pop(value, -1) > monotonic():
+                return self._issue(self._sessions, 16 * 3600, 32)
+        return None
+
     def valid(self, value: str) -> bool:
         if not value:
             return False
-        if self._owner and secrets.compare_digest(value.encode(), self._owner):
+        if self.is_owner_key(value):
             return True
         with self._lock:
             return self._sessions.get(value, -1) > monotonic()
@@ -97,16 +113,23 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         host = request.headers.get("host", "")
-        if not self.allow_remote:
-            if not is_loopback_host(host) or len(request.headers.getlist("host")) != 1:
-                return _reject(421, "host_not_allowed", "只接受本机地址访问（127.0.0.1 / localhost）")
-            origin = request.headers.get("origin")
-            if origin is not None and origin.lower() != f"{request.scope['scheme']}://{host.lower()}":
-                return _reject(403, "cross_origin", "拒绝跨站请求")
+        if not host or len(request.headers.getlist("host")) != 1:
+            return _reject(421, "host_not_allowed", "需要唯一的服务地址")
+        local = is_loopback_host(host)
+        if not self.allow_remote and not local:
+            return _reject(421, "host_not_allowed", "只接受本机地址访问（127.0.0.1 / localhost）")
+        # Reverse proxies must preserve the public Host, including any non-default port.
+        # Do not derive the trusted origin from client-supplied X-Forwarded-* headers.
+        scheme = "https" if self.allow_remote and not local else request.scope["scheme"]
+        origin = request.headers.get("origin")
+        if origin is not None and (len(request.headers.getlist("origin")) != 1
+                                   or origin.lower() != f"{scheme}://{host.lower()}"):
+            return _reject(403, "cross_origin", "拒绝跨站请求")
 
         path = request.scope["path"]
         is_api = path.startswith("/api/") or path in ("/api", "/mcp", "/mcp/")
         exchange = not self.allow_remote and path == "/api/access/exchange"
+        login = path == "/api/access/login" and request.method == "POST"
         request.state.is_owner = False
         request.state.token_principal = None
         if is_api and path != "/api/health":
@@ -119,8 +142,9 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
             if request.state.token_principal:
                 if path != "/mcp" and not path.startswith("/api/v1/"):
                     return _reject(401 if self.allow_remote else 403, "forbidden", "应用令牌不能访问管理界面")
-            elif exchange and "authorization" not in request.headers:
-                pass
+            elif (exchange or login) and "authorization" not in request.headers:
+                if not request.headers.get(CLIENT_HEADER):
+                    return _reject(403, "missing_client_header", "打开记忆空间需要客户端标识")
             else:
                 value = (bearer or "") if "authorization" in request.headers else request.headers.get(OWNER_HEADER, "")
                 if path in ("/mcp", "/mcp/") or not self.access.valid(value):

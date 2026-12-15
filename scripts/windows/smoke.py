@@ -89,16 +89,20 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
     programs = local / "Programs/Anima"
     exe = programs / version.replace("rc", "-rc.") / "Anima.exe"
     old_exe = programs / "0.1.1/Anima.exe"
+    earlier = ""
     try:
         if previous:
             install(previous)
-            old = wait_up(version="0.1.1")
+            old = wait_up()
+            earlier = api("/api/health")["version"]
+            assert earlier in ("0.1.1", "1.0.0rc1") and earlier != version
+            old_exe = programs / earlier.replace("rc", "-rc.") / "Anima.exe"
             assert old_exe.is_file()
             remember(old)
             client()
             api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
             original = config.read_bytes()
-            assert b"http_headers" not in original
+            assert (b"http_headers" in original) == (earlier != "0.1.1")
             api("/api/namespaces/projects", {"title": "旧版计划"})
             backup = api("/api/archive/backup", binary=True)
             assert zipfile.is_zipfile(io.BytesIO(backup))
@@ -116,19 +120,23 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
         if previous:
             assert old["owner_id"] == overview["owner_id"] and old_exe.is_file()
             assert overview["stats"]["projects"] == overview["stats"]["memories"] == 1
-            assert client()["connection"] == "legacy" and config.read_bytes() == original
+            assert client()["connection"] == ("legacy" if earlier == "0.1.1" else "ready")
+            assert config.read_bytes() == original
             points = api("/api/archive/restore")["points"]
             assert len(points) == 1 and points[0]["kind"] == "upgrade"
             upload = api("/api/uploads?filename=previous.zip", backup)
             plan = api("/api/archive/restore/preview", {"upload_id": upload["upload_id"]})
-            assert plan["schema_version"] == 9 and plan["counts"]["projects"] == 1
+            assert plan["schema_version"] == (9 if earlier == "0.1.1" else 14)
+            assert plan["counts"]["projects"] == 1
             api("/api/archive/restore/cancel", {"preview_id": plan["preview_id"]})
-            print("PASS - running 0.1.1 upgrade, existing backup, upgrade point, explicit renewal", flush=True)
+            print(f"PASS - running {earlier} upgrade, backup, upgrade point, client state", flush=True)
         else:
             assert overview["stats"]["memories"] == 0
             remember(overview)
             assert client()["connection"] == "missing"
-        api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
+        # An existing scoped RC1 credential must work across a schema-only upgrade.
+        if earlier != "1.0.0rc1":
+            api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
         entry = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]["anima"]
         url = entry["url"]
         assert url == root + "/mcp?agent=codex&platform=codex"

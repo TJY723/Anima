@@ -13,8 +13,8 @@ uv run --locked --extra server python scripts/windows/build.py
 
 [构建器](build.py)先核对 Python、WebUI、程序集版本，再执行 `npm ci` 与生产构建。它校验 [Python 3.13.17 官方嵌入包](https://www.python.org/downloads/release/python-31317/)的 SHA-256，按锁文件和哈希安装 x64 运行依赖。打包范围包含应用源码、SQLite 结构定义、构建后的界面、运行库、许可及声明。打包器会检查本机路径及常见数据文件，发布前仍需独立审阅。
 
-- `dist/1.0.0-rc.1/Anima-Setup-x64.exe` 是当前用户离线安装程序。
-- `dist/1.0.0-rc.1/Anima-Preview-x64.exe` 只能启动[独立试用](../../docs/product/quick-start.md#preview)。与安装程序共用同一份应用压缩包。试用程序及数据在 `%LOCALAPPDATA%\AnimaPreview` 下按版本独立存放，不创建快捷方式。普通安装程序也接受 `--preview` 参数，仅限已验证支持的版本。
+- `dist/1.0.0-rc.2/Anima-Setup-x64.exe` 是当前用户离线安装程序。
+- `dist/1.0.0-rc.2/Anima-Preview-x64.exe` 只能启动[独立试用](../../docs/product/quick-start.md#preview)。与安装程序共用同一份应用压缩包。试用程序及数据在 `%LOCALAPPDATA%\AnimaPreview` 下按版本独立存放，不创建快捷方式。普通安装程序也接受 `--preview` 参数，仅限已验证支持的版本。
 - 每个程序都有同名的 `.exe.sha256` 校验文件。编译与压缩时间戳可能使两次构建的散列不同。
 - [Anima.cs](Anima.cs) 分别编译成安装程序和托盘宿主。图标源于 [Anima 火焰](../../webui/public/anima.svg)。程序按版本安装在 `%LOCALAPPDATA%\Programs\Anima`，默认记忆库在 `%LOCALAPPDATA%\Anima`。
 - 安装前检查内置压缩包与各文件的摘要。相同版本文件完好时复用现有安装。修复会先在独立目录展开并核对文件，保留旧程序目录。发布后请使用新版本号标识新的二进制文件。
@@ -22,10 +22,10 @@ uv run --locked --extra server python scripts/windows/build.py
 ## 在独立目录验收
 
 ```powershell
-$setup = 'dist/1.0.0-rc.1/Anima-Setup-x64.exe'
+$setup = 'dist/1.0.0-rc.2/Anima-Setup-x64.exe'
 $expected = (Get-Content -LiteralPath "$setup.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash -ne $expected) { throw 'SHA-256 mismatch' }
-uv run --locked --extra server ruff check src tests scripts/windows benchmarks
+uv run --locked --extra server ruff check src tests scripts deploy adapters benchmarks
 uv run --locked --extra server pytest -q
 node --test webui/tests/*.mjs
 npm --prefix webui run typecheck
@@ -38,19 +38,20 @@ uv run --locked --extra server python scripts/windows/endurance.py $setup --seco
 
 [试用隔离测试](preview.py)需要把普通安装程序和独立试用程序放在同一目录。它在临时用户下同时启动两个服务，检查数据、授权、快捷方式、应用配置和临时密钥。直接重开试用目录下的程序也应回到原试用库。
 
-若要测试从旧版本升级，另行取得已校验的 0.1.1 安装程序，作为第二个参数传入。两个版本不能指向同一个文件。
+若要测试从旧版本升级，将已核验的 0.1.1 或 RC1 安装程序作为第二个参数传入。两个版本不能指向同一个文件。测试要求 0.1.1 无凭据的旧配置重新授权，并确认 RC1 已签发的有效凭据能继续读取。
 
 ```powershell
 uv run --locked --extra server python scripts/windows/smoke.py $setup dist/0.1.1/Anima-Setup-x64.exe
+uv run --locked --extra server python scripts/windows/smoke.py $setup dist/1.0.0-rc.1/Anima-Setup-x64.exe
 ```
 
 [持续运行测试](endurance.py)用合成数据检查并发更新、旧版本冲突、重复消息、授权撤销、备份和重启。测试超过 16 小时后还会检查管理会话过期。报告路径需是新文件。运行长测时请保持测试机器唤醒。
 
 ```powershell
-uv run --locked --extra server python scripts/windows/endurance.py $setup --seconds 58800 --interval 120 --report dist/session-rc1.json
+uv run --locked --extra server python scripts/windows/endurance.py $setup --seconds 58800 --interval 120 --report dist/session-rc2.json
 ```
 
-以上命令不调用云模型。客户端驱动、界面和安装测试仅覆盖各自实际执行的链路。公开发布前还应从发布页重新下载并核验文件，检查原生系统提示和图形界面，记录真实设备与客户端版本。见[当前验证记录](../../docs/development/verification/1.0-rc1.md)。
+以上命令不调用云模型。客户端驱动、界面和安装测试仅覆盖各自实际执行的链路。公开发布前还应从发布页重新下载并核验文件，检查原生系统提示和图形界面，记录真实设备与客户端版本。见[当前验证记录](../../docs/development/verification/1.0-rc2.md)。
 
 ## 使用已安装的两个命令行客户端复验交接
 

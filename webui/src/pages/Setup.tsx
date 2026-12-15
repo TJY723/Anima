@@ -49,15 +49,23 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
       {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
     {apps?.some(v => !v.infused) && <p className="start-tip">
-      「连接并共享」允许该应用读取「关于我」。选择「仅连接」，它只能使用自己的记忆。
+      「连接并共享」允许读取「关于我」。「仅连接」关闭对「关于我」的访问。已有的项目和资料库授权单独管理。
     </p>}
     <div className="start-apps">{apps?.map(v => <div key={v.id}>
       <Waypoints size={20}/><div className="grow"><span>{v.name}</span>
-        <small>{v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读公用记忆" : " · 仅专属记忆") :
+        <small>{v.archived ? "已停用，专属记忆已保留" : v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读关于我" : " · 不共享关于我") :
           v.connection === "legacy" ? "旧版连接，需重新授权" : v.connection === "revoked" ? "授权已失效" :
           v.connection === "custom" ? "已保留你的自定义配置" : "已检测到"}</small>
       </div>
-      {v.connection === "custom" ? null : !v.infused ? <div className="start-choices">
+      {v.archived && v.agent_id ? <div className="start-choices">
+        <button disabled={!!busyId} onClick={async () => {
+          if (!window.confirm("重新启用「" + v.name + "」并找回专属记忆？旧令牌和共享权限继续失效。")) return;
+          setBusy(v.id); connecting(true);
+          const restored = await act.run(() => api.post("/agents/" + v.agent_id + "/reactivate"));
+          if (restored) await Promise.all([reload(), load()]);
+          setBusy(""); connecting(false);
+        }}>重新启用</button>
+      </div> : v.connection === "custom" ? null : !v.infused ? <div className="start-choices">
         <button disabled={!!busyId} onClick={() => void link(v, false)}>仅连接</button>
         <button disabled={!!busyId} onClick={() => void link(v, true)}>{busyId === v.id ? "写入中…" : "连接并共享"}</button>
       </div> : <Check size={18} />}

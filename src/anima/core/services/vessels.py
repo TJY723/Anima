@@ -238,11 +238,12 @@ class VesselService:
         return snapshot
 
     def detect(self) -> list[dict[str, Any]]:
-        existing_agents = {a["slug"]: a for a in self.agents.list()}
+        existing_agents = {a["slug"]: a for a in self.agents.list(include_archived=True)}
         out = []
         for spec in self._specs():
             vid = spec["id"]
             ag = existing_agents.get(vid)
+            archived = bool(ag and ag["archived"])
             state = "missing"
             if spec["can_infuse"]:
                 try:
@@ -251,7 +252,8 @@ class VesselService:
                 except PolicyViolation:
                     state = "custom"
             out.append({
-                **spec, "infused": state == "ready", "connection": state,
+                **spec, "infused": state == "ready" and not archived, "connection": state,
+                "archived": archived,
                 "agent_id": ag["id"] if ag else None,
                 "memory_count": ag["memory_count"] if ag else 0,
             })
@@ -301,31 +303,29 @@ class VesselService:
                 raise PolicyViolation("请使用本机服务地址。远程连接需 HTTPS 和该服务器的专属令牌，远程 Codex 请手动配置。") from exc
 
             before = self._read_managed(vessel_id, path)
-            category: AgentCategory = spec["category"]
-            ag = self.agents.ensure(vessel_id, name=spec["name"], platform=spec["platform"],
-                                    category=category, description=spec["description"], share_global=False)
-            issued = self.agents.issue_token(ag["id"], label=f"{spec['name']} · 本机自动连接") if local else None
-            credential = issued["token"] if issued else token.strip()
-            endpoint = f"{url}/mcp"
-            if local:
-                endpoint += f"?agent={vessel_id}&platform={spec['platform']}"
-            entry: dict[str, Any] = {
-                "serverUrl" if vessel_id == "antigravity" else "url": endpoint,
-                "http_headers" if vessel_id == "codex" else "headers": {"Authorization": f"Bearer {credential}"},
-            }
-            if vessel_id == "astrbot":
-                entry["active"] = True
-            if vessel_id == "claude-code":
-                entry["type"] = "http"
-            try:
-                _, backup = edit_client(path, entry, codex=vessel_id == "codex", before=before)
+            # Hold verification until the new grants and the configuration agree.
+            # A failed write rolls back creation, rotation and grant changes.
+            with self.db.tx():
+                category: AgentCategory = spec["category"]
+                ag = self.agents.ensure(vessel_id, name=spec["name"], platform=spec["platform"],
+                                        category=category, description=spec["description"], share_global=False)
+                issued = self.agents.issue_token(ag["id"], label=f"{spec['name']} · 本机自动连接") if local else None
+                credential = issued["token"] if issued else token.strip()
+                endpoint = f"{url}/mcp"
+                if local:
+                    endpoint += f"?agent={vessel_id}&platform={spec['platform']}"
+                entry: dict[str, Any] = {
+                    "serverUrl" if vessel_id == "antigravity" else "url": endpoint,
+                    "http_headers" if vessel_id == "codex" else "headers": {"Authorization": f"Bearer {credential}"},
+                }
+                if vessel_id == "astrbot":
+                    entry["active"] = True
+                if vessel_id == "claude-code":
+                    entry["type"] = "http"
                 self._replace_connection(vessel_id, entry, issued["id"] if issued else None)
-                if share_global is not None and ag["share_global"] != share_global:
+                if share_global is not None and (ag["share_global"] != share_global or ag["can_write_global"]):
                     self.agents.update(ag["id"], share_global=share_global, can_write_global=False)
-            except Exception:
-                if issued:
-                    self.agents.revoke_token(issued["id"])
-                raise
+                _, backup = edit_client(path, entry, codex=vessel_id == "codex", before=before)
             return {"vessel_id": vessel_id, "name": spec["name"], "infused": True,
                     "config_path": str(path), "backup_path": backup, "agent": self.agents.get(ag["id"]),
                     "entry": {"url": endpoint}}
@@ -334,8 +334,9 @@ class VesselService:
         with self._config_lock:
             _, path = self._target(vessel_id, config_path_override)
             before = self._read_managed(vessel_id, path)
-            removed, backup = edit_client(path, None, codex=vessel_id == "codex", before=before)
-            self._replace_connection(vessel_id, None)
+            with self.db.tx():
+                self._replace_connection(vessel_id, None)
+                removed, backup = edit_client(path, None, codex=vessel_id == "codex", before=before)
             return {"vessel_id": vessel_id, "removed": removed, "config_path": str(path),
                     "backup_path": backup}
 

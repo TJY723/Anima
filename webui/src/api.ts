@@ -749,6 +749,7 @@ export interface DetectedVessel {
   detected: boolean;
   config_path: string;
   can_infuse: boolean;
+  archived: boolean;
   connection: "missing" | "legacy" | "custom" | "ready" | "revoked";
   infused: boolean;
   transport: "http_mcp" | "import_export";

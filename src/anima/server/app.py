@@ -580,7 +580,9 @@ def create_app(
     # ---------- agents, plugins & revocable tokens
 
     @app.get("/api/agents")
-    def list_agents():
+    def list_agents(archived: bool = False):
+        if archived:
+            return [a for a in jr.agents.list(include_archived=True) if a["archived"]]
         agents = jr.agents.list()
         for a in agents:
             a["digest"] = jr.digests.refresh("agent", a["id"], use_llm=False)
@@ -621,8 +623,14 @@ def create_app(
 
     @app.delete("/api/agents/{aid}")
     def archive_agent(aid: str):
+        slug = jr.agents.get(aid)["slug"]
         jr.agents.archive(aid)
+        clients.pop(slug, None)
         return {"archived": aid}
+
+    @app.post("/api/agents/{aid}/reactivate")
+    def reactivate_agent(aid: str):
+        return jr.agents.reactivate(aid)
 
     @app.post("/api/agents/{aid}/tokens", status_code=201)
     def issue_agent_token(aid: str, body: TokenIssueRequest):

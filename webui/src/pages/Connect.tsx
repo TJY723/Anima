@@ -53,6 +53,7 @@ export default function Connect() {
     category: "agent",
     description: "",
   });
+  const [disabledApps, setDisabledApps] = useState<Agent[]>([]);
   const [tokens, setTokens] = useState<AppToken[]>([]);
   const [issued, setIssued] = useState<AppToken | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string>(agents[0]?.slug ?? "claude-code");
@@ -61,9 +62,11 @@ export default function Connect() {
   const loadVessels = useCallback(async () => {
     setLoadingVessels(true);
     try {
-      const [list, active] = await Promise.all([
+      const [list, active, disabled] = await Promise.all([
         api.get<DetectedVessel[]>("/vessels/detect"), api.get<AppToken[]>("/tokens"),
+        api.get<Agent[]>("/agents", { archived: "true" }),
       ]);
+      setDisabledApps(disabled);
       setVessels(list);
       setTokens(active);
     } catch {
@@ -174,10 +177,22 @@ export default function Connect() {
     }
   };
 
+  const reactivate = async (id: string, name: string) => {
+    if (!window.confirm("重新启用「" + name + "」？保留专属记忆。原令牌和共享权限继续失效，接入时需要重新授权。")) return;
+    const result = await act.run(() => api.post<Agent>("/agents/" + id + "/reactivate"));
+    if (result) {
+      setSelectedSlug(result.slug);
+      setSharing(prev => ({ ...prev, [result.slug]: false }));
+      await Promise.all([loadVessels(), reload()]);
+      toast("已恢复「" + result.name + "」的专属空间。选择共享范围后重新连接。");
+    }
+  };
+
   const removeAgent = async (a: Agent) => {
-    if (!window.confirm("停用「" + a.name + "」并撤销它的全部令牌？记忆会保留。")) return;
+    if (!window.confirm("停用「" + a.name + "」并撤销全部令牌、项目和资料库权限？专属记忆会保留，之后可以重新启用。")) return;
     if (await act.run(() => api.del(`/agents/${a.id}`))) {
       if (issued?.principal_id === a.id) setIssued(null);
+      if (capsuleScope === a.id) { setCapsule(null); setCapsuleScope("global"); }
       toast(`已停用「${a.name}」并吊销其全部令牌`);
       await Promise.all([loadVessels(), reload()]);
     }
@@ -275,7 +290,7 @@ export default function Connect() {
           }}
           className="mb-6 rounded-2xl border bg-card p-5"
         >
-          <div className="text-[15px] font-medium">登记一个新的容器（Agent / 插件 / 应用）</div>
+          <div className="text-[15px] font-medium">手动添加应用或插件</div>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             适用于远程服务器或自定义脚本。添加后可在下方签发专属令牌。
           </p>
@@ -364,7 +379,7 @@ export default function Connect() {
                       <span className="text-[15.5px] font-medium">{v.name}</span>
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-faint">
-                      {v.kind_label} · {v.infused ? "已配置" : v.connection === "legacy" ? "旧版连接，需重新授权" :
+                      {v.kind_label} · {v.archived ? "已停用" : v.infused ? "已配置" : v.connection === "legacy" ? "旧版连接，需重新授权" :
                         v.connection === "revoked" ? "授权已失效" : v.connection === "custom" ? "保留自定义配置" :
                         v.detected ? "已检测到" : "本机未检测到"}
                     </div>
@@ -382,6 +397,11 @@ export default function Connect() {
                 {v.transport === "import_export" ? (
                   <Button size="sm" variant="outline" className="h-7 w-full text-[12px]" onClick={() => go("import")}>
                     <FileUp className="size-3" />导入酒馆记录 / 角色卡
+                  </Button>
+                ) : v.archived && v.agent_id ? (
+                  <Button size="sm" variant="outline" className="w-full" disabled={act.busy}
+                    aria-label={"重新启用 " + v.name} onClick={() => void reactivate(v.agent_id!, v.name)}>
+                    <RefreshCw />重新启用
                   </Button>
                 ) : v.infused ? (
                   <>
@@ -427,9 +447,20 @@ export default function Connect() {
         })}
       </div>
 
-      {/* 2. Living Inhabited Vessels (Agents & Plugins) */}
-      <H2 right={<span className="text-[12.5px] text-faint">每个容器拥有独立的「它对我的记忆」，默认与角色隔离</span>}>
-        已栖息的容器（{agents.length}）
+      {disabledApps.length > 0 && (
+        <details className="mt-4 rounded-xl border bg-card p-4 text-sm">
+          <summary className="cursor-pointer font-medium">已停用的应用（{disabledApps.length}）</summary>
+          <p className="my-3 text-muted-foreground">重新启用后可以找回专属记忆。旧令牌和共享权限继续失效。</p>
+          {disabledApps.map(a => <div key={a.id} className="flex items-center justify-between gap-3 border-t py-3">
+            <span className="min-w-0 break-all">{a.name} · {a.memory_count} 条专属记忆</span>
+            <Button size="sm" variant="outline" disabled={act.busy} onClick={() => void reactivate(a.id, a.name)}>重新启用</Button>
+          </div>)}
+        </details>
+      )}
+
+      {/* 2. Active agents and plugins */}
+      <H2 right={<span className="text-[12.5px] text-faint">每个应用有独立的记忆。修改权限会影响这个应用的所有令牌。</span>}>
+        已登记的应用（{agents.length}）
       </H2>
       {agents.length === 0 ? (
         <Empty title="还没有容器唤醒灵息">
@@ -464,7 +495,7 @@ export default function Connect() {
                       size="sm"
                       variant="ghost"
                       className="size-7 p-0 text-faint hover:text-destructive"
-                      title="停用并吊销令牌"
+                      title="停用并吊销令牌" aria-label={"停用 " + a.name}
                       onClick={() => void removeAgent(a)}
                     >
                       <Trash2 className="size-3.5" />

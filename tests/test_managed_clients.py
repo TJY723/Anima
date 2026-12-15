@@ -95,3 +95,80 @@ def test_missing_config_still_allows_revocation(setup):
     cfg.rename(cfg.with_suffix(".renamed"))
     a.vessels.uninfuse("codex")
     assert not a.agents.verify_token(credential)
+
+
+def test_explicit_renewal_downgrades_old_write_access(setup):
+    a, _ = setup
+    agent = a.vessels.infuse("codex", share_global=True)["agent"]
+    a.agents.update(agent["id"], can_write_global=True)
+    assert a.permissions.can(agent["id"], a.global_namespace_id, "write")
+    renewed = a.vessels.infuse("codex", share_global=True)["agent"]
+    assert renewed["share_global"] and not renewed["can_write_global"]
+
+
+def test_disabling_and_reactivating_an_app_is_explicit_and_private(setup):
+    from access_helpers import owner_client
+
+    a, home = setup
+    agent = a.vessels.infuse("codex", share_global=True)["agent"]
+    aid, ns = agent["id"], agent["namespace_id"]
+    a.memories.add(a.owner_id, ns, "私有空间里的旧偏好")
+    old = a.agents.issue_token(aid)["token"]
+    project = a.create_project_namespace("Project", [aid])["id"]
+    cid = a.knowledge.create_collection("Notes")["id"]
+    a.permissions.grant_collection(aid, cid, read=True, write=True)
+    cfg = home / ".codex" / "config.toml"
+    before = cfg.read_bytes()
+    with owner_client(a, base_url="http://localhost", headers={"X-Anima-Client": "test"}) as c:
+        route = "/api/agents/" + aid
+        assert c.post(route + "/reactivate").status_code == 409
+        assert c.delete(route).is_success
+        assert not a.agents.verify_token(old)
+        assert not a.permissions.readable_namespaces(aid)
+        assert not a.permissions.readable_collections(aid)
+        assert [g["principal_id"] for g in a.permissions.active_grants(namespace_id=project)] == [a.owner_id]
+        assert status(a, "codex")["archived"]
+        assert c.get("/api/agents").json() == []
+        assert [v["id"] for v in c.get("/api/agents?archived=true").json()] == [aid]
+        assert c.post(route + "/tokens", json={}).status_code == 404
+        assert c.patch(route, json={"share_global": True}).status_code == 422
+        with pytest.raises(PolicyViolation, match="停用"):
+            a.vessels.infuse("codex")
+        assert cfg.read_bytes() == before
+        # Simulate a pre-upgrade inactive identity with left-over entries.
+        a.permissions.grant(aid, project, read=True, write=True)
+        a.permissions.grant_collection(aid, cid, read=True)
+        other = a.agents.create("Other")
+        auth = {"Authorization": "Bearer " + a.agents.issue_token(other["id"])["token"]}
+        assert c.post(route + "/reactivate", headers=auth).status_code == 403
+        result = c.post(route + "/reactivate")
+        assert result.status_code == 200
+        assert result.json()["id"] == aid and not result.json()["tokens"]
+        assert c.get("/api/agents?archived=true").json() == []
+        assert cfg.read_bytes() == before
+        assert not a.agents.verify_token(old)
+        assert a.permissions.readable_namespaces(aid) == [ns]
+        assert not a.permissions.readable_collections(aid)
+        assert status(a, "codex")["connection"] == "revoked"
+        renewed = a.vessels.infuse("codex", share_global=False)["agent"]
+        assert renewed["id"] == aid and renewed["memory_count"] == 1
+        assert not renewed["share_global"]
+        assert not a.agents.verify_token(old)
+        assert status(a, "codex")["infused"]
+        assert cfg.read_bytes() != before
+
+
+def test_config_failure_rolls_back_new_grants_and_credentials(setup, monkeypatch):
+    from anima.core.services import vessels
+
+    a, home = setup
+
+    def reject(*args, **kwargs):
+        raise PolicyViolation("blocked")
+
+    monkeypatch.setattr(vessels, "edit_client", reject)
+    with pytest.raises(PolicyViolation, match="blocked"):
+        a.vessels.infuse("codex", share_global=True)
+    assert not a.agents.list(include_archived=True)
+    assert not a.db.query("SELECT * FROM app_tokens")
+    assert not (home / ".codex" / "config.toml").exists()

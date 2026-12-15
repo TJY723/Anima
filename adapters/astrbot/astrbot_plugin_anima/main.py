@@ -77,8 +77,11 @@ class AnimaPlugin(Star):
     async def initialize(self):
         rows = [line.strip() for line in str(self.config.get("connections", "")).splitlines() if line.strip()]
         if not rows:
-            if await self.get_kv_data(STORAGE, {}):
-                await self.put_kv_data(STORAGE, {})
+            try:
+                if await self.get_kv_data(STORAGE, {}):
+                    await self.put_kv_data(STORAGE, {})
+            except Exception:
+                self.logger.warning("无法清理已移除的本机凭据。请到 Anima 撤销不再使用的连接。")
             self.logger.info("等待配对。请到 Anima 的「更多 → 连接应用 → AstrBot」生成配对串。")
             return
         if len(rows) > 8:
@@ -104,44 +107,72 @@ class AnimaPlugin(Star):
             self.logger.warning("Anima 暂停此连接 30 秒。%s", note)
             self.retry_at[link.target.binding] = monotonic() + 30
 
-    async def _pair(self) -> None:
+    async def _pair(self, timeout: float = 4) -> None:
         async with self._refresh:
-            previous = await self.get_kv_data(STORAGE, {})
-            if not isinstance(previous, dict):
+            try:
+                previous = await self.get_kv_data(STORAGE, {})
+                if not isinstance(previous, dict):
+                    raise ValueError
+                saved = {
+                    x.target.binding: previous[x.target.binding] for x in self.links if x.target.binding in previous
+                }
+                if saved != previous:
+                    await self.put_kv_data(STORAGE, saved.copy())
+            except Exception:
                 self.logger.warning("无法读取插件存储。请检查 AstrBot 数据库后重新配对。")
                 return
-            saved = {x.target.binding: previous[x.target.binding] for x in self.links if x.target.binding in previous}
-            if saved != previous:
-                await self.put_kv_data(STORAGE, saved.copy())
-            for link in self.links:
+
+            writing = asyncio.Lock()
+
+            async def connect(link: Bridge) -> None:
                 binding = link.target.binding
                 if link.adapter or self.retry_at.get(binding, 0) > monotonic():
-                    continue
+                    return
                 try:
-                    async with asyncio.timeout(4):
+                    async with asyncio.timeout(timeout):
                         await link.connect(saved.get(binding, ""))
-                    self.logger.info("Anima 已连接，已核准 %d 个私聊账号。", len(link.accounts))
                 except Refused as error:
                     self._pause(link, str(error))
                 except TimeoutError:
                     self._pause(link, "请检查服务网络。")
                 finally:
-                    # A slow status request must not lose an already exchanged credential.
+                    # Preserve an exchanged key even if the following status request times out.
                     if link.key and saved.get(binding) != link.key:
-                        saved[binding] = link.key
-                        await self.put_kv_data(STORAGE, saved.copy())
+                        async with writing:
+                            try:
+                                await self.put_kv_data(STORAGE, {**saved, binding: link.key})
+                                saved[binding] = link.key
+                            except Exception:
+                                # A storage exception can contain the original SQL parameters.
+                                link.accounts.clear()
+                                link.adapter = link.key = ""
+                                self._pause(link, "无法保存凭据，请检查 AstrBot 存储后撤销旧连接并重新配对。")
+                if link.adapter:
+                    self.logger.info("Anima 已连接，已核准 %d 个私聊账号。", len(link.accounts))
+
+            # Bound startup and reconnection time independently of the number of unavailable hosts.
+            async with asyncio.TaskGroup() as group:
+                for link in self.links:
+                    group.create_task(connect(link))
 
     async def _choose(self, scope: tuple[str, str, str]) -> tuple[Bridge, str] | None:
-        if any(not x.adapter and self.retry_at.get(x.target.binding, 0) <= monotonic() for x in self.links):
-            await self._pair()
         matches = [x for x in self.links if (x.platform, x.adapter) == scope[:2]]
+        if not matches and any(
+            not x.adapter and self.retry_at.get(x.target.binding, 0) <= monotonic() for x in self.links
+        ):
+            await self._pair(timeout=1.4)
+            matches = [x for x in self.links if (x.platform, x.adapter) == scope[:2]]
         if len(matches) > 1:
             self.logger.warning("同一机器人存在多条连接。请只保留一条以免混淆角色。")
             return None
         if not matches:
             return None
         link = matches[0]
-        if self.retry_at.get(link.target.binding, 0) > monotonic() or not link.accept(*scope):
+        if self.retry_at.get(link.target.binding, 0) > monotonic():
+            return None
+        # A transient denial clears membership. Recover it with a status-only request
+        # after cooldown. A known but unlisted sender still causes no network request.
+        if link.accounts and not link.accept(*scope):
             return None
         # Recheck membership without any user content before transmitting a turn.
         try:
@@ -152,6 +183,9 @@ class AnimaPlugin(Star):
             return None
         except Refused as error:
             self._pause(link, str(error))
+            return None
+        if not link.accounts:
+            self._pause(link, "没有已绑定的账号，请检查 Anima 的连接范围。")
             return None
         tag = link.accept(*scope)
         return (link, tag) if tag else None

@@ -37,6 +37,7 @@ def isolate(root: Path, sdk: Path, url: str) -> None:
 async def run(root: Path, payload: dict) -> dict:
     isolate(root, Path(sys.argv[1]).resolve(), payload["url"])
     import astrbot
+    import httpx
     from astrbot.api.event import AstrMessageEvent, MessageEventResult, ResultContentType
     from astrbot.api.message_components import At, Plain
     from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType, PlatformMetadata
@@ -132,6 +133,36 @@ async def run(root: Path, payload: dict) -> dict:
         for _ in range(2):
             assert not await call_event_hook(event, EventType.OnAfterMessageSentEvent)
 
+    # Inject transport failures in a single host-side client, leaving the other
+    # connection on its actual loopback service. None of these turns has a reply.
+    qq = next(x for x in instance.links if x.adapter == "demo-qq")
+    observed = []
+
+    async def unavailable(request):
+        observed.append(request.url.path)
+        if len(observed) == 1:
+            raise httpx.ConnectError("simulated outage")
+        return httpx.Response(403)
+
+    online = qq.client
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unavailable)) as offline:
+        qq.client = offline
+        qq.adapter = ""
+        await turn("unrelated", platform="weixin_oc", bot="demo-wx", result="none")
+        assert not observed
+        await turn("missing", expected=False, result="none")
+        assert observed == ["/api/v1/astrbot/status"]
+        await turn("cooldown", expected=False, result="none")
+        assert len(observed) == 1
+        instance.retry_at.clear()
+        qq.client = online
+        await turn("restored", result="none")
+        qq.client = offline
+        await turn("no-permission", expected=False, result="none")
+        assert len(observed) == 2 and not qq.accounts
+        instance.retry_at.clear()
+        qq.client = online
+        await turn("permission-restored", result="none")
     await turn("1", "遇到新问题我想先看一个例子")
     await turn("1", "遇到新问题我想先看一个例子")
     await turn("1", platform="weixin_oc", bot="demo-wx")
@@ -166,7 +197,14 @@ async def run(root: Path, payload: dict) -> dict:
     await manager.turn_off_plugin(NAME)
     assert client.is_closed and not instance.links
     await db_helper.engine.dispose()
-    return {"version": astrbot.__version__, "reloads": 10, "handlers": 2, "adapters": 2, "revoked": 2}
+    return {
+        "version": astrbot.__version__,
+        "recovered_transports": 2,
+        "reloads": 10,
+        "handlers": 2,
+        "adapters": 2,
+        "revoked": 2,
+    }
 
 
 def main():

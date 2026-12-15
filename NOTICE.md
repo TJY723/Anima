@@ -26,6 +26,10 @@ Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代�
 
 仓库附带 [shadcn/ui 的许可原文](LICENSES/shadcn-ui.txt)。其他组件的许可随依赖包提供。分发编译后的界面时，请一并提供实际打包组件和字体所需的版权、许可及其他声明。
 
+## Windows 离线分发
+
+安装包内置 [CPython 3.13.17 Windows embeddable distribution](https://www.python.org/downloads/release/python-31317/)，保留原发行版的许可和运行库。Python 的许可见安装目录下的 `runtime/LICENSE.txt`。服务依赖按 `uv.lock` 选取，许可随包保存在 `runtime/packages`。WebUI 的依赖许可和字体声明随安装包存放在 `licenses/web` 下。各组件适用其原有许可。
+
 ## 只参考做法，没有复制代码
 
 | 项目 | 许可证 | 参考了什么 |

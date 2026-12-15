@@ -1,0 +1,140 @@
+"""Build the offline x64 installer with the Windows .NET Framework compiler."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OUT = ROOT / "dist"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]["version"]
+# https://www.python.org/downloads/release/python-31317/
+EMBED = "python-3.13.17-embed-amd64.zip"
+SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
+UI = ROOT / "src/anima/server/webui"
+
+
+def run(*args, cwd=ROOT):
+    subprocess.run([str(a) for a in args], cwd=cwd, check=True)
+
+
+def compile_host(target: Path, archive: Path | None = None):
+    compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    options = ["/define:SETUP", f"/resource:{archive},Anima.zip"] if archive else []
+    run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001",
+        "/reference:System.IO.Compression.dll", "/reference:Microsoft.CSharp.dll",
+        f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs")
+
+
+def prepare(tmp: Path) -> tuple[Path, Path]:
+    embed = OUT / "runtime" / EMBED
+    embed.parent.mkdir(parents=True, exist_ok=True)
+    if not embed.exists():
+        with urllib.request.urlopen(f"https://www.python.org/ftp/python/3.13.17/{EMBED}", timeout=90) as r:
+            raw = r.read()
+        if hashlib.sha256(raw).hexdigest() != SHA256:
+            raise RuntimeError("Unexpected Python download")
+        embed.write_bytes(raw)
+    if hashlib.sha256(embed.read_bytes()).hexdigest() != SHA256:
+        raise RuntimeError("Python archive checksum mismatch")
+    uv = shutil.which("uv") or Path.home() / ".local/bin/uv.exe"
+    requirements = tmp / "runtime.txt"
+    run(uv, "export", "--locked", "--no-dev", "--extra", "server", "--no-emit-project", "--quiet",
+        "--format", "requirements-txt", "--output-file", requirements)
+    packages = tmp / "packages"
+    run(uv, "pip", "install", "--quiet", "--link-mode", "copy", "--python-version", "3.13.17", "--target",
+        packages, "--python-platform", "x86_64-pc-windows-msvc", "--only-binary", ":all:", "--require-hashes",
+        "-r", requirements)
+    return embed, packages
+
+
+def notices(z: zipfile.ZipFile):
+    web = ROOT / "webui"
+    for name, spec in json.loads((web / "package-lock.json").read_bytes())["packages"].items():
+        if not name or spec.get("dev") or not name.startswith("node_modules/") or ".." in Path(name).parts:
+            continue
+        for path in (web / name).glob("*"):
+            if path.is_file() and re.match(r"^(licen[cs]e|notice|ofl|copying)([.-]|$)", path.name, re.I):
+                z.write(path, "licenses/web/" + name.removeprefix("node_modules/") + "/" + path.name)
+    for path in [ROOT / "LICENSE", ROOT / "NOTICE.md", *(ROOT / "LICENSES").glob("*.txt")]:
+        z.write(path, path.relative_to(ROOT).as_posix())
+
+
+def pack(tmp: Path, zip_path: Path):
+    embed, packages = prepare(tmp)
+    launcher = tmp / "Anima.exe"
+    compile_host(launcher)
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        z.write(launcher, launcher.name)
+        notices(z)
+        with zipfile.ZipFile(embed) as py:
+            for name in py.namelist():
+                if not name.endswith("._pth"):
+                    z.writestr("runtime/" + name, py.read(name))
+        z.writestr("runtime/python313._pth", "python313.zip\n.\npackages\npackages/win32\npackages/win32/lib\n")
+        for file in sorted(packages.rglob("*")):
+            rel = file.relative_to(packages)
+            if not file.is_file() or file.suffix.lower() in {".pyc", ".exe", ".pth", ".pdb"}:
+                continue
+            if set(rel.parts) & {"Scripts", "bin", "__pycache__", "test", "tests", "demos", "Demos"}:
+                continue
+            if file.name in {"direct_url.json", "RECORD", "uv_cache.json"}:
+                continue
+            z.write(file, "runtime/packages/" + rel.as_posix())
+        # Ship only selected code and freshly built assets, never a checkout or the user's data.
+        files = (list((ROOT / "src/anima").rglob("*.py")) + list((ROOT / "src/anima/core/schema").glob("*.sql"))
+                 + list(UI.rglob("*")))
+        for file in sorted(files):
+            if file.is_file() and file.suffix in {".py", ".sql", ".html", ".css", ".js", ".woff2", ".woff", ".svg", ".png"}:
+                z.write(file, "runtime/" + file.relative_to(ROOT / "src").as_posix())
+
+
+def verify(zpath: Path):
+    home = str(Path.home())
+    markers = [home, home.replace("\\", "/"), home.replace("\\", "\\\\")]
+    with zipfile.ZipFile(zpath) as z:
+        for entry in z.namelist():
+            if (entry.startswith("/") or ".." in Path(entry).parts or
+                    re.search(r"(?i)(\.db|\.log|\.anima|\.pem\.key|\.env|\.bak|\.pyc)$", entry)):
+                raise RuntimeError("Unexpected payload entry " + entry)
+            data = z.read(entry).lower()
+            if any(m.lower().encode(enc) in data for m in markers for enc in ["utf8", "utf-16le"]):
+                raise RuntimeError("Personal build path found in " + entry)
+
+
+def main():
+    if sys.platform != "win32":
+        raise SystemExit("Build on 64-bit Windows with Python 3.11+, Node, uv and .NET Framework 4.8.")
+    if f'AssemblyVersion("{VERSION}.0")' not in (HERE / "Anima.cs").read_text("utf8"):
+        raise SystemExit("Update the Windows assembly version before packaging.")
+    OUT.mkdir(exist_ok=True)
+    npm = shutil.which("npm.cmd")
+    if not npm:
+        raise SystemExit("Install Node.js first.")
+    run(npm, "ci", "--no-fund", "--no-audit", cwd=ROOT / "webui")
+    run(npm, "run", "build", cwd=ROOT / "webui")
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        tmp = Path(directory)
+        archive = tmp / "Anima.zip"
+        pack(tmp, archive)
+        verify(archive)
+        setup = OUT / "Anima-Setup-x64.exe"
+        compile_host(setup, archive)
+        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+        setup.with_suffix(".exe.sha256").write_text(f"{digest}  {setup.name}\n", encoding="ascii")
+        print(VERSION, setup.name, setup.stat().st_size, digest)
+
+
+if __name__ == "__main__":
+    main()

@@ -596,15 +596,17 @@ button:not(:disabled) {
   list-style: none;
   margin: 0;
   padding: 0;
+  flex-direction: row;
 }
 .stage-track li {
   flex: 1;
+  min-width: 0;
   position: relative;
 }
 .stage-track li:not(:last-child)::before {
   content: "";
   position: absolute;
-  top: 14px;
+  top: 40px;
   left: 50%;
   width: 100%;
   height: 2px;
@@ -618,10 +620,26 @@ button:not(:disabled) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  min-height: 44px;
   width: 100%;
   border-radius: 6px;
   font-size: 13px;
+  text-align: center;
+}
+.stage-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 20px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.stage-track .here .stage-mark {
+  color: var(--primary);
+  font-weight: 650;
 }
 .stage-track .node {
   display: grid;
@@ -631,8 +649,9 @@ button:not(:disabled) {
   background: var(--card);
   border-radius: 50%;
   border: 1.5px solid var(--input);
-  margin: 3px 0 7px;
-  box-shadow: 0 0 0 2px var(--card);
+  margin: 5px 0;
+  box-shadow: 0 0 0 3px var(--card);
+  flex-shrink: 0;
 }
 .stage-track .node svg {
   width: 13px;
@@ -644,106 +663,92 @@ button:not(:disabled) {
   border-color: var(--primary);
 }
 .stage-track .here .node {
-  margin: 0 0 4px;
+  margin: 2px 0;
   width: 30px;
   height: 30px;
   border-color: var(--primary);
-  box-shadow:
-    0 0 0 3px var(--wash),
-    0 0 0 6px var(--card);
+  box-shadow: 0 0 0 3px var(--wash), 0 0 0 6px var(--card);
 }
 .stage-name {
+  min-width: 0;
   overflow-wrap: anywhere;
-  padding-inline: 3px;
-  line-height: 1.55;
+  padding-inline: 2px;
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .stage-track .here .stage-name {
   color: var(--primary);
   font-weight: 700;
 }
 .stage-track time {
+  order: 2;
   color: var(--muted-foreground);
   font-size: 12px;
+  flex-shrink: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
-}
-.stage-long {
-  flex-direction: column;
-}
-.stage-long li:not(:last-child)::before {
-  left: 14px;
-  top: 15px;
-  width: 2px;
-  height: 100%;
-}
-.stage-long button {
-  flex-direction: row;
-  gap: 12px;
-  min-height: 43px;
-  text-align: left;
-}
-.stage-long .node,
-.stage-long .here .node {
-  margin: 0 3px;
-  flex-shrink: 0;
-}
-.stage-long .here .node {
-  margin-inline: 0;
-}
-.stage-long time {
-  margin-left: auto;
-  flex-shrink: 0;
 }
 @container (width < 455px) {
   .stage-track button {
     font-size: 12px;
   }
-  .stage-track time {
+  .stage-track time, .stage-mark {
     font-size: 11px;
   }
   .stage-name {
     padding-inline: 1px;
   }
-  .stage-track:not(.stage-long) .node {
-    width: 21px;
-    height: 21px;
-  }
-  .stage-track:not(.stage-long) .here .node {
-    width: 27px;
-    height: 27px;
-  }
-  .stage-track:not(.stage-long) li:not(:last-child)::before {
-    top: 13px;
-  }
 }
-@container (width < 310px) {
-  .stage-track button {
-    font-size: 11px;
-  }
-  .stage-track:not(.stage-long) {
-    margin-inline: -6px;
-  }
-  .stage-track .here .stage-name {
-    letter-spacing: -0.035em;
-    padding: 0;
-  }
-  .stage-track time {
-    font-size: 10px;
-  }
-  .stage-six {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-  .stage-six li:not(:last-child)::before {
-    display: none;
-  }
-  .stage-six button {
-    flex-direction: row;
+.stage-long {
+  flex-direction: column;
+}
+.stage-long li:not(:last-child)::before {
+  top: 50%;
+  left: 14px;
+  width: 2px;
+  height: 100%;
+}
+.stage-long button {
+  flex-direction: row;
+  gap: 8px;
+  text-align: left;
+}
+.stage-long .stage-mark {
+  order: 1;
+}
+.stage-long .stage-mark:empty {
+  display: none;
+}
+.stage-long .node {
+  margin: 0 3px;
+}
+.stage-long time {
+  margin-left: auto;
+}
+.task-detail-head {
+  flex-wrap: wrap;
+}
+.task-detail-head > div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+@media (max-width: 640px) {
+  .task-detail-head {
+    flex-direction: column;
     gap: 8px;
-    text-align: left;
-    padding-block: 3px;
   }
-  .stage-six time {
-    margin-left: auto;
+  .task-detail-head > div:first-child {
+    flex-basis: auto;
+  }
+  .task-detail-head .task-date {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    text-align: left;
+    flex-wrap: wrap;
   }
 }
 @media (max-width: 1120px) {
@@ -774,6 +779,9 @@ button:not(:disabled) {
 @media (max-width: 900px) {
   .anima-shell > main {
     padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  body:has(.nav-bottom) .toaster[data-y-position="bottom"] {
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .nav-tabs,
   .nav-actions .nav-more {

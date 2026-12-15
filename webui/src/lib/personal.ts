@@ -76,3 +76,34 @@ export function matchProject(p: Project, term: string) {
     ? "active"
     : "archive";
 }
+
+export function projectPath(id?: string, archived = false) {
+  return "projects" + (id ? "/" + encodeURIComponent(id) : "") + (archived ? "/archive" : "");
+}
+
+export function projectRoute(item?: string, group?: string) {
+  return {
+    page: "projects" as const,
+    projectId: item === "archive" ? undefined : item || undefined,
+    archive: item === "archive" || group === "archive",
+  };
+}
+
+export function handoffText(project: Project, task: Task, updated: string): string {
+  const plan = project.plan;
+  const route = plan?.steps.map((s, i) => [
+    i === plan.current && "〔当前〕", s.name, s.on,
+  ].filter(Boolean).join(" ")).join(" → ");
+  return [
+    project.title + " / " + task.title + " · 完成 " + task.progress + "%",
+    task.next_step && "下一步　" + task.next_step,
+    task.handoff && "交接记录　" + task.handoff,
+    task.requirements && "要求与约束　" + task.requirements,
+    task.stage && "任务阶段　" + task.stage,
+    task.due_on && "截止日期　" + task.due_on,
+    route && "项目路线　" + route,
+    "上次更新　" + task.author + " · " + updated,
+    "\n项目 ID " + project.id,
+    "任务 ID " + task.id + " · 版本 " + task.revision,
+  ].filter(Boolean).join("\n");
+}

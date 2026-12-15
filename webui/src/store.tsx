@@ -1,4 +1,5 @@
 import { useRef, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { projectRoute } from "./lib/personal";
 import { syncMemories, type Feed, type ListCache, type ListState } from "./lib/memorySync";
 import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
 
@@ -45,7 +46,7 @@ function parse(): Route {
     case "dream": case "dreaming": return { page: "dream" };
     case "knowledge": case "kb": return { page: "knowledge" };
     case "people": return { page: "people", soulId: a, personId: b };
-    case "projects": return { page: "projects", projectId: a, archive: b === "archive" };
+    case "projects": return projectRoute(a, b);
     case "characters": return a ? { page: "character", id: a } : { page: "characters" };
     case "vessels": case "connect": case "agents": return { page: "vessels" };
     case "recall": return { page: "recall" };

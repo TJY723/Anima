@@ -105,7 +105,7 @@ function NextProject() {
                   </button>
                 </h3>
                 <p>
-                  {task.stage || plan.steps[plan.current].name}　·　完成 {task.progress}%
+                  {project.title}　·　完成 {task.progress}%
                 </p>
               </div>
               {date && (

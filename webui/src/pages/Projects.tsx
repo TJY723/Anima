@@ -14,7 +14,7 @@ import { useApp } from "../store";
 import { StageLine } from "./StageLine";
 import { StageEditor, type PathDraft } from "./StageEditor";
 
-import { byDeadline, fromTasks, type Plan, type Project, type Task } from "../lib/personal";
+import { byDeadline, fromTasks, handoffText, projectPath, type Plan, type Project, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 
 type Panel = { kind: "new" } | { kind: "access" | "plan" | "versions"; project: Project } | { kind: "task"; task?: Task } | { kind: "history"; task: Task };
@@ -31,8 +31,7 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
   const { go, reload } = useApp();
   const { rows, today, error, refresh } = useProjects();
   const [panel, setPanel] = useState<Panel>();
-  const [archived, setArchived] = useState(!!archive);
-  useEffect(() => { setArchived(!!archive); }, [projectId, archive]);
+  const archived = !!archive;
 
   const all = rows ?? [];
   const selected = all.find(p => p.id === projectId);
@@ -54,7 +53,7 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
     }
   }
   const close = () => setPanel(undefined);
-  const pick = (p?: Project) => { go(p ? "projects/" + p.id : "projects"); setArchived(false); };
+  const pick = (p?: Project) => go(projectPath(p?.id, archived));
   const addTask = () => setPanel(all.length ? { kind: "task" } : { kind: "new" });
 
   return <div className="soul-wrap projects-page">
@@ -78,7 +77,7 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
       <aside className="min-w-0">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="inline-flex text-sm">
-            {[false, true].map(flag => <button key={String(flag)} aria-pressed={flag === archived} onClick={() => setArchived(flag)}
+            {[false, true].map(flag => <button key={String(flag)} aria-pressed={flag === archived} onClick={() => go(projectPath(selected?.id, flag))}
               className={cn("flex items-center gap-1.5 rounded-lg px-2.5 py-2", flag === archived ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground")}>
               {flag && <Archive className="size-3.5" />}{flag ? "已归档" : "进行中"}
               <span className="text-xs tabular-nums">{flag ? tasks.length - pending.length : pending.length}</span>
@@ -127,9 +126,9 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
     </div>}
     {panel && <Dialog open onOpenChange={o => { if (!o) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto bg-card sm:max-w-xl [&>*]:min-w-0">
-        {panel.kind === "new" && <CreateProject done={async p => { close(); await refresh(); pick(p); void reload(); }} />}
+        {panel.kind === "new" && <CreateProject done={async p => { close(); await refresh(); go(projectPath(p.id)); void reload(); }} />}
         {panel.kind === "task" && <TaskEditor task={panel.task} projects={all} initial={selected ?? all[0]} refresh={refresh}
-          done={async task => { close(); setArchived(!!task.completed_at); await refresh(); }} />}
+          done={async task => { close(); await refresh(); go(projectPath(selected ? task.project_id : undefined, !!task.completed_at)); }} />}
         {panel.kind === "history" && <HistoryView task={panel.task} />}
         {(panel.kind === "plan" || panel.kind === "versions") && <PlanDialog initial={panel.project} history={panel.kind === "versions"}
           latest={projects.get(panel.project.id) ?? panel.project} refresh={refresh} close={close} />}
@@ -271,15 +270,15 @@ function Notes({ task, hideNext = false }: { task: Task; hideNext?: boolean }) {
 function TaskHeading({ task, today }: { task: Task; today: string }) {
   const { completed_at, due_on, start_on } = task;
   const time = due_on && !completed_at ? deadline(start_on, due_on, today) : null;
-  return <div className="task-head flex-wrap">
+  return <div className="task-head task-detail-head">
     <div>
       <h3>{task.title}</h3>
-      <p>{task.stage && task.stage + "　·　"}完成 {task.progress}%</p>
+      <p>{task.stage && "任务阶段 · " + task.stage + "　"}完成 {task.progress}%</p>
     </div>
     {completed_at ? <Tag color="green">{fmtTime(completed_at, false)} 完成</Tag> : time &&
       <div className="task-date">
         <strong className={time.left < 0 ? "text-destructive" : "text-primary"}>{time.label}</strong>
-        <time>{start_on ? start_on + " 至 " : ""}{due_on}</time>
+        <time dateTime={due_on!}>{start_on ? start_on + " 至 " : "截止 "}{due_on}</time>
       </div>}
   </div>;
 }
@@ -296,11 +295,7 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
     if (result) { await refresh(); toast("任务已归档，可在「已归档」中重新打开"); }
   }
   const [preview, setPreview] = useState(false);
-  const text = [project.title + " / " + task.title + " · " + progress + "% · " + task.stage,
-      project.plan && "项目阶段 " + project.plan.steps.map((s, i) => (i === project.plan!.current ? "〔当前〕" : "") + s.name + (s.on ? " " + s.on : "")).join(" → "),
-      "任务 ID " + task.id + " · 版本 " + task.revision, "项目 ID " + project.id,
-      due_on && "截止日期 " + due_on, ...labels.map(([k,l]) => task[k] && l + " " + task[k]),
-      "上次更新 " + task.author + " · " + fmtTime(task.updated_at)].filter(Boolean).join("\n");
+  const text = handoffText(project, task, fmtTime(task.updated_at));
   async function copy() {
     const ok = await act.run(async () => {
       if (!navigator.clipboard?.writeText) throw new Error("浏览器不支持自动复制，请选择上面的文本手动复制。");
@@ -332,7 +327,7 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
     <Dialog open={preview} onOpenChange={v => { setPreview(v); act.setError(null); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto bg-card">
         <DialogTitle>预览项目交接</DialogTitle>
-        <DialogDescription>核对要求、进度与协作信息，确认后复制到剪贴板。未连接任何外部应用。</DialogDescription>
+        <DialogDescription>核对后复制到剪贴板，由你选择粘贴位置。末尾的编号可供获授权的助手查询最新进度。</DialogDescription>
         <Textarea aria-label="交接摘要" readOnly value={text} onFocus={e => e.target.select()} className="min-h-56 max-h-[48dvh] overflow-auto" />
         <ErrorNote error={act.error} />
         <Button disabled={act.busy} onClick={() => void copy()}><ClipboardCopy />确认复制</Button>
@@ -462,7 +457,7 @@ function Access({ project, refresh }: { project: Project; refresh: () => Promise
     <ErrorNote error={act.error} />
     <div className="rounded-xl bg-secondary/65 p-4 text-sm leading-6">
       <strong>用 Codex 或 Claude 接手</strong>
-      <p className="mt-1 text-muted-foreground">在「连接应用」里登记助手，为各自的 MCP 连接签发专属令牌。接手时先读项目，完成后再写回进度。</p>
+      <p className="mt-1 text-muted-foreground">先到「连接应用」接入助手，再回来把对应权限改为「可以更新」。让它先读取项目，完成后写回进度和下一步。</p>
       <Button variant="link" size="sm" className="mt-2 px-0" onClick={() => go("vessels")}>前往连接应用 →</Button>
     </div>
   </>;

@@ -203,7 +203,7 @@ export default function Recall() {
                 <li key={h.event_id} className="rounded-xl border bg-card px-4 py-3 text-[13.5px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
                     <span>{h.session_title} · {platformLabel(h.source_platform)} · {fmtTime(h.occurred_at)}</span>
-                    <button onClick={() => go(`timeline/${h.session_id}`)} className="text-primary hover:underline">展开整段对话 →</button>
+                    <button onClick={() => go(`timeline/${h.session_id}/${h.event_id}`)} className="text-primary hover:underline">展开整段对话 →</button>
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-muted-foreground">{h.snippet}</p>
                 </li>

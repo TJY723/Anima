@@ -26,6 +26,7 @@ from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
+from anima.core.services.events import EventService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.memories import DORMANT_THRESHOLD, MemoryService, memory_clarity_state
@@ -288,7 +289,8 @@ class RecallService:
         hist_hits: list[dict[str, Any]] = []
         if include_history and clean_q and personal:
             hist_pool_limit = max(history_limit * 3, 12) if use_deep else min(history_limit, 2)
-            hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit)
+            hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit,
+                                            local_names=local_only or not use_deep)
 
         # 6. Deep mode Rerank API across memories + knowledge + history
         rerank_cfg = None if local_only else self.gateway.get_role("rerank")
@@ -681,12 +683,15 @@ class RecallService:
         merged.sort(key=lambda h: float(h.get("score") or 0.0), reverse=True)
         return merged[:limit]
 
-    def search_history(self, principal_id: str, query: str, *, limit: int = 5) -> list[dict[str, Any]]:
+    def search_history(self, principal_id: str, query: str, *, limit: int = 5,
+                       local_names: bool = True) -> list[dict[str, Any]]:
         """Permission-scoped cross-group / cross-platform search over ``raw_events_fts`` with ±1 turn context."""
-        session_ids = self._readable_session_ids(principal_id)
-        if not session_ids:
+        # Filter on the joined session itself. Building one SQL parameter per session
+        # eventually exceeded SQLite's variable limit on long-lived libraries.
+        scope, args = self._history_scope(principal_id)
+        if not scope:
             return []
-        marks = ",".join("?" * len(session_ids))
+        events = EventService(self.db)
         candidates: dict[str, dict[str, Any]] = {}
 
         expr = textsearch.trigram_match_expr(query)
@@ -696,8 +701,8 @@ class RecallService:
                 " s.title AS session_title, s.platform, s.character_id, s.channel_label"
                 " FROM raw_events_fts f JOIN raw_events e ON e.rowid=f.rowid"
                 " JOIN sessions s ON s.id=e.session_id"
-                f" WHERE raw_events_fts MATCH ? AND e.session_id IN ({marks}) ORDER BY f.rank LIMIT 200",
-                [expr, *session_ids],
+                f" WHERE raw_events_fts MATCH ? AND ({scope}) ORDER BY f.rank LIMIT 200",
+                [expr, *args],
             ):
                 candidates.setdefault(r["id"], dict(r))
 
@@ -708,8 +713,8 @@ class RecallService:
                 "SELECT e.rowid AS _rowid, e.id, e.session_id, e.role, e.content, e.occurred_at,"
                 " s.title AS session_title, s.platform, s.character_id, s.channel_label"
                 " FROM raw_events e JOIN sessions s ON s.id=e.session_id"
-                f" WHERE {condition} AND e.session_id IN ({marks}) LIMIT 100",
-                [*words, *session_ids],
+                f" WHERE {condition} AND ({scope}) LIMIT 100",
+                [*words, *args],
             ):
                 candidates.setdefault(r["id"], dict(r))
 
@@ -733,19 +738,26 @@ class RecallService:
             if seen_sessions.get(sid, 0) >= 2:
                 continue
             seen_sessions[sid] = seen_sessions.get(sid, 0) + 1
-            turns = self.db.query(
-                "SELECT id, role, content, occurred_at FROM raw_events"
-                " WHERE session_id=? ORDER BY occurred_at, seq, rowid",
-                (sid,),
-            )
-            turn_list = [dict(t) for t in turns]
-            pos = next((i for i, t in enumerate(turn_list) if t["id"] == item["id"]), 0)
-            window = turn_list[max(0, pos - 1):min(len(turn_list), pos + 2)]
+            try:
+                with self.db.tx():
+                    if not self.db.query_one(f"SELECT 1 FROM sessions s WHERE s.id=? AND ({scope})", [sid, *args]):
+                        continue
+                    turns = events.window(sid, self.owner_id, anchor=item["id"], context=True)["events"]
+            except NotFound:
+                continue  # The source was withdrawn between search and opening the excerpt.
+            window = [{key: turn[key] for key in ("id", "role", "content", "occurred_at")} for turn in turns]
             covered_event_ids.update(t["id"] for t in window)
-            snippet = "\n".join(
-                f"{'我' if t['role'] == 'user' else '对方' if t['role'] == 'assistant' else '旁白'}：{t['content']}"
-                for t in window
-            )
+            # Never add local contact names to client results or to a remote reranker.
+            lines = []
+            for t in turns:
+                if t["role"] == "user":
+                    speaker = t["speaker"] if local_names and principal_id == self.owner_id else (
+                        "我" if t["mine"] else "其他发言人"
+                    )
+                else:
+                    speaker = "对方" if t["role"] == "assistant" else "旁白"
+                lines.append(f"{speaker}：{t['content']}")
+            snippet = "\n".join(lines)
             out.append({
                 "event_id": item["id"],
                 "session_id": sid,
@@ -762,27 +774,19 @@ class RecallService:
                 break
         return out
 
-    def _readable_session_ids(self, principal_id: str) -> list[str]:
+    def _history_scope(self, principal_id: str) -> tuple[str, tuple]:
         if principal_id == self.owner_id:
-            return [r["id"] for r in self.db.query("SELECT id FROM sessions")]
+            return "1", ()
         if not self.permissions.may_use_personal_space(principal_id):
-            return []
-        # Character sees ONLY its own sessions (across all its bound groups/platforms) + explicitly shared sessions.
+            return "", ()
         if self.db.query_one("SELECT 1 FROM characters WHERE id=?", (principal_id,)):
-            rows = self.db.query(
-                "SELECT id FROM sessions WHERE separate_senders=0 AND (character_id=? OR soul_id=? OR share_cross_chat=1)",
-                (principal_id, principal_id),
-            )
-            return [r["id"] for r in rows]
-        # Assistant/Agent sees ONLY sessions in its own namespace / soul_id + explicitly shared sessions.
+            return ("s.separate_senders=0 AND (s.character_id=? OR s.soul_id=? OR s.share_cross_chat=1)",
+                    (principal_id, principal_id))
         ag = self.db.query_one("SELECT namespace_id FROM agents WHERE id=?", (principal_id,))
         if ag:
-            rows = self.db.query(
-                "SELECT id FROM sessions WHERE separate_senders=0 AND (namespace_id=? OR soul_id=? OR share_cross_chat=1)",
-                (ag["namespace_id"], principal_id),
-            )
-            return [r["id"] for r in rows]
-        return []
+            return ("s.separate_senders=0 AND (s.namespace_id=? OR s.soul_id=? OR s.share_cross_chat=1)",
+                    (ag["namespace_id"], principal_id))
+        return "", ()
 
     def _rerank_all(
         self,

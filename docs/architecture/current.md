@@ -25,6 +25,7 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 0011 | 每对人物和角色的语气、主动程度、口头禅、停用线索和依据时间 |
 | 0012 | 编辑版本、合并撤销记录、过期与回收站、摘要和向量失效 |
 | 0013 | `memory_feed` 记录每条记忆的最近变更位置。彻底清除或标签变化时重置读取端缓存 |
+| 0014 | 原始消息按导入批次及发言时间建部分索引，避免按批次重复扫描整个聊天库 |
 
 ## 管理入口与应用接口
 
@@ -41,6 +42,7 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 [HTTP 路由](../../src/anima/server/app.py)和 [MCP 工具定义](../../src/anima/mcp_server.py)给出请求字段。HTTP MCP 使用 JSON-RPC POST。需要标准输入输出时，由宿主为子进程提供 `ANIMA_TOKEN`，启动 `anima mcp --url http://127.0.0.1:8730`。
 
 - 记忆接入使用 `/api/v1/remember`、`/api/v1/recall`、`/api/v1/events`。有外部账号时要提供可信的平台、稳定 ID 与受众，具体见[适配器示例](../product/people-and-projects.md)。
+- 管理页用 `POST /api/timeline` 按字面搜索对话标题和原文，查询词留在请求体内。用 `GET /api/sessions/{sid}/window` 的 `anchor` 定位原句，或传入 `offset` 翻页。两个接口只供库主人使用，不调用外部模型，应用不能借它们浏览私聊。
 - MCP 的 `recall_memory`、`get_profile_summary`、`remember`、`log_conversation` 等工具按调用方权限处理。项目交接依次调用 `list_projects`、`get_project` 和 `update_project_task`。更新携带最新的 `revision`，冲突时重新读取、合并后再提交。
 - 自动连接通过 `/api/vessels/detect` 和 `/api/vessels/{id}/infuse`、`uninfuse` 管理。仅对可识别的托管条目操作。原文件先备份，再检查并发变化。写入失败时回滚本次授权。停用的应用由 `GET /api/agents?archived=true` 查询，`POST /api/agents/{id}/reactivate` 仅恢复原身份和专属空间。
 

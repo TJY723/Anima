@@ -237,6 +237,15 @@ class SoulChannelBind(BaseModel):
     audience: Literal["dm", "group", "public"] = "dm"
 
 
+class TimelineRequest(BaseModel):
+    q: str = Field("", max_length=256, pattern=r"^[^\x00]*$")
+    character_id: str | None = None
+    unassigned: bool = False
+    session_id: str | None = None
+    limit: int = Field(40, ge=1, le=100)
+    offset: int = Field(0, ge=0, le=2**53 - 1)
+
+
 class ImportRequest(BaseModel):
     upload_id: str
     format: str | None = None
@@ -1554,6 +1563,15 @@ def create_app(
         with jr.db.tx():
             result = jr.events.revert_detail(batch_id)
             return {**result, "reverted_candidates": jr.dreaming.cleanup_orphaned_candidates()}
+
+    @app.post("/api/timeline")
+    def timeline(body: TimelineRequest):
+        return jr.events.timeline(**body.model_dump())
+
+    @app.get("/api/sessions/{sid}/window")
+    def event_window(sid: str, anchor: str | None = None, limit: int = Query(60, ge=1, le=100),
+                     offset: int = Query(0, ge=0, le=2**53 - 1)):
+        return jr.events.window(sid, jr.owner_id, anchor=anchor, limit=limit, offset=offset)
 
     @app.get("/api/sessions")
     def sessions(character_id: str | None = None, limit: int = Query(200, ge=1, le=1000)):

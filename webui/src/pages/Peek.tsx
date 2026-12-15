@@ -174,7 +174,7 @@ function PeekBody({ id }: { id: string }) {
           <div className="mb-1.5 flex items-center justify-between text-[12px] text-faint">
             <span>原始对话片段</span>
             <button
-              onClick={() => { const sid = m.source_events?.[0]?.session_id; setPeek(null); go(sid ? `timeline/${sid}` : "timeline"); }}
+              onClick={() => { const src = m.source_events?.[0]; setPeek(null); go(src ? `timeline/${src.session_id}/${src.id}` : "timeline"); }}
               className="text-primary hover:underline"
             >
               在时间线展开整段对话 →

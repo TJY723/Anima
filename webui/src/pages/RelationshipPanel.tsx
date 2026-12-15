@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { ErrorNote, Loading, Tag, useAction } from "../bits";
 import { fmtTime, PLATFORM } from "../labels";
 import { api, ApiError } from "../api";
+import { useApp } from "../store";
 
 const fields = [
   { key: "impression", label: "对这个人的印象", placeholder: "例如，遇到不同意见，会认真追问原因。", Icon: Feather },
@@ -15,7 +16,7 @@ const fields = [
 ] as const;
 type Key = typeof fields[number]["key"];
 type Overrides = Record<Key, string | null>;
-type Source = { id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
+type Source = { id: string; session_id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
 export type Relationship = {
   revision: number; paused: boolean; messages: number;
   voice: Voice; muted: string[]; signals: Signal[];
@@ -67,6 +68,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
   save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void;
 }) {
   const [draft, setDraft] = useState<{ values: Overrides; original: Overrides; revision: number }>();
+  const { go } = useApp();
   const [sources, setSources] = useState(false);
   const [voice, setVoice] = useState(false);
   const speak = () => { clearError(); setVoice(true); };
@@ -84,6 +86,8 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
             </Button>
           </div>
           <p className="mt-1 break-all leading-6">{item.excerpt}</p>
+          <button type="button" className="mt-1 text-xs text-primary hover:underline"
+            onClick={() => { setSources(false); go(`timeline/${item.session_id}/${item.id}`); }}>回看这句话的上下文 →</button>
         </div>)}
         {!data.evidence.length && <p>目前没有足够的重复线索。群聊、试用预览和身份未确认的消息不会参与。</p>}
       </div>;

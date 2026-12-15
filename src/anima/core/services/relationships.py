@@ -62,7 +62,7 @@ def observe(c: sqlite3.Connection, person: str, soul: str, event_id: str) -> Non
 
 _PAIR = " WHERE person_id=? AND soul_id=?"
 _SOURCES = (
-    "SELECT e.id,e.platform,e.occurred_at AS at,e.time_estimated,substr(e.content,1,501) AS content,r.excluded"
+    "SELECT e.id,e.session_id,e.platform,e.occurred_at AS at,e.time_estimated,substr(e.content,1,501) AS content,r.excluded"
     " FROM relationship_sources r JOIN raw_events e ON e.id=r.event_id"
     " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=? ORDER BY r.spoken_at DESC,r.seq DESC LIMIT ?"
 )
@@ -138,6 +138,7 @@ class RelationshipService:
             "evidence": [
                 {
                     "id": r["id"],
+                    "session_id": r["session_id"],
                     "at": r["at"],
                     "time_estimated": bool(r["time_estimated"]),
                     "platform": r["platform"],

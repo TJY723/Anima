@@ -19,7 +19,7 @@ export type Route =
   | { page: "character"; id: string }
   | { page: "vessels" }
   | { page: "recall" }
-  | { page: "timeline"; id?: string }
+  | { page: "timeline"; id?: string; eventId?: string }
   | { page: "import" }
   | { page: "settings" }
   | { page: "missing"; path: string };
@@ -50,7 +50,7 @@ function parse(): Route {
     case "characters": return a ? { page: "character", id: a } : { page: "characters" };
     case "vessels": case "connect": case "agents": return { page: "vessels" };
     case "recall": return { page: "recall" };
-    case "timeline": return { page: "timeline", id: a };
+    case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };
     case "settings": case "models": return { page: "settings" };
     default: return { page: "missing", path: raw };

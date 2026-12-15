@@ -181,6 +181,92 @@ class EventService:
             (session_id, limit, offset))
         return [dict(r) for r in rows]
 
+    def timeline(self, *, q: str = "", character_id: str | None = None, unassigned: bool = False,
+                 session_id: str | None = None, limit: int = 40, offset: int = 0) -> dict[str, Any]:
+        """Browse the owner's local archive. Search hits point to one exact message or title."""
+        q = q.strip()
+        if "\0" in q or len(q) > 256 or not 1 <= limit <= 100 or offset < 0:
+            raise PolicyViolation("请检查时间线的搜索词和分页范围。")
+        filters: list[str] = []
+        args: list[Any] = []
+        if session_id:
+            filters.append("s.id=?")
+            args.append(session_id)
+        if character_id:
+            filters.append("COALESCE(s.character_id,s.soul_id)=?")
+            args.append(character_id)
+        if unassigned:
+            filters.append("s.character_id IS NULL AND s.soul_id IS NULL")
+        scope = "".join(f" AND {clause}" for clause in filters)
+        # Select row keys before joining message text. Bound the amount of work per result page.
+        source = (
+            "SELECT s.rowid AS sr, NULL AS er, COALESCE((SELECT MAX(e.occurred_at)"
+            " FROM raw_events e WHERE e.session_id=s.id), s.started_at) AS sort_at"
+            f" FROM sessions s WHERE 1{scope}"
+        )
+        if q:
+            source += " AND instr(lower(s.title),lower(?))>0"
+            event_from = "raw_events e"
+            if len(q) >= 3:
+                event_from = "raw_events_fts JOIN raw_events e ON e.rowid=raw_events_fts.rowid"
+                condition = "raw_events_fts MATCH ?"
+                needle = '"' + q.replace('"', '""') + '"'
+            else:
+                condition = "instr(lower(e.content),lower(?))>0"
+                needle = q
+            source += (f" UNION ALL SELECT s.rowid,e.rowid,e.occurred_at FROM {event_from}"
+                       f" JOIN sessions s ON s.id=e.session_id WHERE {condition}{scope}")
+            args = [*args, q, needle, *args]
+        # A stable tie break matters for imports whose timestamps are all estimated.
+        rows = self.db.query(
+            f"WITH matches AS ({source}), page AS (SELECT *,COUNT(*) OVER() AS total FROM matches"
+            " ORDER BY sort_at DESC,sr DESC,er DESC LIMIT ? OFFSET ?)"
+            " SELECT s.id,s.title,s.platform,s.character_id,p.display_name AS partner,"
+            " (SELECT COUNT(*) FROM raw_events r WHERE r.session_id=s.id) AS event_count,"
+            " pg.sort_at,pg.total,e.id AS event_id,"
+            " substr(e.content,max(1,instr(lower(e.content),lower(?))-32),?) AS snippet"
+            " FROM page pg JOIN sessions s ON s.rowid=pg.sr LEFT JOIN raw_events e ON e.rowid=pg.er"
+            " LEFT JOIN principals p ON p.id=COALESCE(s.character_id,s.soul_id)"
+            " ORDER BY pg.sort_at DESC,pg.sr DESC,pg.er DESC",
+            [*args, limit, offset, q, 100 + len(q)],
+        )
+        return {"items": [{key: r[key] for key in r.keys() if key != "total"} for r in rows],
+                "total": rows[0]["total"] if rows else 0}
+
+    def window(self, session_id: str, owner_id: str, *, anchor: str | None = None, offset: int = 0,
+               limit: int = 60, context: bool = False) -> dict[str, Any]:
+        """Open an exact source, including in long or undated conversations."""
+        with self.db.tx() as conn:
+            if not conn.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
+                raise NotFound("找不到这段对话，可能已撤销导入。")
+            total = self.count(session_id)
+            if anchor:
+                index = conn.execute(
+                    "SELECT pos FROM (SELECT id,row_number() OVER (ORDER BY occurred_at,seq,rowid)-1 AS pos"
+                    " FROM raw_events WHERE session_id=?) WHERE id=?", (session_id, anchor),
+                ).fetchone()
+                if not index:
+                    raise NotFound("这条原始消息不在当前对话中，可能已撤销导入。")
+                if context:
+                    # History snippets only need this message and its immediate neighbors.
+                    offset = max(index["pos"] - 1, 0)
+                    limit = 2 if index["pos"] == 0 else 3
+                else:
+                    offset = index["pos"] // limit * limit
+            rows = conn.execute(
+                "SELECT e.id,e.role,e.content,e.occurred_at,e.time_estimated,"
+                " COALESCE(e.role='user' AND e.sender_principal_id=?,0) AS mine,"
+                " CASE WHEN e.role='user' AND e.sender_principal_id=? THEN '我'"
+                " WHEN e.role='user' THEN COALESCE(p.display_name,'未识别的发言人')"
+                " WHEN e.role='assistant' THEN COALESCE(p.display_name,'助手')"
+                " WHEN e.role='tool' THEN '工具' ELSE '旁白 / 系统' END AS speaker"
+                " FROM raw_events e LEFT JOIN principals p ON p.id=e.sender_principal_id"
+                " WHERE e.session_id=? ORDER BY e.occurred_at,e.seq,e.rowid LIMIT ? OFFSET ?",
+                (owner_id, owner_id, session_id, limit, offset),
+            )
+            return {"events": [{**dict(r), "mine": bool(r["mine"])} for r in rows],
+                    "total": total, "offset": offset}
+
     def count(self, session_id: str | None = None) -> int:
         if session_id:
             return self.db.query_one("SELECT COUNT(*) FROM raw_events WHERE session_id=?", (session_id,))[0]

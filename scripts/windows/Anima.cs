@@ -14,7 +14,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Anima Contributors")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-rc.1")]
+[assembly: AssemblyInformationalVersion("1.0.0-rc.2")]
 
 internal static class Anima {
     static readonly bool Silent = Environment.GetEnvironmentVariable("ANIMA_NO_BROWSER") == "1";

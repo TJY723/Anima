@@ -156,3 +156,12 @@
   .start-symbol img { animation: soul-float 6s ease-in-out infinite; }
   @keyframes soul-float { 50% { transform: translateY(-4px); } }
 }
+
+.start-check { margin-top: 16px; }
+.start-check .start-examples button { min-height: 36px; padding-inline: 18px; }
+.start-check [role="status"] {
+  margin: 12px 0 8px; padding: 14px 16px; min-height: 80px; border-radius: 14px; border: 1px solid var(--line);
+  background: linear-gradient(115deg, var(--lift), var(--wash)); font-size: 14px; line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.start-check blockquote { margin-top: 4px; font: 17px/1.7 var(--reading); max-height: 9em; overflow: auto; white-space: pre-wrap; }

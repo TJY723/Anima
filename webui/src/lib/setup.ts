@@ -28,3 +28,7 @@ export function startStep(hasSoul: boolean, saved: string | null) {
   if (!hasSoul) return 0;
   return saved === "3" ? 3 : saved === "2" ? 2 : 1;
 }
+
+export function checkedMemory<T extends { id: string }>(hits: T[], savedId?: string): T | undefined {
+  return savedId ? hits.find(hit => hit.id === savedId) : hits[0];
+}

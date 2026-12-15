@@ -121,7 +121,7 @@ function More({ mobile = false }: { mobile?: boolean }) {
 }
 
 function TopNav() {
-  const { route, go, ready, currentSoul, souls, setCreating, setCmd } = useApp();
+  const { route, go, ready, currentSoul, souls, setCreating, setCmd, overview } = useApp();
   const to = useDestination();
   const active = route.page === "overview" ? "me" : route.page;
   function switchTo(id: string) {
@@ -136,7 +136,8 @@ function TopNav() {
     <header className="soul-nav">
       <div className="soul-wrap nav-inner">
         <div className="nav-brand">
-          <button onClick={() => to("me")} className="wordmark" aria-label="回到首页"><Mark />Anima</button>
+          <button onClick={() => to("me")} className="wordmark" aria-label="回到首页"><Mark />Anima{ready && overview.preview_mode &&
+            <small className="trial-mark" title="独立保存，与日常记忆库分开">试用</small>}</button>
           {ready && <DropdownMenu>
             <DropdownMenuTrigger className="nav-switch" aria-label={"切换灵魂，当前" + (currentSoul?.name || "尚未创建")}>
               <span className="truncate">{currentSoul?.name || "选择灵魂"}</span><ChevronDown />

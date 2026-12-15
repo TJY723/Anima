@@ -13,6 +13,7 @@ import uvicorn
 from anima.cli import WEBUI_DIR, default_data_dir
 from anima.core.errors import InstanceLockedError, PolicyViolation
 from anima.core.instance import Anima
+from anima.core.secrets import MemorySecretStore
 from anima.server.app import create_app
 from anima.server.security import OwnerAccess
 
@@ -47,6 +48,7 @@ async def _serve(port: int, listener: socket.socket) -> int:
     # Keep one tray pipe across the hand-off, but never carry over arbitrary browser sessions.
     owner = os.environ.get("ANIMA_OWNER_TOKEN") if os.environ.get("ANIMA_NO_BROWSER") == "1" else None
     access = OwnerAccess(owner)
+    preview = os.environ.get("ANIMA_ISOLATED_PREVIEW") == "1"
     server: DesktopServer | None = None
 
     def watch_parent():
@@ -67,7 +69,7 @@ async def _serve(port: int, listener: socket.socket) -> int:
     watcher = threading.Thread(target=watch_parent, daemon=True)
     while not closed.is_set():
         try:
-            instance = Anima.open(default_data_dir())
+            instance = Anima.open(default_data_dir(), secret_store=MemorySecretStore() if preview else None)
         except InstanceLockedError:
             return 3
         except (PolicyViolation, OSError):
@@ -76,7 +78,7 @@ async def _serve(port: int, listener: socket.socket) -> int:
             if watcher.ident is None:
                 watcher.start()
             app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True, owner_token=owner,
-                             restart_desktop=request_restart, owner_access=access)
+                             restart_desktop=request_restart, owner_access=access, preview=preview)
             server = DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
                                                    access_log=False, server_header=False, proxy_headers=False))
             if closed.is_set():

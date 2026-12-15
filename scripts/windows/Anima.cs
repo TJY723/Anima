@@ -21,6 +21,17 @@ internal static class Anima {
     static readonly string Version = ((AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
         Assembly.GetExecutingAssembly(), typeof(AssemblyInformationalVersionAttribute))).InformationalVersion;
     static readonly string Base = AppDomain.CurrentDomain.BaseDirectory;
+    static bool Preview;
+    static string PreviewRoot { get { return DirectoryAt("LOCALAPPDATA", "AnimaPreview"); } }
+    static string Programs { get {
+        return Preview ? Path.Combine(PreviewRoot, "Programs") : DirectoryAt("LOCALAPPDATA", @"Programs\Anima");
+    } }
+    static string Caption { get { return Preview ? "Anima · 独立试用" : "Anima"; } }
+    static void EnsurePrivateFolder(string folder) {
+        Directory.CreateDirectory(folder);
+        if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("试用目录包含链接，未打开数据。");
+    }
     static string DirectoryAt(string key, string child) {
         string root = Environment.GetEnvironmentVariable(key);
         if (String.IsNullOrEmpty(root) || !Path.IsPathRooted(root))
@@ -30,7 +41,7 @@ internal static class Anima {
 
     static void Alert(string text) {
         if (Silent) Console.Error.WriteLine(text);
-        else MessageBox.Show(text, "Anima", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        else MessageBox.Show(text, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     [STAThread]
@@ -39,11 +50,27 @@ internal static class Anima {
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if (!Environment.Is64BitOperatingSystem) throw new IOException("此版本需要 Windows x64。");
-            int port = 8730;
-            string custom = Environment.GetEnvironmentVariable("ANIMA_PORT");
+#if SETUP
+            if (args.Length > 1 || (args.Length == 1 && args[0] != "--preview"))
+                throw new IOException("无法识别安装参数，未更改任何文件。");
+#if PREVIEW
+            // The one-click trial cannot switch to a normal install, even if renamed.
+            Preview = true;
+#else
+            Preview = args.Length == 1;
+#endif
+#else
+            // Keep direct launches of the trial host isolated as well.
+            string trial = Path.Combine(PreviewRoot, "Programs", Version);
+            Preview = (args.Length == 1 && args[0] == "--preview") ||
+                String.Equals(Path.GetFullPath(Base).TrimEnd('\\'), Path.GetFullPath(trial), StringComparison.OrdinalIgnoreCase);
+#endif
+            if (Preview) EnsurePrivateFolder(PreviewRoot);
+            int port = Preview ? 18732 : 8730;
+            string custom = Environment.GetEnvironmentVariable(Preview ? "ANIMA_PREVIEW_PORT" : "ANIMA_PORT");
             if (custom != null && (!Int32.TryParse(custom, out port) || port < 1024 || port > 65535))
                 throw new IOException("端口无效。");
-            string channel = @"Local\Anima-Desktop-" + port;
+            string channel = (Preview ? @"Local\Anima-Preview-" : @"Local\Anima-Desktop-") + port;
 #if SETUP
             bool created;
             using (var mutex = new Mutex(true, channel + "-Setup", out created)) {
@@ -170,11 +197,11 @@ internal static class Anima {
     }
 
     static int Install(string channel) {
-        var root = DirectoryAt("LOCALAPPDATA", @"Programs\Anima");
+        var root = Programs;
         var dest = Path.Combine(root, Version);
         var exe = Path.Combine(dest, "Anima.exe");
         using (var window = new Form()) {
-            window.Text = "Anima";
+            window.Text = Caption;
             window.StartPosition = FormStartPosition.CenterScreen;
             window.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             window.ClientSize = new Size(438, 152);
@@ -187,7 +214,7 @@ internal static class Anima {
             var bar = new ProgressBar { Left = 28, Top = 71, Height = 8, Width = 382, Maximum = 100 };
             window.Controls.Add(label);
             window.Controls.Add(bar);
-            window.Controls.Add(new Label { Left = 25, Top = 96, Width = 390, Text = "仅安装到当前用户，完成后自动打开浏览器。", ForeColor = Color.FromArgb(82,103,130) });
+            window.Controls.Add(new Label { Left = 25, Top = 96, Width = 390, Text = Preview ? "独立保存试用数据，不更改日常记忆库和应用配置。" : "仅安装到当前用户，完成后自动打开浏览器。", ForeColor = Color.FromArgb(82,103,130) });
             if (!Silent) { window.Show(); window.Refresh(); }
             Directory.CreateDirectory(root);
             if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
@@ -247,6 +274,11 @@ internal static class Anima {
             bar.Value = 100;
             label.Text = "正在唤醒 Anima";
             window.Refresh();
+            if (Preview) {
+                if (!reopened)
+                    Process.Start(new ProcessStartInfo(exe, "--preview") { WorkingDirectory = dest, UseShellExecute = false });
+                return 0;
+            }
             try {
                 string folder = DirectoryAt("APPDATA", @"Microsoft\Windows\Start Menu\Programs");
                 Directory.CreateDirectory(folder);
@@ -277,6 +309,18 @@ internal static class Anima {
             WorkingDirectory = Base, CreateNoWindow = true, UseShellExecute = false,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
+        // Set overrides on the service only. A newly opened browser keeps
+        // the normal user profile and never inherits the trial data path.
+        info.EnvironmentVariables.Remove("ANIMA_ISOLATED_PREVIEW");
+        if (Preview) {
+            var profiles = Path.Combine(PreviewRoot, "Profiles");
+            var data = Path.Combine(profiles, Version);
+            EnsurePrivateFolder(profiles);
+            EnsurePrivateFolder(data);
+            info.EnvironmentVariables["ANIMA_ISOLATED_PREVIEW"] = "1";
+            info.EnvironmentVariables["ANIMA_SCAN_DRIVES"] = "0";
+            info.EnvironmentVariables["ANIMA_DATA"] = data;
+        }
         var url = "http://127.0.0.1:" + port + "/";
         using (var icon = new NotifyIcon())
         using (var menu = new ContextMenuStrip())
@@ -284,7 +328,7 @@ internal static class Anima {
         using (var timer = new System.Windows.Forms.Timer())
         using (var ready = new ManualResetEvent(false)) {
             icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            icon.Text = "Anima · 正在启动";
+            icon.Text = Caption + " · 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = !Silent;
             bool opened = false;
@@ -293,8 +337,8 @@ internal static class Anima {
                 try { service.StandardInput.WriteLine("open"); }
                 catch (IOException) { Alert("服务已停止，请重新打开 Anima。"); }
             };
-            menu.Items.Add("打开 Anima", null, (s,e) => requestOpen());
-            menu.Items.Add("退出 Anima", null, (s,e) => quit.Set());
+            menu.Items.Add("打开 " + Caption, null, (s,e) => requestOpen());
+            menu.Items.Add("退出 " + Caption, null, (s,e) => quit.Set());
             icon.DoubleClick += (s,e) => requestOpen();
             service.StartInfo = info;
             service.OutputDataReceived += (s,e) => {
@@ -328,7 +372,7 @@ internal static class Anima {
                 }
                 if (!opened && ready.WaitOne(0)) {
                     opened = true;
-                    icon.Text = "Anima · 双击打开，右键退出";
+                    icon.Text = Caption + " · 双击打开，右键退出";
                     requestOpen();
                 } else if (opened && open.WaitOne(0)) requestOpen();
             };

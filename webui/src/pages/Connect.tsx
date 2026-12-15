@@ -33,7 +33,7 @@ import { AGENT_CATEGORY, fmtRel, platformLabel } from "../labels";
 type Mode = "local" | "server";
 
 export default function Connect() {
-  const { agents, chars, reload, go, agentColor, dark } = useApp();
+  const { agents, chars, reload, go, agentColor, dark, overview } = useApp();
   const [vessels, setVessels] = useState<DetectedVessel[]>([]);
   const [loadingVessels, setLoadingVessels] = useState(true);
   const [infusingId, setInfusingId] = useState<string | null>(null);
@@ -326,7 +326,12 @@ export default function Connect() {
         </form>
       )}
 
-      {/* 1. Local Vessel Auto-Discovery & One-Click Safe Infusion */}
+      {overview.preview_mode || overview.remote_mode ? (
+        <Callout tone="blue">
+          {overview.preview_mode ? "独立试用不会扫描或修改日常应用配置。可在下方预览要带到网页的记忆。" :
+            "自动配置仅在本机提供。请为需要接入的客户端分别签发令牌。"}
+        </Callout>
+      ) : <>
       <H2
         className="mt-2"
         right={
@@ -433,6 +438,7 @@ export default function Connect() {
           );
         })}
       </div>
+      </>}
 
       {disabledApps.length > 0 && (
         <details className="mt-4 rounded-xl border bg-card p-4 text-sm">
@@ -450,8 +456,9 @@ export default function Connect() {
         已登记的应用（{agents.length}）
       </H2>
       {agents.length === 0 ? (
-        <Empty title="还没有容器唤醒灵息">
-          点击上方任意本机应用的「一键连接」，或在进阶配置中接入 MCP，首次对话后它就会在这里点亮。
+        <Empty title="还没有登记应用">
+          {overview.preview_mode || overview.remote_mode ? "可以手动登记应用，只有获得授权的应用才能使用对应记忆。" :
+            "选择上方的本机应用连接，也可以手动登记支持 MCP 的客户端。"}
         </Empty>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">

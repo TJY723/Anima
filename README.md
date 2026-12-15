@@ -18,6 +18,8 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 
 > **本分支为 1.0.0-rc.1 候选版。** 顶部按钮始终指向最新公开稳定版，版本不同，界面与授权流程会有差异。升级前请先[备份旧库](docs/product/quick-start.md#upgrade)。
 
+**想先试用候选版？** 如果拿到同版的 `Anima-Preview-x64.exe`，双击即可打开[独立试用](docs/product/quick-start.md#preview)。保存一条偏好后，点「试试私聊」和「换到群聊」对照结果。试用不会连接日常应用。
+
 ## 先让它记住一句话
 
 1. **安装并打开。** 运行 `Anima-Setup-x64.exe`，浏览器会自动打开。安装包尚未签名，请从项目发布页下载并核对[校验值](https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe.sha256)。
@@ -72,10 +74,10 @@ cd webui
 npm ci
 npm run build
 cd ..
-uv run --locked --extra server anima serve --open --port 18731 --data-dir ./data/preview
+uv run --locked --extra server anima serve --open --preview --port 18731 --data-dir ./data/preview
 ```
 
-独立目录只隔离 Anima 数据。点「连接」仍会改动相应客户端的配置。要做无副作用的接入检查，请使用[隔离安装测试](scripts/windows/README.md)。本机管理页锁定时，在启动窗口按回车重新打开。
+加上 `--preview` 后使用独立数据目录，关闭客户端检测和自动配置，模型密钥只在本次服务运行期间有效。单独指定 `--data-dir` 只隔离记忆库。要做无副作用的接入检查，请使用[隔离安装测试](scripts/windows/README.md)。本机管理页锁定时，在启动窗口按回车重新打开。
 
 ## 复现与开发
 

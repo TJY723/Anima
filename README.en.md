@@ -14,6 +14,8 @@ Keep memories on your own computer and pick up work in another AI client.
 
 This branch contains **1.0.0-rc.1**, a release candidate. The latest public installer may be an earlier version. The interface and most of the documentation are currently in Chinese.
 
+The optional `Anima-Preview-x64.exe` runs a separate trial profile. Try a private chat and a group recall during setup. Client discovery and automatic configuration are disabled. Trial records persist across launches of this version, while API keys stay in memory only.
+
 ## Try one memory
 
 The Windows x64 installer bundles its own runtime. It runs as the current user on Windows 10 or 11 with .NET Framework 4.8. The installer is unsigned. Check the release source and corresponding SHA-256 before running it.
@@ -44,10 +46,10 @@ With Python 3.11+, [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs
 uv sync --locked --extra server
 npm --prefix webui ci
 npm --prefix webui run build
-uv run --locked --extra server anima serve --open --port 18731 --data-dir ./data/preview
+uv run --locked --extra server anima serve --open --preview --port 18731 --data-dir ./data/preview
 ```
 
-A separate data directory keeps the preview's database independent. Connecting a client still changes its local configuration. Press Enter in the running server terminal to open a fresh management session.
+Use both `--preview` and a separate data directory. Running with `--data-dir` alone still allows client configuration. Press Enter in the running server terminal to open a fresh management session.
 
 ## Check the claims
 

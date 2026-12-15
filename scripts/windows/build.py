@@ -31,7 +31,7 @@ def run(*args, cwd=ROOT):
     subprocess.run([str(a) for a in args], cwd=cwd, check=True)
 
 
-def compile_host(target: Path, archive: Path | None = None):
+def compile_host(target: Path, archive: Path | None = None, *, preview: bool = False):
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     options = []
     if archive:
@@ -40,7 +40,8 @@ def compile_host(target: Path, archive: Path | None = None):
             dest.write(hashlib.sha256(archive.read_bytes()).hexdigest() + "\n")
             for name in z.namelist():
                 dest.write(f"{hashlib.sha256(z.read(name)).hexdigest()}\t{name}\n")
-        options = ["/define:SETUP", f"/resource:{archive},Anima.zip", f"/resource:{manifest},Anima.sha256"]
+        defines = "/define:SETUP,PREVIEW" if preview else "/define:SETUP"
+        options = [defines, f"/resource:{archive},Anima.zip", f"/resource:{manifest},Anima.sha256"]
     run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001",
         "/reference:System.IO.Compression.dll", "/reference:Microsoft.CSharp.dll",
         f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs")
@@ -148,11 +149,12 @@ def main():
         verify(archive)
         version_dir = OUT / DISPLAY_VERSION
         version_dir.mkdir(exist_ok=True)
-        setup = version_dir / "Anima-Setup-x64.exe"
-        compile_host(setup, archive)
-        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
-        setup.with_suffix(".exe.sha256").write_text(f"{digest}  {setup.name}\n", encoding="ascii")
-        print(VERSION, setup.name, setup.stat().st_size, digest)
+        for kind in ("Setup", "Preview"):
+            setup = version_dir / f"Anima-{kind}-x64.exe"
+            compile_host(setup, archive, preview=kind == "Preview")
+            digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+            setup.with_suffix(".exe.sha256").write_text(f"{digest}  {setup.name}\n", encoding="ascii")
+            print(VERSION, setup.name, setup.stat().st_size, digest)
 
 
 if __name__ == "__main__":

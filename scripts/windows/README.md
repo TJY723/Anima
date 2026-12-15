@@ -14,7 +14,8 @@ uv run --locked --extra server python scripts/windows/build.py
 [构建器](build.py)先核对 Python、WebUI、程序集版本，再执行 `npm ci` 与生产构建。它校验 [Python 3.13.17 官方嵌入包](https://www.python.org/downloads/release/python-31317/)的 SHA-256，按锁文件和哈希安装 x64 运行依赖。打包范围包含应用源码、SQLite 结构定义、构建后的界面、运行库、许可及声明。打包器会检查本机路径及常见数据文件，发布前仍需独立审阅。
 
 - `dist/1.0.0-rc.1/Anima-Setup-x64.exe` 是当前用户离线安装程序。
-- `dist/1.0.0-rc.1/Anima-Setup-x64.exe.sha256` 是同一构建的校验值。编译与压缩时间戳可能使两次构建的散列不同。
+- `dist/1.0.0-rc.1/Anima-Preview-x64.exe` 只能启动[独立试用](../../docs/product/quick-start.md#preview)。与安装程序共用同一份应用压缩包。试用程序及数据在 `%LOCALAPPDATA%\AnimaPreview` 下按版本独立存放，不创建快捷方式。普通安装程序也接受 `--preview` 参数，仅限已验证支持的版本。
+- 每个程序都有同名的 `.exe.sha256` 校验文件。编译与压缩时间戳可能使两次构建的散列不同。
 - [Anima.cs](Anima.cs) 分别编译成安装程序和托盘宿主。图标源于 [Anima 火焰](../../webui/public/anima.svg)。程序按版本安装在 `%LOCALAPPDATA%\Programs\Anima`，默认记忆库在 `%LOCALAPPDATA%\Anima`。
 - 安装前检查内置压缩包与各文件的摘要。相同版本文件完好时复用现有安装。修复会先在独立目录展开并核对文件，保留旧程序目录。发布后请使用新版本号标识新的二进制文件。
 
@@ -29,10 +30,13 @@ uv run --locked --extra server pytest -q
 node --test webui/tests/*.mjs
 npm --prefix webui run typecheck
 uv run --locked --extra server python scripts/windows/smoke.py $setup
+uv run --locked --extra server python scripts/windows/preview.py $setup
 uv run --locked --extra server python scripts/windows/endurance.py $setup --seconds 30 --interval 5
 ```
 
 [冒烟测试](smoke.py)创建临时用户和客户端配置目录，使用回环地址及独立端口，移除 PATH 中的开发工具，抑制桌面通知和浏览器自动打开。它核对开始菜单快捷方式、首次写入、授权召回、同版重装、损坏文件修复、退出与重开。测试只改临时目录中的内容。
+
+[试用隔离测试](preview.py)需要把普通安装程序和独立试用程序放在同一目录。它在临时用户下同时启动两个服务，检查数据、授权、快捷方式、应用配置和临时密钥。直接重开试用目录下的程序也应回到原试用库。
 
 若要测试从旧版本升级，另行取得已校验的 0.1.1 安装程序，作为第二个参数传入。两个版本不能指向同一个文件。
 

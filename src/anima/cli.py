@@ -16,6 +16,10 @@ WEBUI_DIR = Path(__file__).parent / "server" / "webui"
 def default_data_dir() -> Path:
     if env := os.environ.get("ANIMA_DATA"):
         return Path(env)
+    return _system_data_dir()
+
+
+def _system_data_dir() -> Path:
     if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
         return Path(os.environ["LOCALAPPDATA"]) / "Anima"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "anima"
@@ -39,23 +43,31 @@ def serve(args: argparse.Namespace) -> int:
 
     from anima.core.errors import InstanceLockedError
     from anima.core.instance import Anima
+    from anima.core.secrets import MemorySecretStore
     from anima.server.app import create_app
 
     data_dir = Path(args.data_dir).expanduser().resolve()
+    if args.preview:
+        regular = [root.expanduser().resolve() for root in (default_data_dir(), _system_data_dir())]
+        if allow_remote or any(data_dir.is_relative_to(root) or root.is_relative_to(data_dir) for root in regular):
+            print("独立试用仅支持本机。请用 --data-dir 指定与常用库完全分开的目录。", file=sys.stderr)
+            return 2
     try:
-        jr = Anima.open(data_dir)
+        jr = Anima.open(data_dir, secret_store=MemorySecretStore() if args.preview else None)
     except InstanceLockedError:
         print(f"数据目录已被另一个 Anima 实例打开：{data_dir}", file=sys.stderr)
         return 3
     host = "127.0.0.1" if args.host in ("127.0.0.1", "localhost") else args.host
     url = f"http://{'[' + host + ']' if ':' in host else host}:{args.port}/"
     mode_tag = "服务器模式（已启用令牌鉴权）" if allow_remote else "本机模式"
+    if args.preview:
+        mode_tag = "独立试用"
     print(f"Anima {_version()} · {mode_tag} · 数据目录 {data_dir}")
     print(f"WebUI: {url}" + ("" if (WEBUI_DIR / 'index.html').is_file() else "（WebUI 未构建，见首页说明）"))
     print(f"MCP HTTP: {url}mcp")
     try:
         app = create_app(jr, static_dir=WEBUI_DIR, background_worker=True,
-                         allow_remote=allow_remote, owner_token=owner_token or None)
+                         allow_remote=allow_remote, owner_token=owner_token or None, preview=args.preview)
         server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning",
                                               server_header=False, access_log=False, proxy_headers=allow_remote))
         if not allow_remote:
@@ -130,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--open", action="store_true", help="启动后打开浏览器")
+    p.add_argument("--preview", action="store_true", help="独立试用，需单独指定数据目录，不访问本机客户端配置")
     p.add_argument("--allow-remote", action="store_true", help="允许服务器/远程访问（需配合 --owner-token 与 HTTPS 反代）")
     p.add_argument("--owner-token", default="", help="服务器模式主人访问令牌")
     p.set_defaults(func=serve)

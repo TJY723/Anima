@@ -1044,3 +1044,21 @@ button:not(:disabled) {
     font-size: 11px;
   }
 }
+
+.trial-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+  font: 500 12px/1.35 Inter, "Microsoft YaHei UI", sans-serif;
+  letter-spacing: normal;
+}
+
+@media (max-width: 400px) {
+  .nav-brand:has(.trial-mark) .nav-switch {
+    max-width: 80px;
+  }
+}

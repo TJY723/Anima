@@ -402,6 +402,7 @@ def create_app(
     owner_token: str | None = None,
     restart_desktop: Callable[[], None] | None = None,
     owner_access: OwnerAccess | None = None,
+    preview: bool = False,
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
     restores = RestoreService(jr.archive)
@@ -529,6 +530,7 @@ def create_app(
             "global_namespace_id": jr.global_namespace_id,
             "data_dir": str(jr.data_dir),
             "remote_mode": allow_remote,
+            "preview_mode": preview,
             "capabilities": {
                 "import": {"available": True, "formats": list(FORMATS)},
                 "extraction": {"available": True, "configured": configured},
@@ -694,10 +696,12 @@ def create_app(
 
     @app.get("/api/vessels/detect")
     def detect_vessels():
-        return [] if allow_remote else jr.vessels.detect()
+        return [] if allow_remote or preview else jr.vessels.detect()
 
     @app.post("/api/vessels/{vid}/infuse")
     def infuse_vessel(vid: str, body: VesselInfuseRequest, request: Request):
+        if preview:
+            raise PermissionDenied("独立试用不会更改日常应用配置，请在普通安装中管理连接。")
         if allow_remote or (not body.token and body.server_url.rstrip("/") != str(request.base_url).rstrip("/")):
             raise PolicyViolation("自动连接只能从当前本机 Anima 发起。远程客户端请使用手动连接。")
         return jr.vessels.infuse(
@@ -710,6 +714,8 @@ def create_app(
 
     @app.post("/api/vessels/{vid}/uninfuse")
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
+        if preview:
+            raise PermissionDenied("独立试用不会更改日常应用配置，请在普通安装中管理连接。")
         if allow_remote:
             raise PolicyViolation("请在客户端本机解除自动连接。")
         return jr.vessels.uninfuse(vid, config_path_override=body.config_path)

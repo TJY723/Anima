@@ -190,6 +190,9 @@ export default function Settings() {
         模型供应商接口
       </H2>
 
+      {cfg.secret_backend === "memory" && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
+        本次试用只在内存中保留模型密钥，退出服务后需要重新填写。使用云端接口仍可能产生费用。
+      </Callout>}
       {cfg.secret_backend === "file" && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
         此环境使用本地明文文件保存接口密钥。请限制数据目录的访问权限，避免同步整个目录。
       </Callout>}

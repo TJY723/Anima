@@ -1,7 +1,7 @@
 import { personalMemories } from "../src/lib/personal.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stage, connectionState, startStep } from "../src/lib/setup.ts";
+import { stage, connectionState, startStep, checkedMemory } from "../src/lib/setup.ts";
 
 test("首页按权限展示刚写下的公用偏好，不混入别的角色", () => {
   const notes = ["other", "global", "partner"].map((namespace_id, i) => ({
@@ -35,4 +35,12 @@ test("回到上次步骤时不会再次创建灵魂", () => {
   assert.equal(startStep(true, "done"), 1);
   assert.equal(startStep(true, "2"), 2);
   assert.equal(startStep(true, "3"), 3);
+});
+
+test("回看刚保存的偏好只展示该条命中，切换场合不能代用其他结果", () => {
+  const notes = [{ id: "other", content: "另一条" }, { id: "saved", content: "刚刚记下的" }];
+  assert.deepEqual(checkedMemory(notes, "saved"), notes[1]);
+  assert.equal(checkedMemory(notes.slice(0, 1), "saved"), undefined);
+  assert.deepEqual(checkedMemory(notes), notes[0]);
+  assert.equal(checkedMemory([]), undefined);
 });

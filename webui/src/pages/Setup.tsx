@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
-import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult } from "../api";
+import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
 import { CapsulePicker } from "../components/CapsulePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
-import { connectionState, startStep, type Progress } from "../lib/setup";
+import { checkedMemory, connectionState, startStep, type Progress } from "../lib/setup";
 import { MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
 
-const steps = ["唤醒灵魂", "带入记忆", "连接应用", "确认结果"];
 const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
 const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
 
@@ -27,7 +26,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
   const [busyId, setBusy] = useState("");
   const act = useAction();
   const load = async () => {
-    if (overview.remote_mode) { setApps([]); return; }
+    if (overview.remote_mode || overview.preview_mode) { setApps([]); return; }
     const list = await act.run(() => api.get<DetectedVessel[]>("/vessels/detect"));
     if (list) {
       const local = list.filter(x => x.detected && x.can_infuse);
@@ -77,8 +76,40 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
   </>;
 }
 
-function Result({ apps, change, data, error }: { apps: string[]; change: (step: number) => void; data?: Progress; error: string }) {
-  const { go, agents } = useApp();
+function LocalCheck({ savedId }: { savedId?: string }) {
+  const { currentSoul } = useApp();
+  const check = useAction();
+  const [scene, setScene] = useState<"dm" | "group">();
+  const [content, setContent] = useState("");
+  async function compare(audience: "dm" | "group") {
+    if (!currentSoul || check.busy) return;
+    setContent("");
+    setScene(audience);
+    const result = await check.run(() => api.post<RecallResponse>("/recall", {
+      as_principal_id: currentSoul.id, audience, mode: "eco", query: "", limit: 6,
+      include_history: false, include_knowledge: false, rehearse: false,
+    }));
+    if (result) setContent(checkedMemory(result.hits, savedId)?.content ?? "");
+  }
+  if (!currentSoul) return null;
+  return <section className="start-check" aria-label="本地记忆检查">
+    <div className="start-examples">
+      <button type="button" disabled={check.busy} aria-pressed={scene === "dm"} onClick={() => void compare("dm")}>试试私聊</button>
+      <button type="button" disabled={check.busy} aria-pressed={scene === "group"} onClick={() => void compare("group")}>换到群聊</button>
+    </div>
+    <div role="status" aria-live="polite">
+      {check.error ? <ErrorNote error={check.error}/> : check.busy ? "正在检查…" :
+        !scene ? (savedId ? "切换场合，看看刚写的偏好是否可见。" : "选一个场合，看看它能读到哪条常驻记忆。") :
+        content ? <><small>{scene === "dm" ? "私聊" : "群聊"} · {currentSoul.name} 读到了</small><blockquote>{content}</blockquote></> :
+        scene === "group" && savedId ? "群聊没有读到这条偏好。新写的偏好默认只在私聊可见。" :
+        savedId ? "本次没有读到这条偏好，可以检查角色的读取权限。" : "这个场合暂时没有读到常驻记忆。"}
+    </div>
+    <small>只查记忆库，不调用模型，也不会发送消息。</small>
+  </section>;
+}
+
+function Result({ apps, change, data, error, savedId }: { apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string }) {
+  const { go, agents, overview } = useApp();
   const prompt = "请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。";
   return <>
     <MemoryProgress data={data} error={error} compact/>
@@ -94,7 +125,10 @@ function Result({ apps, change, data, error }: { apps: string[]; change: (step: 
         try { await navigator.clipboard.writeText(prompt); toast("已复制验证问题"); }
         catch { toast("请选中文字，手动复制"); }
       }}>{prompt}<Copy size={16}/></button>
-    </> : <p className="start-tip"><Unplug size={15}/> 目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></p>}
+    </> : <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
+      "试用数据已与日常库分开。下次从试用入口打开，记录仍在。" :
+      <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
+    {!overview.preview_mode && !apps.length && savedId && <LocalCheck savedId={savedId}/>}
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
   </>;
 }
@@ -105,6 +139,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const [step, setStep] = useState(() => startStep(!!currentSoul, setupState(owner)));
   const [name, setName] = useState("Anima");
   const [note, setNote] = useState("");
+  const [savedId, setSavedId] = useState<string>();
   const [privateNote, setPrivate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [apps, setApps] = useState<string[]>([]);
@@ -129,14 +164,14 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   }
   const created = useRef(currentSoul?.id);
   const act = useAction();
-  const { data, error } = useProgress(step !== 0);
+  const { data, error } = useProgress(step !== 0, step);
   const change = (n: number) => {
     setupState(owner, String(n)); act.setError(null); setStep(n);
     if (n === 1) setPrivate(false);
     document.querySelector("main")?.scrollTo(0, 0);
   };
   useEffect(() => {
-    if (step !== 3 || overview.remote_mode) return;
+    if (step !== 3 || overview.remote_mode || overview.preview_mode) return;
     void act.run(async () => {
       const list = await api.get<DetectedVessel[]>("/vessels/detect");
       setApps(list.filter(v => v.infused).map(v => v.id));
@@ -161,10 +196,11 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       if (step === 1 && note.trim()) {
         const ns = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id;
         if (privateNote && !ns) throw new Error("正在读取角色，稍后请重试。");
-        await api.post("/memories", { content: note.trim(), kind: "preference", pinned: true,
+        const saved = await api.post<{ id: string }>("/memories", { content: note.trim(), kind: "preference", pinned: true,
           namespace_id: privateNote ? ns : overview.global_namespace_id });
-        await reload();
+        setSavedId(saved.id);
         setNote("");
+        await reload();
       }
       if (step === 3) leave(true);
       else change(step + 1);
@@ -176,12 +212,14 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     const up = await act.run(() => api.upload(file));
     if (up) setUpload(up);
   }
-  const titles = ["给灵魂取个名字", "让它记住你", "把记忆带到常用应用", "你的记忆空间"];
+  const trial = overview.preview_mode;
+  const steps = ["唤醒灵魂", "带入记忆", trial ? "核对记忆" : "连接应用", "确认结果"];
+  const titles = ["给灵魂取个名字", "让它记住你", trial ? "它记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
     "从一句话开始，或者带入过去的聊天记录。",
-    "选择你信任的应用，Anima 会帮你完成配置。",
-    "随时可以回到「更多 → 新手引导」调整连接。",
+    overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
+    overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
   ];
   const busy = saving || act.busy || connecting;
   const review = step === 1 && upload;
@@ -198,7 +236,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         <div className="start-motto">容器会换，灵魂不散。</div>
       </aside>}
       <section className="start-body" key={step}>
-        <div className="start-counter">ANIMA <i/> 0{step+1} / 04</div>
+        <div className="start-counter">ANIMA <i/> 0{step+1} / 04{overview.preview_mode && <small className="trial-mark">独立试用</small>}</div>
         <h1>{review ? "核对聊天记录" : titles[step]}</h1>
         <p>{review ? "确认谁是你，谁是对话中的角色。" : subtitles[step]}</p>
         {step === 0 && <>
@@ -230,18 +268,22 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           </label>}
         </>}
         {review && <Wizard upload={review} onCancel={() => setUpload(undefined)} onDone={r => void imported(r)}/>}
-        {step === 2 && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
-        {step === 3 && <Result apps={apps} change={change} data={data} error={error}/>}
+        {step === 2 && trial && <>
+          {savedId || data?.memories ? <LocalCheck savedId={savedId}/> :
+            <button className="start-link" onClick={() => change(1)}>先写一条偏好 <ArrowRight size={14}/></button>}
+        </>}
+        {step === 2 && !trial && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
+        {step === 3 && <Result savedId={savedId} apps={apps} change={change} data={data} error={error}/>}
         <ErrorNote error={act.error}/>
         {!review && <div className="start-actions">
           {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
           <button className="start-next" disabled={busy || (step === 0 && !name.trim())} onClick={() => void next()}>
-            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? "继续连接应用" : "先跳过这一步", apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
+            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", trial ? "查看试用结果" : apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
           </button>
         </div>}
       </section>
     </section>
-    <footer><LockKeyhole size={14}/>记忆保存在{overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需注册或填写密钥" : "你可以随时修改或撤回授权"}
+    <footer><LockKeyhole size={14}/>记忆保存在{overview.preview_mode ? "独立试用库" : overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需注册或填写密钥" : trial ? "随时可以修改记忆" : "你可以随时修改或撤回授权"}
       {step > 0 && step < 3 && <button onClick={() => leave()} disabled={busy}>稍后继续</button>}</footer>
   </div>;
 }

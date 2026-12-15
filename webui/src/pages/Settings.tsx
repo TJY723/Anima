@@ -42,6 +42,7 @@ export default function Settings() {
   const act = useAction();
 
   const load = async () => {
+    act.setError(null);
     try {
       const [c, eg, cs] = await Promise.all([
         api.get<ModelsConfig>("/models/config"),
@@ -129,7 +130,11 @@ export default function Settings() {
     }
   };
 
-  if (!cfg) return <Page title="设置与备份"><Loading /><ErrorNote error={act.error} /></Page>;
+  if (!cfg) return <Page title="设置与备份">
+    {act.error && <Recovery />}
+    <ErrorNote error={act.error} />
+    {act.error ? <Button variant="outline" onClick={() => void load()}>重新加载模型设置</Button> : <Loading />}
+  </Page>;
 
   return (
     <Page
@@ -185,6 +190,12 @@ export default function Settings() {
         模型供应商接口
       </H2>
 
+      {cfg.secret_backend === "file" && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
+        此环境使用本地明文文件保存接口密钥。请限制数据目录的访问权限，避免同步整个目录。
+      </Callout>}
+      {cfg.legacy_secret_file && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
+        数据目录中有旧版密钥文件，请妥善保管。更换对应密钥后，新密钥将存入 Windows 凭据管理器。
+      </Callout>}
       {cfg.providers.length === 0 && !adding && (
         <div className="rounded-2xl border border-dashed p-5">
           <div className="text-[14.5px]">选择一个常用模板快速开始：</div>
@@ -255,6 +266,8 @@ export default function Settings() {
               <Input className="mt-1 font-mono text-[13px]" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="例如 deepseek-flash 或 qwen2.5:7b" />
             </label>}
           </div>
+          {(cfg.secret_backend === "windows" || cfg.secret_backend === "keyring") &&
+            <p className="mt-3 text-sm text-muted-foreground">密钥将保存在{cfg.secret_backend === "windows" ? " Windows 凭据管理器" : "系统密钥库"}。</p>}
           {!cfg.roles.extraction && <p className="mt-3 text-sm leading-6 text-muted-foreground">
             启用整理后，待处理的对话和相关记忆会按下方规则发送给这个接口，可能产生费用。只保存接口可以稍后再选模型。
           </p>}
@@ -531,10 +544,11 @@ function ProviderRow({
               {p.kind === "ollama" ? "Ollama 本机" : "OpenAI 兼容"}
             </Tag>
             <span className={cn(mono, "text-faint")}>
-              {p.has_api_key ? `密钥 ${p.key_hint}` : "未填密钥"}
+              {p.credential_error ? "密钥不可用" : p.has_api_key ? `密钥 ${p.key_hint}` : "未填密钥"}
             </span>
           </div>
           <div className={cn(mono, "mt-0.5 truncate text-[12px] text-muted-foreground")}>{p.base_url}</div>
+          {p.credential_error && <p className="mt-1 text-sm text-destructive">{p.credential_error}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant="outline" className="h-7 text-[12.5px]" disabled={busy || act.busy} onClick={onTest}>

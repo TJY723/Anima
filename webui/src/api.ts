@@ -592,6 +592,7 @@ export interface ModelProvider {
   base_url: string;
   key_hint: string;
   has_api_key: boolean;
+  credential_error?: string;
   created_at: string;
   updated_at: string;
 }
@@ -625,6 +626,8 @@ export interface TodayUsage {
 }
 
 export interface ModelsConfig {
+  secret_backend: "windows" | "keyring" | "file" | "memory" | "custom";
+  legacy_secret_file: boolean;
   presets: ModelPreset[];
   providers: ModelProvider[];
   roles: {

@@ -1371,6 +1371,8 @@ def create_app(
         return {
             "presets": PROVIDER_PRESETS,
             "providers": jr.gateway.list_providers(),
+            "secret_backend": getattr(jr.secrets, "backend", "custom"),
+            "legacy_secret_file": getattr(jr.secrets, "has_legacy_keys", lambda: False)(),
             "roles": {
                 "extraction": jr.gateway.get_role("extraction"),
                 "chat": jr.gateway.get_role("chat"),

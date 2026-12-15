@@ -183,10 +183,15 @@ class ModelGateway:
         out = []
         for r in rows:
             d = dict(r)
-            secret = self.secrets.get(d["id"])
+            try:
+                secret = self.secrets.get(d["id"]) if d["key_hint"] else None
+                if d["key_hint"] and not secret:
+                    d["credential_error"] = "找不到此接口的密钥，请重新填写"
+            except PolicyViolation as exc:
+                # Keep backup/restore reachable when the system vault is locked.
+                d["credential_error"] = str(exc)
+                secret = None
             d["has_api_key"] = bool(secret)
-            if secret and not d["key_hint"]:
-                d["key_hint"] = mask_key(secret)
             out.append(d)
         return out
 
@@ -261,7 +266,7 @@ class ModelGateway:
         if not row:
             raise NotFound(provider_id)
         d = dict(row)
-        d["has_api_key"] = bool(self.secrets.get(provider_id))
+        d["has_api_key"] = bool(d["key_hint"] and self.secrets.get(provider_id))
         return d
 
     def create_provider(self, name: str, kind: ProviderKind, base_url: str, *, api_key: str = "") -> dict[str, Any]:
@@ -297,9 +302,9 @@ class ModelGateway:
             if not new_name:
                 raise PolicyViolation("供应商名称不能为空")
             new_url = normalize_base_url(new_kind, base_url) if base_url is not None else normalize_base_url(new_kind, cur["base_url"])
-            if (new_url, new_kind) != (cur["base_url"], cur["kind"]) and cur["has_api_key"] and api_key is None:
+            if (new_url, new_kind) != (cur["base_url"], cur["kind"]) and cur["key_hint"] and api_key is None:
                 raise PolicyViolation("更换接口地址或协议时需要重新填写密钥，留空可清除原密钥")
-            clean_key = api_key.strip() if api_key is not None else (self.secrets.get(provider_id) or "")
+            clean_key = api_key.strip() if api_key is not None else self._provider_key(cur)
             _check_destination(new_url, clean_key)
             c.execute(
                 "UPDATE model_providers SET name=?, kind=?, base_url=?, key_hint=?, updated_at=? WHERE id=?",
@@ -308,14 +313,14 @@ class ModelGateway:
             if api_key is not None:
                 if clean_key:
                     self.secrets.set(provider_id, clean_key)
-                else:
+                elif cur["key_hint"]:
                     self.secrets.delete(provider_id)
         return self.get_provider(provider_id)
 
     def delete_provider(self, provider_id: str) -> None:
         with self.db.tx() as c:
-            self.get_provider(provider_id)
-            self.secrets.delete(provider_id)
+            if self.get_provider(provider_id)["key_hint"]:
+                self.secrets.delete(provider_id)
             c.execute("DELETE FROM model_providers WHERE id=?", (provider_id,))
             # Clear role bindings pointing at the deleted provider so status stays truthful.
             for role in ("extraction", "chat", "embedding", "rerank"):
@@ -470,12 +475,20 @@ class ModelGateway:
 
     # ------------------------------------------------------------------ outbound calls
 
+    def _provider_key(self, provider: dict[str, Any]) -> str:
+        if not provider["key_hint"]:
+            return ""
+        key = self.secrets.get(provider["id"])
+        if not key:
+            raise PolicyViolation("找不到此接口的密钥。请先在设置中更换或清除密钥")
+        return key
+
     def _request_target(self, provider_id: str) -> tuple[dict[str, Any], str]:
         # Snapshot the origin and its credential together, before any network IO.
         with self.db.tx():
             provider = self.get_provider(provider_id)
             provider["base_url"] = normalize_base_url(provider["kind"], provider["base_url"])
-            key = self.secrets.get(provider_id) or ""
+            key = self._provider_key(provider)
             _check_destination(provider["base_url"], key)
             return provider, key
 

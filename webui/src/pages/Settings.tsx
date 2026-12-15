@@ -35,7 +35,7 @@ export default function Settings() {
     kind: "openai_compatible",
     base_url: "https://api.deepseek.com/v1",
     api_key: "",
-    model: "deepseek-chat",
+    model: "deepseek-flash",
   });
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, string[]>>({});
   const act = useAction();
@@ -62,7 +62,7 @@ export default function Settings() {
     setAdding(true);
   };
 
-  const createProvider = async () => {
+  const createProvider = async (enable = false) => {
     const prov = await act.run(() =>
       api.post<ModelProvider>("/models/providers", {
         name: form.name,
@@ -72,12 +72,13 @@ export default function Settings() {
       })
     );
     if (!prov) return;
-    if (form.model.trim() && !cfg?.roles.extraction) {
-      await api.put("/models/roles/extraction", {
+    if (enable && form.model.trim() && !cfg?.roles.extraction) {
+      const enabled = await act.run(() => api.put("/models/roles/extraction", {
         provider_id: prov.id,
         model: form.model.trim(),
         temperature: 0.2,
-      });
+      }));
+      if (!enabled) toast.error("已保存接口，未能启用整理。请在下方选择模型。");
     }
     toast(`已添加模型接口“${prov.name}”`);
     setAdding(false);
@@ -214,7 +215,7 @@ export default function Settings() {
             ))}
           </div>
           <p className="mt-3 text-[12.5px] text-faint">
-            使用本机 Ollama 或 LM Studio 时，对话数据完全留在这台电脑上；使用云端模型时，每次外发都会记入下方的出站日志。
+            本机模型可离线工作。使用云端接口前请核对服务地址、数据范围和计费规则。
           </p>
         </div>
       )}
@@ -268,14 +269,19 @@ export default function Settings() {
                 onChange={(e) => setForm({ ...form, api_key: e.target.value })}
               />
             </label>
-            <label className="text-[13px] sm:col-span-2">
-              <span className="text-muted-foreground">默认整理模型名称（若当前未绑定整理模型，保存后自动启用）</span>
-              <Input className="mt-1 font-mono text-[13px]" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="例如 deepseek-chat 或 qwen2.5:7b" />
-            </label>
+            {!cfg.roles.extraction && <label className="text-[13px] sm:col-span-2">
+              <span className="text-muted-foreground">整理模型名称</span>
+              <Input className="mt-1 font-mono text-[13px]" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="例如 deepseek-flash 或 qwen2.5:7b" />
+            </label>}
           </div>
-          <div className="mt-4 flex gap-2">
-            <Button size="sm" type="submit" disabled={act.busy}><Check />保存接口</Button>
-            <Button size="sm" type="button" variant="ghost" onClick={() => setAdding(false)}>取消</Button>
+          {!cfg.roles.extraction && <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            启用整理后，待处理的对话和相关记忆会按下方规则发送给这个接口，可能产生费用。只保存接口可以稍后再选模型。
+          </p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {!cfg.roles.extraction && <Button size="sm" type="button" disabled={act.busy || !form.model.trim() || !form.name.trim() || !form.base_url.trim()}
+              onClick={() => void createProvider(true)}><Check />保存并启用整理</Button>}
+            <Button size="sm" type="submit" variant={cfg.roles.extraction ? "default" : "outline"} disabled={act.busy}>仅保存接口</Button>
+            <Button size="sm" type="button" variant="ghost" disabled={act.busy} onClick={() => { setAdding(false); setForm({ ...form, api_key: "" }); }}>取消</Button>
           </div>
         </form>
       )}
@@ -372,8 +378,8 @@ export default function Settings() {
 
         <div className="flex items-center justify-between gap-4 py-3.5">
           <div>
-            <div className="text-[14.5px]">优先在闲时（夜间/周末 5 折窗口）执行后台整理</div>
-            <div className="text-[12.5px] text-muted-foreground">适配 DeepSeek 闲时半价与百炼低峰折扣，显著压低月度模型账单。</div>
+            <div className="text-[14.5px]">仅在闲时启动后台整理</div>
+            <div className="text-[12.5px] text-muted-foreground">按北京时间，工作日 9–12 点和 14–18 点暂停，周末不限。手动整理不受限制。实际费用以供应商为准。</div>
           </div>
           <Switch checked={!!cfg.policy.off_peak_only} onCheckedChange={(v) => void savePolicy({ off_peak_only: v })} />
         </div>
@@ -396,9 +402,9 @@ export default function Settings() {
 
         <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
           <div>
-            <div className="text-[14.5px]">每日外部模型 Token 预算上限</div>
+            <div className="text-[14.5px]">每日模型用量提醒与自动暂停</div>
             <div className="text-[12.5px] text-muted-foreground">
-              今日已用 <b className="font-mono text-foreground">{cfg.today_usage.total_tokens.toLocaleString()}</b> tokens（{cfg.today_usage.calls} 次调用）。设为 0 表示不限制。
+              今日已用 <b className="font-mono text-foreground">{cfg.today_usage.total_tokens.toLocaleString()}</b> tokens（{cfg.today_usage.calls} 次调用）。按 UTC 日统计，达到后停止新请求，在途请求可能超出。设为 0 表示不限制。
             </div>
           </div>
           <BudgetEditor value={cfg.policy.daily_token_budget} onSave={(v) => void savePolicy({ daily_token_budget: v })} />
@@ -408,7 +414,7 @@ export default function Settings() {
           <div>
             <div className="text-[14.5px]">直接入库最低置信度</div>
             <div className="text-[12.5px] text-muted-foreground">
-              仅当用户亲口陈述且置信度不低于该值时直接入库；其余一律进入「梦境 → 醒来后需要你决定」。
+              关闭免打扰时按此值检查你的明确陈述。选 90% 或全部确认时，也会覆盖上方的免打扰设置。
             </div>
           </div>
           <Select
@@ -660,7 +666,7 @@ function RoleRow({
             <Input
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="模型 ID，如 deepseek-chat"
+              placeholder="模型 ID，如 deepseek-flash"
               list={`models-${role}`}
               className="h-8 w-[240px] font-mono text-[13px]"
             />

@@ -213,7 +213,7 @@ class DreamingService:
     def process_queued_jobs(self, *, max_jobs: int = 5) -> dict[str, Any] | None:
         """Called by the background worker when auto_extract is active and not paused."""
         policy = self.gateway.get_policy()
-        if policy.get("paused") or not policy.get("auto_extract") or not self.gateway.is_configured("extraction"):
+        if not self.gateway.background_allowed() or not policy.get("auto_extract") or not self.gateway.is_configured("extraction"):
             return None
         if self._run_lock.locked():
             return None
@@ -236,7 +236,7 @@ class DreamingService:
             for jid in job_ids:
                 c.execute("UPDATE jobs SET state='running', attempts=attempts+1 WHERE id=?", (jid,))
         try:
-            res = self.run_dream(session_ids=sids or None, kind="extract")
+            res = self.run_dream(session_ids=sids or None, kind="extract", background=True)
             with self.db.tx() as c:
                 # A pass is bounded. Keep the same dedupe key until the session is fully read,
                 # including events ingested while the model was working.
@@ -263,7 +263,7 @@ class DreamingService:
             raise
 
     def run_dream(self, *, character_id: str | None = None, session_ids: list[str] | None = None,
-                  max_chunks: int = 20, kind: str = "dream") -> dict[str, Any]:
+                  max_chunks: int = 20, kind: str = "dream", background: bool = False) -> dict[str, Any]:
         """Run one synchronous extraction & consolidation pass, producing a reversible change_set."""
         if not self.gateway.is_configured("extraction"):
             raise ModelNotConfiguredError("尚未配置整理模型，请先在「模型与设置」中添加接口并选择模型")
@@ -274,12 +274,12 @@ class DreamingService:
 
         try:
             return self._run_dream_locked(character_id=character_id, session_ids=session_ids,
-                                          max_chunks=max_chunks, kind=kind)
+                                          max_chunks=max_chunks, kind=kind, background=background)
         finally:
             self._run_lock.release()
 
     def _run_dream_locked(self, *, character_id: str | None, session_ids: list[str] | None,
-                          max_chunks: int, kind: str) -> dict[str, Any]:
+                          max_chunks: int, kind: str, background: bool) -> dict[str, Any]:
         sessions = self._select_unread_sessions(character_id=character_id, session_ids=session_ids)
         if not sessions:
             return {
@@ -289,9 +289,6 @@ class DreamingService:
                           "candidates": 0, "conflicts": 0, "deduped": 0, "tokens_in": 0, "tokens_out": 0},
             }
 
-        policy = self.gateway.get_policy()
-        conf_threshold = float(policy.get("auto_admit_confidence", 0.80))
-        quiet_mode = bool(policy.get("quiet_mode", True))
         chg_id = new_id("change_set")
         now = utcnow()
         watermarks_before = {s["id"]: int(s["watermark_rowid"]) for s in sessions}
@@ -347,8 +344,9 @@ class DreamingService:
                     stats["stopped_reason"] = "已达到单次整理分段上限，剩余对话可继续整理"
                     break
                 # Respect live pause or budget ceiling between chunks without losing prior chunks.
-                if chunks_done > 0 and self.gateway.get_policy().get("paused"):
-                    stats["stopped_reason"] = "已按指令暂停整理"
+                policy = self.gateway.get_policy()
+                if (background and not self.gateway.background_allowed()) or (chunks_done and policy["paused"]):
+                    stats["stopped_reason"] = "本次整理已暂停，未读部分会保留"
                     break
                 try:
                     self.gateway.check_budget()
@@ -391,8 +389,8 @@ class DreamingService:
                             chunk=chunk,
                             existing=existing,
                             raw_items=raw_items,
-                            conf_threshold=conf_threshold,
-                            quiet_mode=quiet_mode,
+                            conf_threshold=float(policy["auto_admit_confidence"]),
+                            quiet_mode=bool(policy["quiet_mode"]),
                             touched_namespaces=touched_namespaces,
                             stats=chunk_stats,
                         )
@@ -729,7 +727,7 @@ class DreamingService:
                         conflict_memory_id=target_mid, eids=eids, stats=stats, is_conflict=True,
                     )
                     continue
-                if confidence >= conf_threshold and epistemic == "user_stated":
+                if conf_threshold < 1.0 and confidence >= conf_threshold and epistemic == "user_stated":
                     before_ver = int(target_mem["current_version"])
                     after_ver = self.memories.update(
                         subject["id"] if subject else self.owner_id,
@@ -753,7 +751,7 @@ class DreamingService:
 
             # 5. Route conflicts (and in strict mode, inferences / low-confidence items) to review queue.
             is_conflict = action == "conflict" or (target_mid is not None and action != "merge")
-            if quiet_mode:
+            if quiet_mode and conf_threshold <= 0.80:
                 # Quiet autonomous mode: only interrupt the user for true conflicts or weak speculation.
                 needs_review = (is_conflict or epistemic == "speculative" or confidence < 0.55
                                 or (not has_user_turn and target_space != "character_self"))
@@ -763,7 +761,7 @@ class DreamingService:
                     or epistemic in ("ai_inferred", "speculative")
                     or confidence < conf_threshold
                 )
-            if needs_review:
+            if needs_review or conf_threshold >= 1.0:
                 self._insert_candidate(
                     chg_id=chg_id, ns_id=ns_id, char_id=char["id"] if char else None,
                     kind=kind, content=content, realm=realm, epistemic=epistemic,

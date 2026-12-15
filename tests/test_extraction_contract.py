@@ -131,3 +131,10 @@ def test_revert_last_batch_allows_new_rows_even_when_rowids_reused(tmp_path):
         a.events.revert_batch(batch)
         ingest(a, "我喜欢苹果", stamp="2026-03-05")
         assert a.dreaming.run_dream()["stats"]["events_read"] == 1
+
+def test_strictest_review_threshold_is_respected_in_quiet_mode(tmp_path):
+    with opened(tmp_path, lambda ids: {"items": [item(ids[0], confidence=1.0)]}) as a:
+        ingest(a)
+        a.gateway.update_policy({"quiet_mode": True, "auto_admit_confidence": 1.0})
+        stats = a.dreaming.run_dream()["stats"]
+        assert stats["created"] == 0 and stats["candidates"] == 1

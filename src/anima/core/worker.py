@@ -58,14 +58,14 @@ class DreamWorker:
         if self._stop.is_set():
             return
         policy = self.jr.gateway.get_policy()
-        if policy.get("paused") or not self.jr.gateway.is_configured("extraction"):
+        if not self.jr.gateway.background_allowed() or not self.jr.gateway.is_configured("extraction"):
             return
 
         # 1. Drain queued extraction jobs if auto_extract is enabled.
         if policy.get("auto_extract"):
             while not self._stop.is_set():
                 res = self.jr.dreaming.process_queued_jobs(max_jobs=3)
-                if not res:
+                if not res or not res.get("stats", {}).get("events_read"):
                     break
 
         # 2. Nightly scheduled consolidation (once per local calendar day at schedule_hour).
@@ -75,4 +75,4 @@ class DreamWorker:
             if now.hour == int(policy.get("schedule_hour", 3)) and self._last_nightly_date != today:
                 self._last_nightly_date = today
                 if self.jr.dreaming.pending_event_stats()["unread_events"] > 0:
-                    self.jr.dreaming.run_dream(kind="dream")
+                    self.jr.dreaming.run_dream(kind="dream", background=True)

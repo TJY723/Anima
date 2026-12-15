@@ -210,7 +210,7 @@ class DreamingService:
 
     # ------------------------------------------------------------------ run extraction / dreaming
 
-    def process_queued_jobs(self, *, max_jobs: int = 5) -> dict[str, Any] | None:
+    def process_queued_jobs(self, *, max_jobs: int = 5, cancel: threading.Event | None = None) -> dict[str, Any] | None:
         """Called by the background worker when auto_extract is active and not paused."""
         policy = self.gateway.get_policy()
         if not self.gateway.background_allowed() or not policy.get("auto_extract") or not self.gateway.is_configured("extraction"):
@@ -236,7 +236,7 @@ class DreamingService:
             for jid in job_ids:
                 c.execute("UPDATE jobs SET state='running', attempts=attempts+1 WHERE id=?", (jid,))
         try:
-            res = self.run_dream(session_ids=sids or None, kind="extract", background=True)
+            res = self.run_dream(session_ids=sids or None, kind="extract", background=True, cancel=cancel)
             with self.db.tx() as c:
                 # A pass is bounded. Keep the same dedupe key until the session is fully read,
                 # including events ingested while the model was working.
@@ -263,7 +263,8 @@ class DreamingService:
             raise
 
     def run_dream(self, *, character_id: str | None = None, session_ids: list[str] | None = None,
-                  max_chunks: int = 20, kind: str = "dream", background: bool = False) -> dict[str, Any]:
+                  max_chunks: int = 20, kind: str = "dream", background: bool = False,
+                  cancel: threading.Event | None = None) -> dict[str, Any]:
         """Run one synchronous extraction & consolidation pass, producing a reversible change_set."""
         if not self.gateway.is_configured("extraction"):
             raise ModelNotConfiguredError("尚未配置整理模型，请先在「模型与设置」中添加接口并选择模型")
@@ -274,12 +275,12 @@ class DreamingService:
 
         try:
             return self._run_dream_locked(character_id=character_id, session_ids=session_ids,
-                                          max_chunks=max_chunks, kind=kind, background=background)
+                                          max_chunks=max_chunks, kind=kind, background=background, cancel=cancel)
         finally:
             self._run_lock.release()
 
     def _run_dream_locked(self, *, character_id: str | None, session_ids: list[str] | None,
-                          max_chunks: int, kind: str, background: bool) -> dict[str, Any]:
+                          max_chunks: int, kind: str, background: bool, cancel: threading.Event | None) -> dict[str, Any]:
         sessions = self._select_unread_sessions(character_id=character_id, session_ids=session_ids)
         if not sessions:
             return {
@@ -345,7 +346,10 @@ class DreamingService:
                     break
                 # Respect live pause or budget ceiling between chunks without losing prior chunks.
                 policy = self.gateway.get_policy()
-                if (background and not self.gateway.background_allowed()) or (chunks_done and policy["paused"]):
+                if (cancel and cancel.is_set()) or (background and (
+                    not self.gateway.background_allowed() or (kind == "extract" and not policy.get("auto_extract"))
+                    or (kind == "dream" and not policy.get("nightly_enabled"))
+                )) or (chunks_done and policy["paused"]):
                     stats["stopped_reason"] = "本次整理已暂停，未读部分会保留"
                     break
                 try:

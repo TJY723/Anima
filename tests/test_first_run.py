@@ -135,3 +135,33 @@ def test_capsule_never_includes_other_spaces_or_unselected_summary_items(isolate
         assert "灵魂看的约定" not in text and "其他应用" not in text
         scoped = c.get("/api/vessels/capsule", params={"principal_id": person}).json()["text"]
         assert "灵魂看的约定" in scoped and "其他应用" not in scoped
+
+
+def test_capsule_review_only_lists_active_memories_from_the_chosen_spaces(isolated):
+    a, _ = isolated
+    app = a.agents.create("Writer")
+    ns = app["namespace_id"]
+    private = a.memories.add(a.owner_id, a.global_namespace_id, "不应默认勾选", visibility="private")
+    public = a.memories.add(a.owner_id, ns, "公开示例", visibility="public", temporal="ongoing")
+    other = a.agents.create("Second")
+    hidden = a.memories.add(a.owner_id, other["namespace_id"], "不在选择范围内")
+    a.memories.add(a.owner_id, ns, "过去的偏好", temporal="expired")
+    with owner_client(a, base_url="http://127.0.0.1:8730") as c:
+        path = "/api/vessels/capsule"
+        params = {"principal_id": app["id"]}
+        assert [r["id"] for r in c.get(path).json()["items"]] == [private]
+        before = c.get(path, params=params).json()
+        assert [r["id"] for r in before["items"]] == [private, public]
+        assert before["items"][0]["visibility"] == "private"
+        assert before["items"][1]["visibility"] == "public"
+        assert "进行中" in before["items"][1]["line"]
+        assert "Writer" in before["items"][1]["section"]
+        assert hidden not in json.dumps(before)
+        a.memories.update(a.owner_id, private, {"content": "修正后的偏好"})
+        after = c.get(path, params=params).json()
+        assert after["items"][0]["revision"] > before["items"][0]["revision"]
+        assert "不应默认勾选" not in str(after)
+        a.memories.delete(a.owner_id, private)
+        assert c.get(path, params=params).json()["memory_count"] == 1
+        a.agents.archive(app["id"])
+        assert c.get(path, params=params).status_code == 404

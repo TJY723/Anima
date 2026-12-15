@@ -343,58 +343,46 @@ class VesselService:
     # ------------------------------------------------------------------ Soul Capsule (for Web AI)
 
     def generate_capsule(self, *, principal_id: str | None = None, limit: int = 12) -> dict[str, Any]:
-        """Build a concise, paste-ready Soul Capsule for web AIs (ChatGPT / Claude / Gemini)."""
-        # The owner's cross-space dashboard snapshot must never enter a shareable capsule.
-        # Even the global digest may include memories beyond the requested limit.
-        global_mems = self.db.query(
-            "SELECT content, kind, temporal, pinned, importance FROM memories"
-            " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
-            " ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT ?",
-            (self.global_namespace_id, limit),
-        )
-
-        extra_title = ""
-        extra_mems: list[Any] = []
-        if principal_id and principal_id != self.owner_id:
-            ag = self.db.query_one(
-                "SELECT p.display_name, a.namespace_id FROM agents a JOIN principals p ON p.id=a.id WHERE a.id=?",
-                (principal_id,),
-            )
-            ch = self.db.query_one(
-                "SELECT p.display_name, c.character_namespace_id FROM characters c JOIN principals p ON p.id=c.id WHERE c.id=?",
-                (principal_id,),
-            )
-            ns_id = ag["namespace_id"] if ag else (ch["character_namespace_id"] if ch else None)
-            extra_title = ag["display_name"] if ag else (ch["display_name"] if ch else "")
-            if ns_id:
-                extra_mems = self.db.query(
-                    "SELECT content, kind, temporal FROM memories"
-                    " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
-                    " ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT 8",
-                    (ns_id,),
-                )
-
+        """Owner-only review. Keep the previous plain text response for API clients."""
+        # A single snapshot prevents a concurrent edit skewing the preview.
+        # No cross-space digest is included, even when a subject is selected.
+        items: list[dict] = []
         lines = [
             "【Anima 灵魂胶囊 · 用户记忆背景】",
             "（以下内容为我的个人长期背景与偏好参考，请自然承接，无需逐条复述。）",
             "",
         ]
-        if global_mems:
-            pinned = sum(bool(m["pinned"]) for m in global_mems)
-            lines.append(f"## 关于我（{len(global_mems)} 条，其中 {pinned} 条常驻）")
-            for m in global_mems:
-                tag = "（计划中）" if m["temporal"] == "planned" else ("（进行中）" if m["temporal"] == "ongoing" else "")
-                lines.append(f"- {m['content']}{tag}")
-            lines.append("")
-        if extra_mems and extra_title:
-            lines.append(f"## {extra_title} 的专属脉络")
-            for m in extra_mems:
-                lines.append(f"- {m['content']}")
-            lines.append("")
+        with self.db.tx() as c:
+            spaces = [(self.global_namespace_id, "关于我", limit)]
+            if principal_id and principal_id != self.owner_id:
+                row = c.execute(
+                    "SELECT p.display_name, COALESCE(a.namespace_id,ch.character_namespace_id) AS namespace_id"
+                    " FROM principals p LEFT JOIN agents a ON p.id=a.id LEFT JOIN characters ch ON p.id=ch.id"
+                    " WHERE p.id=? AND p.archived_at IS NULL", (principal_id,),
+                ).fetchone()
+                if not row or not row["namespace_id"]:
+                    raise NotFound("未找到这个角色或应用的记忆空间")
+                spaces.append((row["namespace_id"], row["display_name"] + " 的专属脉络", 8))
 
-        text = "\n".join(lines).strip()
-        return {
-            "generated_at": utcnow(),
-            "memory_count": len(global_mems) + len(extra_mems),
-            "text": text,
-        }
+            for ns, section, count in spaces:
+                rows = c.execute(
+                    "SELECT id,content,temporal,pinned,visibility,revision FROM memories"
+                    " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
+                    " ORDER BY pinned DESC, importance DESC, updated_at DESC, id DESC LIMIT ?",
+                    (ns, count),
+                ).fetchall()
+                if not rows:
+                    continue
+                header = section
+                if ns == self.global_namespace_id:
+                    pinned = sum(bool(m["pinned"]) for m in rows)
+                    header += f"（{len(rows)} 条，其中 {pinned} 条常驻）"
+                lines.append(f"## {header}")
+                for m in rows:
+                    tag = {"planned": "（计划中）", "ongoing": "（进行中）"}.get(m["temporal"], "")
+                    line = m["content"] + tag
+                    items.append({"id": m["id"], "revision": m["revision"], "section": section,
+                                  "visibility": m["visibility"], "line": line})
+                    lines.append(f"- {line}")
+                lines.append("")
+        return {"generated_at": utcnow(), "memory_count": len(items), "text": "\n".join(lines).strip(), "items": items}

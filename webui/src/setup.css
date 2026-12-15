@@ -57,12 +57,12 @@
 .start-body > h1 { font-size: clamp(26px, 2.45vw, 34px); font-weight: 630; line-height: 1.28; margin: 15px 0 12px; letter-spacing: .005em; }
 .start-body > p:first-of-type { font-size: 15px; color: var(--muted-foreground); line-height: 1.85; margin-bottom: 28px; }
 .start-field { display: grid; gap: 10px; font-weight: 600; }
-.start-field input, .start-field textarea, .start-capsule textarea {
+.start-field input, .start-field textarea {
   display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--background);
   padding: 13px 16px; color: var(--ink); font: 450 15px/1.6 Inter, sans-serif; resize: vertical;
 }
 .start-field input:focus, .start-field textarea:focus { outline: 1px solid var(--primary); box-shadow: 0 0 0 4px var(--lift); }
-.start-tip, .anima-start small, .start-capsule p { font-size: 12.5px; line-height: 1.75; color: var(--muted-foreground); display: block; }
+.start-tip, .anima-start small { font-size: 12.5px; line-height: 1.75; color: var(--muted-foreground); display: block; }
 .start-tip { margin-top: 10px; }
 .start-tip svg { display: inline; }
 .start-tip button { display: inline; }
@@ -95,7 +95,6 @@
   .start-choices button { flex: 1; min-height: 37px; }
 }
 .start-capsule, .start-link { margin-top: 15px; }
-.start-capsule textarea { margin: 10px 0; height: 134px; }
 .anima-start .start-prompt { margin-top: 10px; line-height: 1.65; text-align: left; padding: 12px; border-radius: 12px; background: var(--wash); }
 .start-prompt svg { flex: none; }
 .memory-meter { background: var(--wash); border: 1px solid var(--border); padding: 18px 22px; border-radius: 16px; margin: 16px 0; font-size: 13px; color: var(--muted-foreground); }

@@ -22,7 +22,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult, type SoulCapsule } from "../api";
+import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult } from "../api";
+import { CapsulePicker } from "../components/CapsulePicker";
 import { useProgress } from "../components/MemoryProgress";
 import { connectionState } from "../lib/setup";
 import { useApp } from "../store";
@@ -32,16 +33,14 @@ import { AGENT_CATEGORY, fmtRel, platformLabel } from "../labels";
 type Mode = "local" | "server";
 
 export default function Connect() {
-  const { agents, chars, reload, go, agentColor, dark, overview } = useApp();
+  const { agents, chars, reload, go, agentColor, dark } = useApp();
   const [vessels, setVessels] = useState<DetectedVessel[]>([]);
   const [loadingVessels, setLoadingVessels] = useState(true);
   const [infusingId, setInfusingId] = useState<string | null>(null);
 
   const [capsuleScope, setCapsuleScope] = useState<string>("global");
-  const [capsule, setCapsule] = useState<SoulCapsule | null>(null);
   const { data: live } = useProgress();
   const [sharing, setSharing] = useState<Record<string, boolean>>({});
-  const [loadingCapsule, setLoadingCapsule] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [mode, setMode] = useState<Mode>("local");
@@ -79,18 +78,6 @@ export default function Connect() {
   useEffect(() => {
     void loadVessels();
   }, [loadVessels]);
-
-  useEffect(() => {
-    let current = true;
-    setLoadingCapsule(true);
-    setCapsule(null);
-    const params = capsuleScope === "global" ? { limit: 12 } : { principal_id: capsuleScope, limit: 12 };
-    void api.get<SoulCapsule>("/vessels/capsule", params)
-      .then(res => { if (current) setCapsule(res); })
-      .catch(() => { if (current) toast.error("无法读取这个范围的记忆，请稍后重试。"); })
-      .finally(() => { if (current) setLoadingCapsule(false); });
-    return () => { current = false; };
-  }, [capsuleScope, overview.stats.memories]);
 
   const infuseVessel = async (v: DetectedVessel) => {
     setInfusingId(v.id);
@@ -192,7 +179,7 @@ export default function Connect() {
     if (!window.confirm("停用「" + a.name + "」并撤销全部令牌、项目和资料库权限？专属记忆会保留，之后可以重新启用。")) return;
     if (await act.run(() => api.del(`/agents/${a.id}`))) {
       if (issued?.principal_id === a.id) setIssued(null);
-      if (capsuleScope === a.id) { setCapsule(null); setCapsuleScope("global"); }
+      if (capsuleScope === a.id) setCapsuleScope("global");
       toast(`已停用「${a.name}」并吊销其全部令牌`);
       await Promise.all([loadVessels(), reload()]);
     }
@@ -552,57 +539,28 @@ export default function Connect() {
         </div>
       )}
 
-      {/* 3. Soul Capsule for Web AI (ChatGPT / Claude / Gemini Web) */}
-      <H2
-        right={
-          <div className="flex items-center gap-2">
-            <Select value={capsuleScope} onValueChange={value => { if (value !== capsuleScope) { setCapsule(null); setCapsuleScope(value); } }}>
-              <SelectTrigger className="h-7 w-[224px] text-[12px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="global">仅「关于我」全局灵息</SelectItem>
-                {chars.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    关于我 + 角色 {c.name}
-                  </SelectItem>
-                ))}
-                {agents.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    关于我 + 容器 {a.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              className="h-7 text-[12px]"
-              disabled={loadingCapsule || !capsule?.memory_count}
-              onClick={() => capsule?.text && void copy(capsule.text, "灵魂胶囊")}
-            >
-              <Copy className="size-3" />复制灵魂胶囊
-            </Button>
-          </div>
-        }
-      >
+      <H2>
         <span className="inline-flex items-center gap-1.5">
-          <Sparkles className="size-4 text-primary" />灵魂胶囊（给网页端 AI）
+          <Sparkles className="size-4 text-primary" />灵魂胶囊
         </span>
       </H2>
-
-      <div className="rounded-2xl border bg-card p-5">
-        <p className="text-[13px] text-muted-foreground">
-          没有 MCP 的网页端对话（ChatGPT / Claude / Gemini Web），打开新会话时只需粘贴一次这份精炼的灵魂胶囊，对方立刻承接你的长期背景与偏好。
+      <div className="grid gap-4 rounded-2xl border bg-card p-5">
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          在 ChatGPT、Claude 或其他网页端使用。先选范围，再勾选要带走的记忆。粘贴的是这一次的快照，之后的修改需要重新复制。
         </p>
-        <pre className="mt-3 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-xl border bg-muted/40 p-3.5 font-sans text-[13px] leading-relaxed text-foreground">
-          {loadingCapsule ? "正在凝练灵魂胶囊……" : capsule?.text || "写下几段记忆后，这里会自动凝练出可随身带走的灵魂胶囊。"}
-        </pre>
-        {capsule && (
-          <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-faint">
-            <span>包含 {capsule.memory_count} 段高权重灵息</span>
-            <span>自动随记忆更新</span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+          <Select value={capsuleScope} onValueChange={setCapsuleScope}>
+            <SelectTrigger aria-label="选择胶囊的记忆范围" className="w-full min-w-0 sm:w-[260px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="global">仅「关于我」</SelectItem>
+              {chars.map(c => <SelectItem key={c.id} value={c.id}>关于我 + 角色 {c.name}</SelectItem>)}
+              {agents.map(a => <SelectItem key={a.id} value={a.id}>关于我 + 应用 {a.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <CapsulePicker principal={capsuleScope === "global" ? undefined : capsuleScope} />
+        </div>
       </div>
 
       {/* 4. Collapsible Advanced / Remote Server MCP */}

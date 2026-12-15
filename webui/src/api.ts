@@ -766,7 +766,16 @@ export interface InfuseResult {
   agent: Agent;
 }
 
+export interface CapsuleItem {
+  id: string;
+  revision: number;
+  section: string;
+  visibility: "private" | "shareable" | "public";
+  line: string;
+}
+
 export interface SoulCapsule {
+  items: CapsuleItem[];
   generated_at: string;
   memory_count: number;
   text: string;

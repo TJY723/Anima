@@ -11,6 +11,10 @@
 .dark .soul-mark {
   filter: drop-shadow(0 0 1px #edf5ff) brightness(1.42);
 }
+/* Feedback belongs above page navigation but below a new confirmation dialog. */
+.toaster[data-sonner-toaster] {
+  z-index: 40;
+}
 button:not(:disabled) {
   cursor: pointer;
 }

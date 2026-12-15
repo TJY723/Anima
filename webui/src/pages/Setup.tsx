@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
-import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult, type SoulCapsule } from "../api";
+import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult } from "../api";
+import { CapsulePicker } from "../components/CapsulePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
 import { connectionState, startStep, type Progress } from "../lib/setup";
@@ -74,23 +75,6 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     <ErrorNote error={act.error}/>
     {!!apps?.length && <p className="start-tip">连接时先备份原文件，再把专属令牌写入应用配置。不要分享配置文件，可随时在「连接应用」里撤销。</p>}
   </>;
-}
-
-function Capsule() {
-  const [capsule, set] = useState("");
-  const act = useAction();
-  async function preview() {
-    const c = await act.run(() => api.get<SoulCapsule>("/vessels/capsule"));
-    if (c) set(c.memory_count ? c.text : "");
-    if (c && !c.memory_count) act.setError("还没有公用记忆，先写下一条「关于我」。");
-  }
-  return <div className="start-capsule">
-    {!capsule ? <button onClick={() => void preview()} disabled={act.busy}><Copy size={16}/>在 ChatGPT 等网页使用</button> :
-      <><p>仅复制这份快照。粘贴前请确认里面的内容可以发给对方。</p>
-        <textarea aria-label="公用记忆预览" readOnly value={capsule} onFocus={e => e.target.select()} />
-        <button onClick={() => void act.run(async () => { await navigator.clipboard.writeText(capsule); toast("已复制，可以粘贴到网页对话了"); })}>复制到剪贴板</button></>}
-    <ErrorNote error={act.error}/>
-  </div>;
 }
 
 function Result({ apps, change, data, error }: { apps: string[]; change: (step: number) => void; data?: Progress; error: string }) {
@@ -246,7 +230,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           </label>}
         </>}
         {review && <Wizard upload={review} onCancel={() => setUpload(undefined)} onDone={r => void imported(r)}/>}
-        {step === 2 && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><Capsule/></>}
+        {step === 2 && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
         {step === 3 && <Result apps={apps} change={change} data={data} error={error}/>}
         <ErrorNote error={act.error}/>
         {!review && <div className="start-actions">

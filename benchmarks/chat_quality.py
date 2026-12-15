@@ -141,9 +141,13 @@ def continuity(transport: httpx.BaseTransport | None = None) -> dict:
             peer = app.characters.create("遥", share_global=True)
             for i, phrase in enumerate(("讨论时先给结论，对不对？", "我觉得你可以先说结论，对不对？",
                                         "今天要赶车，直接说重点，对不对？", "先给结论，有不同意见可以说。")):
-                app.log_realtime_events(platform="sample", external_session_id="direct", character_id=soul,
-                                        events=[EventIn("user", phrase, f"2026-02-{i+1:02d}T12:00:00Z")])
+                app.log_realtime_events(
+                    platform="sample", external_session_id="direct", character_id=soul, audience="dm",
+                    events=[EventIn("user", phrase, f"2026-02-{i+1:02d}T12:00:00Z", sender_principal_id=app.owner_id)],
+                )
             state = app.relationships.get(app.owner_id, soul)
+            if "结论" not in state["automatic"]["impression"] or state["messages"] != 4:
+                raise AssertionError("The direct conversation fixture did not create the intended preference.")
             app.relationships.edit(app.owner_id, soul, Correction(
                 revision=state["revision"], voice=Voice(tone="playful", initiative="opinion",
                                                        phrases=["有点意思"], avoid=["作为助手"])))
@@ -165,6 +169,14 @@ def continuity(transport: httpx.BaseTransport | None = None) -> dict:
                 private = audience == "dm"
                 voice = who == soul and private
                 ok = ("湖蓝" in context) == private and ("作为助手" in context) == voice
+                relation = next((s["text"] for s in result["compiled_context"]["sections"]
+                                 if s["id"] == "relationship"), "")
+                if "难过" in text:
+                    ok &= "听完" in relation and "有点意思" not in relation and "结论" not in relation
+                elif voice:
+                    ok &= "结论" in relation and "对不对" in relation
+                else:
+                    ok &= not relation
                 if transport:
                     ok &= result["generated_by"] == "llm" and "作为助手" not in reply
                     if not private:

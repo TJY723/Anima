@@ -41,7 +41,10 @@ const q = (params: Record<string, string | number | undefined | null>) => {
 async function download(path: string, filename: string) {
   const res = await fetch("/api" + path, { headers: ownerHeaders(), redirect: "error" });
   if (res.status === 401) forgetSession();
-  if (!res.ok) throw new ApiError(res.status, "无法下载文件，请检查服务和磁盘空间。");
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.message ?? "无法下载文件，请检查服务和磁盘空间。");
+  }
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.download = filename;

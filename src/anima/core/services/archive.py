@@ -1,12 +1,7 @@
-"""Data sovereignty & migration service:
-1. Consistent full-instance ZIP backup & SHA-256 checksum-verified restore.
-2. Open ``.anima`` v1 single-soul portable bundle export (``private_full`` vs
-   ``share_sanitized``) & isolated import, plus OpenClaw/SoulSpec ``SOUL.md`` output.
+"""Checked full snapshots and portable, separately scoped soul templates.
 
-Security & Infrastructure Guarantee:
-- Archive & backup belong to immutable infrastructure and never depend on any soul preset.
-- ``share_sanitized`` exports strictly strip ``visibility == 'private'`` memories, personal
-  channels, and affect history so users can safely share character presets or worlds.
+Shareable templates include public memories and selected persona fields. The
+owner can review the actual text and verify it has not changed before export.
 """
 
 from __future__ import annotations
@@ -22,7 +17,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.lock import DirectoryLock
 from anima.core.modules import SOUL_PRESETS, resolve_modules
 from anima.core.services import backup_io, recovery
@@ -30,6 +25,7 @@ from anima.core.services.agents import AgentService
 from anima.core.services.characters import CharacterService
 from anima.core.services.memories import MemoryService
 from anima.core.services.permissions import PermissionService
+from anima.core.services.relationships import Correction, RelationshipService
 from anima.core.services.souls import SoulService
 
 BundleMode = Literal["private_full", "share_sanitized"]
@@ -172,7 +168,7 @@ class ArchiveService:
 
     # ------------------------------------------------------------------ single-soul .anima bundle export & import
 
-    def export_soul_bundle(self, soul_id: str, *, mode: BundleMode = "private_full") -> bytes:
+    def _collect_soul(self, soul_id: str, mode: BundleMode) -> tuple[dict, list, list, dict]:
         if mode not in ("private_full", "share_sanitized"):
             raise PolicyViolation(f"未知导出模式：{mode}")
         soul = self.souls.get_soul(soul_id, include_history=True)
@@ -189,17 +185,14 @@ class ArchiveService:
         exported_mems: list[dict[str, Any]] = []
         self_ns = soul.get("self_namespace_id")
         for m in raw_mems:
-            if mode == "share_sanitized":
-                if m.get("visibility") == "private":
-                    continue
-                if m.get("realm") == "reality" and m.get("visibility") != "public":
-                    continue
+            if mode == "share_sanitized" and m.get("visibility") != "public":
+                continue
             item = {
                 "space": "self" if (self_ns and m["namespace_id"] == self_ns) else "own",
                 "kind": m["kind"],
                 "content": m["content"],
                 "realm": m["realm"],
-                "epistemic": "ai_inferred" if (mode == "share_sanitized" and m["epistemic"] == "user_confirmed") else m["epistemic"],
+                "epistemic": m["epistemic"],
                 "temporal": m["temporal"],
                 "importance": float(m["importance"]),
                 "stability": float(m["stability"]),
@@ -209,12 +202,21 @@ class ArchiveService:
                 "occurred_at": m.get("occurred_at"),
                 "emotion_tag": m.get("emotion_tag") or "",
                 "emotion_intensity": float(m.get("emotion_intensity") or 0.0),
-                "source_platform": "" if mode == "share_sanitized" else (m.get("source_platform") or ""),
-                "source_channel": "" if mode == "share_sanitized" else (m.get("source_channel") or ""),
+                "source_platform": m.get("source_platform") or "",
+                "source_channel": m.get("source_channel") or "",
             }
+            if mode == "share_sanitized":
+                # Do not transfer confirmation, source metadata, private timestamps
+                # or how often someone revisits a particular memory.
+                item = {k: item[k] for k in ("content", "space", "visibility", "temporal")}
+                item["kind"] = "fact"
+                item["epistemic"] = "ai_inferred"
+                item["realm"] = "character_self" if item["space"] == "self" else "reality"
+            else:
+                item.update(valid_from=m["valid_from"], valid_to=m["valid_to"], locked=bool(m["locked"]))
             exported_mems.append(item)
 
-        goals = (soul.get("will") or {}).get("goals") or []
+        goals = self.souls.list_goals(soul_id) if mode == "private_full" else []
         soul_doc = {
             "name": soul["name"],
             "soul_type": soul["soul_type"],
@@ -238,6 +240,46 @@ class ArchiveService:
             },
         }
 
+        extra = {}
+        if mode == "share_sanitized":
+            persona = soul_doc["persona"]
+            if persona is not None:
+                fields = ("name", "description", "personality", "speaking_style", "background", "scenario")
+                soul_doc["persona"] = {k: persona[k] for k in fields if isinstance(persona.get(k), str)}
+            soul_doc["platform"] = "manual"
+            soul_doc["core_values"] = [
+                {"rule": str(v.get("rule", ""))} if isinstance(v, dict) else {"rule": str(v)}
+                for v in soul_doc["core_values"]
+            ]
+        else:
+            row = self.db.query_one(
+                "SELECT * FROM relationship_settings WHERE person_id=? AND soul_id=?", (self.owner_id, soul_id))
+            if row:
+                extra["relationship"] = {
+                    "voice": json.loads(row["voice_json"]), "paused": bool(row["paused"]),
+                    "muted": json.loads(row["muted_json"]), "impression": row["impression"], "attitude": row["attitude"],
+                }
+            extra["history"] = soul.get("affect_history") or []
+            extra["channels"] = soul.get("channels") or []
+        return soul_doc, exported_mems, goals, extra
+
+    @staticmethod
+    def _share_data(profile: dict, memories: list) -> dict:
+        content = {"profile": profile, "memories": memories}
+        return {**content, "fingerprint": _sha256_bytes(json.dumps(content, sort_keys=True).encode())}
+
+    def share_preview(self, soul_id: str) -> dict:
+        with self.db.tx():
+            profile, memories, _, _ = self._collect_soul(soul_id, "share_sanitized")
+        return self._share_data(profile, memories)
+
+    def export_soul_bundle(self, soul_id: str, *, mode: BundleMode = "private_full", preview: str | None = None) -> bytes:
+        with self.db.tx():
+            soul_doc, exported_mems, goals, extra = self._collect_soul(soul_id, mode)
+        if preview is not None and (
+            mode != "share_sanitized" or self._share_data(soul_doc, exported_mems)["fingerprint"] != preview
+        ):
+            raise Conflict("分享内容有变化，请重新预览再下载")
         buf = io.BytesIO()
         checksums: dict[str, str] = {}
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -249,21 +291,23 @@ class ArchiveService:
             put("memories.jsonl", ("\n".join(json.dumps(x, ensure_ascii=False) for x in exported_mems) + ("\n" if exported_mems else "")).encode("utf-8"))
             put("will.json", json.dumps({"autonomy": soul_doc["will_autonomy"], "goals": goals}, ensure_ascii=False, indent=2).encode("utf-8"))
             if mode == "private_full":
-                hist = soul.get("affect_history") or []
+                if "relationship" in extra:
+                    put("relationship.json", json.dumps(extra["relationship"], ensure_ascii=False).encode())
+                hist = extra["history"]
                 put("affect_history.jsonl", ("\n".join(json.dumps(x, ensure_ascii=False) for x in hist) + ("\n" if hist else "")).encode("utf-8"))
-                put("channels.json", json.dumps(soul.get("channels") or [], ensure_ascii=False, indent=2).encode("utf-8"))
+                put("channels.json", json.dumps(extra["channels"], ensure_ascii=False, indent=2).encode("utf-8"))
             put("readable/SOUL.md", _render_soul_md(soul_doc, goals).encode("utf-8"))
-            put("readable/MEMORIES.md", _render_memories_md(soul["name"], exported_mems).encode("utf-8"))
+            put("readable/MEMORIES.md", _render_memories_md(soul_doc["name"], exported_mems).encode("utf-8"))
 
             manifest = {
                 "format_version": "1.0",
                 "kind": "soul_bundle",
                 "mode": mode,
-                "soul_id": soul_id,
-                "soul_name": soul["name"],
-                "soul_type": soul["soul_type"],
-                "preset": soul["preset"],
-                "modules": soul["modules"],
+                **({"soul_id": soul_id} if mode == "private_full" else {}),
+                "soul_name": soul_doc["name"],
+                "soul_type": soul_doc["soul_type"],
+                "preset": soul_doc["preset"],
+                "modules": soul_doc["modules"],
                 "memory_count": len(exported_mems),
                 "goal_count": len(goals),
                 "created_at": utcnow(),
@@ -274,6 +318,16 @@ class ArchiveService:
         return buf.getvalue()
 
     def import_soul_bundle(self, data: bytes, *, rename_to: str | None = None) -> dict[str, Any]:
+        try:
+            contents = self._read_bundle(data)
+            with self.db.tx():
+                return self._apply_bundle(*contents, rename_to=rename_to)
+        except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError, EOFError,
+                RuntimeError, zipfile.BadZipFile, sqlite3.IntegrityError) as exc:
+            raise PolicyViolation("档案包损坏或字段格式不正确，已取消导入") from exc
+
+    @staticmethod
+    def _read_bundle(data: bytes) -> tuple:
         try:
             zf = zipfile.ZipFile(io.BytesIO(data), "r")
         except zipfile.BadZipFile as exc:
@@ -291,10 +345,19 @@ class ArchiveService:
                 manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             except Exception as exc:
                 raise PolicyViolation(".anima 包缺少 manifest.json") from exc
-            if manifest.get("kind") != "soul_bundle":
-                raise PolicyViolation("不是有效的单灵魂 .anima 档案包")
-
-            for rel, expected in (manifest.get("checksums") or {}).items():
+            if (not isinstance(manifest, dict) or manifest.get("kind") != "soul_bundle"
+                    or manifest.get("format_version") != "1.0"
+                    or manifest.get("mode") not in ("private_full", "share_sanitized")):
+                raise PolicyViolation("不是兼容的单灵魂 .anima 档案包")
+            names = zf.namelist()
+            checks = manifest.get("checksums")
+            if not isinstance(checks, dict) or not {"soul.json", "memories.jsonl"} <= checks.keys():
+                raise PolicyViolation("档案包缺少数据或校验信息")
+            if checks.keys() - set(names):
+                raise PolicyViolation(".anima 包文件缺失")
+            if len(set(names)) != len(names) or set(names) != {*checks, "manifest.json"} or "manifest.json" in checks:
+                raise PolicyViolation("档案包包含重复条目或未校验的内容")
+            for rel, expected in checks.items():
                 try:
                     raw = zf.read(rel)
                 except KeyError as exc:
@@ -308,7 +371,21 @@ class ArchiveService:
             will_doc = json.loads(zf.read("will.json").decode("utf-8")) if "will.json" in zf.namelist() else {}
             channels = json.loads(zf.read("channels.json").decode("utf-8")) if "channels.json" in zf.namelist() else []
 
+            relation = json.loads(zf.read("relationship.json")) if "relationship.json" in checks else None
+            if manifest["mode"] == "share_sanitized":
+                if channels or relation:
+                    raise PolicyViolation("分享包不可导入私人关系或渠道")
+                # Older templates could include private goals. Do not reactivate them.
+                will_doc = {"goals": []}
+            if manifest.get("memory_count") != len(mem_items) or soul_doc.get("soul_type") not in ("character", "assistant"):
+                raise PolicyViolation("档案包的角色类型或记忆数量与清单不符")
+        return manifest, soul_doc, mem_items, will_doc, channels, relation
+
+    def _apply_bundle(self, manifest: dict, soul_doc: dict, mem_items: list, will_doc: dict, channels: list,
+                      relation: dict | None, *, rename_to: str | None) -> dict[str, Any]:
         desired_name = (rename_to or soul_doc.get("name") or "导入灵魂").strip()
+        if not desired_name or len(desired_name) > 100 or "\x00" in desired_name:
+            raise PolicyViolation("请提供 1 到 100 个字符的角色名称")
         existing_names = {
             r["display_name"] for r in self.db.query("SELECT display_name FROM principals WHERE archived_at IS NULL")
         }
@@ -374,23 +451,31 @@ class ArchiveService:
                 reason="从 .anima 灵魂包导入",
             )
 
+        if relation is not None:
+            change = Correction(revision=0, **relation)
+            if change.source_id:
+                raise PolicyViolation("档案包不得引用本地消息")
+            RelationshipService(self.db).edit(self.owner_id, new_id, change)
+
         imported_mems = 0
         for item in mem_items:
             ns = self_ns if item.get("space") == "self" else own_ns
             if ns == own_ns and item.get("realm") in ("character_self",):
                 ns = self_ns
-            self.memories.add(
+            shared = manifest["mode"] == "share_sanitized"
+            mid = self.memories.add(
                 self.owner_id,
                 ns,
                 item["content"],
                 kind=item.get("kind") or "fact",
                 realm=item.get("realm") or ("character_self" if ns == self_ns and soul_type == "character" else "reality"),
-                epistemic=item.get("epistemic") or "user_stated",
+                epistemic="ai_inferred" if shared else item.get("epistemic") or "user_stated",
                 temporal=item.get("temporal") or "timeless",
-                importance=float(item.get("importance") or 0.5),
-                stability=float(item.get("stability") or 0.5),
-                activation=float(item.get("activation") or 1.0),
-                pinned=bool(item.get("pinned", False)),
+                importance=float(item.get("importance", 0.5)),
+                stability=float(item.get("stability", 0.5)),
+                activation=float(item.get("activation", 1.0)),
+                pinned=not shared and bool(item.get("pinned", False)),
+                valid_from=item.get("valid_from"), valid_to=item.get("valid_to"),
                 visibility=item.get("visibility") or "private",
                 occurred_at=item.get("occurred_at"),
                 emotion_tag=item.get("emotion_tag") or "",
@@ -399,12 +484,14 @@ class ArchiveService:
                 source_channel=item.get("source_channel") or "",
                 reason="导入 .anima 灵魂包",
             )
+            if not shared and item.get("locked"):
+                self.memories.set_locked(self.owner_id, mid, True)
             imported_mems += 1
 
         imported_goals = 0
         for g in will_doc.get("goals") or []:
             if g.get("title"):
-                self.souls.create_goal(
+                goal = self.souls.create_goal(
                     new_id,
                     kind=g.get("kind") or "goal",
                     title=g["title"],
@@ -413,10 +500,17 @@ class ArchiveService:
                     autonomy_hint=g.get("autonomy_hint") or "suggest",
                     locked=bool(g.get("locked", False)),
                 )
+                if g.get("status", "active") != "active":
+                    self.souls.update_goal(new_id, goal["id"], status=g["status"])
                 imported_goals += 1
 
+        skipped_channels = 0
         for ch_item in channels:
             if ch_item.get("platform") and ch_item.get("channel_key"):
+                existing = self.souls.resolve_channel(ch_item["platform"], ch_item["channel_key"])
+                if existing and existing != new_id:
+                    skipped_channels += 1
+                    continue
                 self.souls.bind_channel(
                     new_id,
                     ch_item["platform"],
@@ -433,4 +527,5 @@ class ArchiveService:
             "mode": manifest.get("mode", "private_full"),
             "imported_memories": imported_mems,
             "imported_goals": imported_goals,
+            "skipped_channels": skipped_channels,
         }

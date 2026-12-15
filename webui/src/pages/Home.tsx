@@ -10,7 +10,6 @@ import {
   ChevronUp,
   CloudFog,
   Compass,
-  Download,
   Heart,
   History,
   Lock,
@@ -29,7 +28,6 @@ import {
   Sparkles,
   Sun,
   Trash2,
-  Upload,
   UserRound,
   X,
   Zap,
@@ -50,6 +48,7 @@ import {
   type SoulProfile,
 } from "../api";
 import { useApp } from "../store";
+import SoulPackage from "./SoulPackage";
 import { Empty, ErrorNote, Tag, useAction } from "../bits";
 import { MOOD_PRESETS, clarityStateOf, fmtRel, fmtTime, kindLabel, memDate, platformLabel, tone } from "../labels";
 
@@ -502,9 +501,10 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     if (!file) return;
     const up = await act.run(() => api.upload(file));
     if (!up) return;
-    const res = await act.run(() => api.post<{ soul_id: string; name: string; imported_memories: number }>("/souls/import", { upload_id: up.upload_id }));
+    const res = await act.run(() => api.post<{ soul_id: string; name: string; imported_memories: number; skipped_channels: number }>("/souls/import", { upload_id: up.upload_id }));
     if (res) {
       toast(`已导入「${res.name}」（共 ${res.imported_memories} 条记忆）`);
+      if (res.skipped_channels) toast("有 " + res.skipped_channels + " 个渠道已绑定其他角色，保留了原绑定。");
       await reload();
       setSelectedId(res.soul_id);
       setTab("memory");
@@ -1586,30 +1586,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                   </div>
                 </section>
 
-                {/* .anima Portable Bundle Export & Import */}
-                <section className="surface-card rounded-2xl border p-5">
-                  <h2 className="text-[17px] font-semibold">.anima 档案包导出与导入</h2>
-                  <p className="mt-0.5 text-[13px] text-muted-foreground">
-                    将「{soul.name}」的所有记忆与设定打包带走（含人类可读的 <code className="font-mono">SOUL.md</code>），换电脑或分享给朋友只需一个文件。
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2.5">
-                    <button
-                      onClick={() => void act.run(() => api.download(`/souls/${soul.id}/export?mode=private_full`, "Anima-private_full.anima"))}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                    >
-                      <Download className="size-4" />导出完整个人包（.anima）
-                    </button>
-                    <button
-                      onClick={() => void act.run(() => api.download(`/souls/${soul.id}/export?mode=share_sanitized`, "Anima-share_sanitized.anima"))}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-4 text-[13px] font-medium hover:bg-muted"
-                    >
-                      <Download className="size-4" />导出安全分享包（自动剔除私密）
-                    </button>
-                    <Button variant="outline" className="h-9" onClick={() => importInputRef.current?.click()}>
-                      <Upload className="size-4" />导入 .anima 文件
-                    </Button>
-                  </div>
-                </section>
+                <SoulPackage key={soul.id} id={soul.id} name={soul.name} upload={() => importInputRef.current?.click()} />
 
                 {/* Always-on Trust Banner */}
                 <section className="rounded-2xl border border-[#156358]/20 bg-[#e0f3ee]/55 p-5 dark:border-[#7fd6ca]/20 dark:bg-[#7fd6ca]/8">

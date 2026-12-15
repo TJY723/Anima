@@ -1082,12 +1082,17 @@ def create_app(
             sender_external_id=body.sender_external_id,
         )
 
+    @app.get("/api/souls/{sid}/share-preview")
+    def preview_soul_bundle(sid: str):
+        return jr.archive.share_preview(sid)
+
     @app.get("/api/souls/{sid}/export")
-    async def export_soul_bundle(sid: str, mode: Literal["private_full", "share_sanitized"] = "private_full"):
+    async def export_soul_bundle(sid: str, mode: Literal["private_full", "share_sanitized"] = "private_full",
+                                 preview: str | None = Query(None, pattern="^[0-9a-f]{64}$")):
         from urllib.parse import quote
 
         soul = jr.souls.get_soul(sid, include_history=False)
-        data = await asyncio.to_thread(jr.archive.export_soul_bundle, sid, mode=mode)
+        data = await asyncio.to_thread(jr.archive.export_soul_bundle, sid, mode=mode, preview=preview)
         ascii_name = "".join(ch if ch.isascii() and (ch.isalnum() or ch in ("-", "_")) else "_" for ch in soul["name"]).strip("_") or "soul"
         suffix = "share" if mode == "share_sanitized" else "full"
         utf8_name = quote(f"anima-{soul['name']}-{suffix}.anima")

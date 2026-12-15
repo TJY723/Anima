@@ -333,6 +333,10 @@ class DreamingService:
                 continue
             char = self._load_session_character(sess["character_id"])
             agent = self._load_session_agent(sess.get("namespace_id"))
+            subject = char or agent
+            if ((sess["character_id"] or sess["namespace_id"]) and not subject) or (subject and
+                    not self.memories.permissions.may_use_personal_space(subject["id"], "write")):
+                continue
             source_platform = normalize_platform(sess.get("platform") or "")
             for chunk in _split_event_chunks([dict(e) for e in events]):
                 if chunks_done >= max_chunks:
@@ -500,6 +504,13 @@ class DreamingService:
             namespaces.extend([char["character_namespace_id"], char["self_namespace_id"]])
         if agent:
             namespaces.append(agent["namespace_id"])
+        subject = char or agent
+        if subject:
+            # Never give the model a memory it is not allowed to edit. This also
+            # avoids copying read-only material into another space via a summary.
+            namespaces = [ns for ns in namespaces if self.memories.permissions.can(subject["id"], ns, "write")]
+        if not namespaces:
+            return []
         sample_text = " ".join(e["content"][:120] for e in chunk if e["role"] == "user")[:600]
         found: dict[str, dict[str, Any]] = {}
         if sample_text.strip():
@@ -525,6 +536,9 @@ class DreamingService:
                 if agent else "（未绑定具体角色或工具，请只提取关于用户的公用现实记忆）"
             )
         )
+        subject = char or agent
+        if subject and not self.memories.permissions.can(subject["id"], self.global_namespace_id, "write"):
+            subject_hint += "仅整理本次对话对象的专属记忆。不要写入公用空间。"
         mem_lines = []
         for m in existing:
             mem_lines.append(
@@ -601,6 +615,15 @@ class DreamingService:
             ns_id = self._resolve_namespace(target_space, realm, char, agent)
             if not ns_id:
                 continue
+            subject = char or agent
+            if subject:
+                permissions = self.memories.permissions
+                if not permissions.may_use_personal_space(subject["id"], "write"):
+                    continue
+                if ns_id == self.global_namespace_id and not permissions.can(subject["id"], ns_id, "write"):
+                    ns_id = (char["character_namespace_id"] if char else agent["namespace_id"])
+                if not permissions.can(subject["id"], ns_id, "write"):
+                    continue
             # Adjust realm to satisfy strict namespace policies.
             if ns_id == self.global_namespace_id:
                 realm = "reality"
@@ -636,12 +659,23 @@ class DreamingService:
 
             action = str(raw.get("action") or "add").strip()
             target_mid = str(raw.get("target_memory_id") or "").strip() or None
-            if target_mid and target_mid not in existing_by_id:
-                row = self.db.query_one("SELECT * FROM memories WHERE id=? AND deleted_at IS NULL", (target_mid,))
-                if row:
-                    existing_by_id[target_mid] = dict(row)
-                else:
-                    target_mid = None
+            if target_mid:
+                # A model may only reference a record actually supplied in this call.
+                # Check again after the network round trip in case the user changed it.
+                original = existing_by_id.get(target_mid)
+                if not original or original["namespace_id"] != ns_id:
+                    continue
+                latest = self.db.query_one(
+                    "SELECT * FROM memories WHERE id=? AND namespace_id=? AND deleted_at IS NULL",
+                    (target_mid, ns_id),
+                )
+                if not latest:
+                    continue
+                if original["current_version"] != latest["current_version"]:
+                    action = "conflict"
+                existing_by_id[target_mid] = dict(latest)
+            if action == "merge" and not target_mid:
+                continue
             rationale = str(raw.get("rationale") or "").strip()[:300]
 
             # 3. Local exact / near-exact deduplication in the target namespace.
@@ -668,7 +702,7 @@ class DreamingService:
                 if confidence >= conf_threshold and epistemic == "user_stated":
                     before_ver = int(target_mem["current_version"])
                     after_ver = self.memories.update(
-                        self.owner_id,
+                        subject["id"] if subject else self.owner_id,
                         target_mid,
                         {"content": content, "importance": max(float(target_mem["importance"]), importance),
                          "temporal": temporal},
@@ -712,7 +746,7 @@ class DreamingService:
 
             # 6. Auto-admit under this reversible change_set.
             mid = self.memories.add(
-                self.owner_id,
+                subject["id"] if subject else self.owner_id,
                 ns_id,
                 content,
                 kind=kind,

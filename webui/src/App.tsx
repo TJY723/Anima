@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
+import { lockSession } from "./access";
+import { LockKeyhole, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
 import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -98,6 +99,7 @@ function More({ mobile = false }: { mobile?: boolean }) {
       <DropdownMenuItem onSelect={() => setDark(!dark)}>
         {dark ? <Sun /> : <Moon />}{dark ? "切换到浅色模式" : "切换到深色模式"}
       </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void lockSession()}><LockKeyhole />锁定当前窗口</DropdownMenuItem>
       <Unbuilt />
     </DropdownMenuContent>
   </DropdownMenu>;

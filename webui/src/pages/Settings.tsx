@@ -149,13 +149,12 @@ export default function Settings() {
             <div className="mt-2 font-mono text-[11px] text-faint">数据目录：{overview.data_dir}</div>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <a
-              href="/api/archive/backup"
-              download
+            <button
+              onClick={() => void act.run(() => api.download("/archive/backup", "Anima-" + new Date().toISOString().slice(0, 10) + ".zip"))}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[12.5px] text-background transition-transform active:scale-95"
             >
               <Download className="size-3.5" />下载整库备份（.zip）
-            </a>
+            </button>
             <span className="text-[11.5px] text-faint">CLI 恢复：<code className="font-mono">anima restore &lt;zip&gt;</code></span>
           </div>
         </div>

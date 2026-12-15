@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -28,13 +29,14 @@ def smoke(setup: Path, base: Path):
         ("ANIMA_", "PYTHON", "CODEX_", "OPENAI_", "ANTHROPIC_", "GITHUB_", "VIRTUAL_ENV"))}
     windows = Path(os.environ["SystemRoot"])
     safe.update(USERPROFILE=str(home), HOME=str(home), CODEX_HOME=str(codex), LOCALAPPDATA=str(local),
-                APPDATA=str(roaming), ANIMA_NO_BROWSER="1", ANIMA_PORT=str(port),
+                APPDATA=str(roaming), ANIMA_NO_BROWSER="1", ANIMA_SCAN_DRIVES="0", ANIMA_PORT=str(port), ANIMA_OWNER_TOKEN=secrets.token_urlsafe(),
                 PATH=os.pathsep.join([str(windows / "System32"), str(windows)]))
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def api(path, data=None):
+    def api(path, data=None, headers=None):
         req = urllib.request.Request(root + path, data=None if data is None else json.dumps(data).encode(),
-                                     headers={"Content-Type": "application/json", "X-Anima-Client": "qa"})
+                                     headers={"Content-Type": "application/json", "X-Anima-Client": "qa",
+                                              **(headers if headers is not None else {"X-Anima-Owner-Token": safe["ANIMA_OWNER_TOKEN"]})})
         with opener.open(req, timeout=4) as response:
             return json.load(response)
 
@@ -69,6 +71,12 @@ def smoke(setup: Path, base: Path):
         assert (roaming / "Microsoft/Windows/Start Menu/Programs/Anima.lnk").exists()
         overview = wait_up()
         print(f"First launch in {time.monotonic() - start:.2f}s")
+        try:
+            api("/api/overview", headers={})
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+        else:
+            raise AssertionError("Anonymous access to the memory dashboard")
         assert overview["stats"]["memories"] == 0
         api("/api/characters", {"name": "Sample", "preset": "full_soul", "share_global": True})
         api("/api/memories", {"namespace_id": overview["global_namespace_id"],
@@ -76,11 +84,12 @@ def smoke(setup: Path, base: Path):
         app = next(v for v in api("/api/vessels/detect") if v["id"] == "codex")
         assert Path(app["config_path"]).resolve() == config.resolve()
         api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
-        url = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]["anima"]["url"]
+        entry = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]["anima"]
+        url = entry["url"]
         assert url == root + "/mcp?agent=codex&platform=codex"
         assert config.read_bytes().startswith(b"# keep")
         response = api(url.removeprefix(root), {"jsonrpc": "2.0", "method": "tools/call", "id": 1,
-                       "params": {"name": "recall_memory", "arguments": {"query": "先举例", "mode": "eco"}}})
+                       "params": {"name": "recall_memory", "arguments": {"query": "先举例", "mode": "eco"}}}, entry["http_headers"])
         assert "谈原理" in response["result"]["structuredContent"]["about_me"][0]["content"]
         assert api("/api/first-run/progress")["clients"]["codex"]["recalled"]
     finally:

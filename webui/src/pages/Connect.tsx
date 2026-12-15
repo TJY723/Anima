@@ -53,6 +53,7 @@ export default function Connect() {
     category: "agent",
     description: "",
   });
+  const [tokens, setTokens] = useState<AppToken[]>([]);
   const [issued, setIssued] = useState<AppToken | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string>(agents[0]?.slug ?? "claude-code");
   const act = useAction();
@@ -60,10 +61,13 @@ export default function Connect() {
   const loadVessels = useCallback(async () => {
     setLoadingVessels(true);
     try {
-      const list = await api.get<DetectedVessel[]>("/vessels/detect");
+      const [list, active] = await Promise.all([
+        api.get<DetectedVessel[]>("/vessels/detect"), api.get<AppToken[]>("/tokens"),
+      ]);
       setVessels(list);
+      setTokens(active);
     } catch {
-      /* ignore silent failure, ErrorNote handles explicit actions */
+      toast.error("无法检查应用连接，请重新检测。");
     } finally {
       setLoadingVessels(false);
     }
@@ -110,7 +114,7 @@ export default function Connect() {
     setInfusingId(null);
     if (res) {
       toast(res.removed ? `已从 ${v.name} 移除 Anima MCP 配置` : `${v.name} 中未发现 Anima 条目`);
-      await loadVessels();
+      await Promise.all([loadVessels(), reload()]);
     }
   };
 
@@ -121,7 +125,7 @@ export default function Connect() {
         platform: form.platform,
         category: form.category,
         description: form.description.trim(),
-        share_global: true,
+        share_global: false,
       }),
     );
     if (a) {
@@ -141,6 +145,15 @@ export default function Connect() {
     }
   };
 
+  const toggleWrite = async (a: Agent, allow: boolean) => {
+    if (allow && !window.confirm("允许「" + a.name + "」写入「关于我」？有读取权限的其他应用也能看到新增的记忆。")) return;
+    const updated = await act.run(() => api.patch<Agent>("/agents/" + a.id, { can_write_global: allow }));
+    if (updated) {
+      toast(allow ? "已允许写入公用记忆" : "已收回公用写入权限");
+      await reload();
+    }
+  };
+
   const issueToken = async (a: Agent) => {
     const t = await act.run(() => api.post<AppToken>(`/agents/${a.id}/tokens`, { label: `${a.name} 实时令牌` }));
     if (t) {
@@ -148,12 +161,23 @@ export default function Connect() {
       setSelectedSlug(a.slug);
       setShowAdvanced(true);
       toast(`已为 ${a.name} 签发令牌（仅显示这一次）`);
-      await reload();
+      await Promise.all([reload(), loadVessels()]);
+    }
+  };
+
+  const revoke = async (token: AppToken) => {
+    if (!window.confirm("撤销「" + token.label + "」？此令牌将立即失效，保留已保存的记忆。")) return;
+    if (await act.run(() => api.del("/tokens/" + token.id))) {
+      if (issued?.id === token.id) setIssued(null);
+      toast("已撤销。需要再次使用时，请重新授权。");
+      await Promise.all([reload(), loadVessels()]);
     }
   };
 
   const removeAgent = async (a: Agent) => {
+    if (!window.confirm("停用「" + a.name + "」并撤销它的全部令牌？记忆会保留。")) return;
     if (await act.run(() => api.del(`/agents/${a.id}`))) {
+      if (issued?.principal_id === a.id) setIssued(null);
       toast(`已停用「${a.name}」并吊销其全部令牌`);
       await Promise.all([loadVessels(), reload()]);
     }
@@ -169,7 +193,8 @@ export default function Connect() {
   };
 
   const baseUrl = mode === "local" ? location.origin : serverUrl.replace(/\/+$/, "");
-  const tokenVal = issued?.token ?? "anm_你的专属令牌";
+  const tokenVal = issued && agents.find(a => a.id === issued.principal_id)?.slug === selectedSlug &&
+    baseUrl === location.origin ? issued.token ?? "anm_你的专属令牌" : "anm_你的专属令牌";
   const slug = selectedSlug || "claude-code";
 
   const httpSnippet = JSON.stringify(
@@ -177,7 +202,7 @@ export default function Connect() {
       mcpServers: {
         anima: {
           url: mode === "local" ? `${baseUrl}/mcp?agent=${slug}&platform=${slug}` : `${baseUrl}/mcp`,
-          ...(mode === "server" ? { headers: { Authorization: `Bearer ${tokenVal}` } } : {}),
+          headers: { Authorization: `Bearer ${tokenVal}` },
         },
       },
     },
@@ -190,10 +215,8 @@ export default function Connect() {
       mcpServers: {
         anima: {
           command: "anima",
-          args:
-            mode === "local"
-              ? ["mcp", "--url", baseUrl, "--agent", slug]
-              : ["mcp", "--url", baseUrl, "--token", tokenVal],
+          args: ["mcp", "--url", baseUrl, "--agent", slug],
+          env: { ANIMA_TOKEN: tokenVal },
         },
       },
     },
@@ -203,22 +226,22 @@ export default function Connect() {
 
   const restSnippet = `curl -X POST "${baseUrl}/api/v1/remember" \\
   -H "Content-Type: application/json" \\
-  ${mode === "server" ? `-H "Authorization: Bearer ${tokenVal}" \\` : `-H "X-Anima-Client: ${slug}" \\`}
+  -H "Authorization: Bearer ${tokenVal}" \\
   -d '{"agent_slug":"${slug}","platform":"${slug}","scope":"agent","content":"用户偏好简洁直接的代码风格"}'`;
 
   const detectedCount = vessels.filter((v) => v.detected).length;
 
   return (
     <Page
-      title="容器 · Vessels"
-      desc="容器会换，灵魂不散。让 Anima 感应你电脑里的 AI 工具，一键安全注入灵息；对网页端 AI，随时带走一枚灵魂胶囊。"
+      title="连接应用"
+      desc="选择可以记住你的应用。每个应用都有独立的记忆和可撤销的令牌。只向你信任的应用开放「关于我」。"
       actions={
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => go("import")}>
             <FileUp />导入历史聊天
           </Button>
           <Button size="sm" onClick={() => setAdding(true)}>
-            <Plus />手动登记容器
+            <Plus />手动添加应用
           </Button>
         </div>
       }
@@ -254,7 +277,7 @@ export default function Connect() {
         >
           <div className="text-[15px] font-medium">登记一个新的容器（Agent / 插件 / 应用）</div>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-            通过 MCP 注入或接入时也会自动登记；手动登记适合远程服务器或自定义脚本。
+            适用于远程服务器或自定义脚本。添加后可在下方签发专属令牌。
           </p>
           <div className="mt-3.5 grid gap-3 sm:grid-cols-3">
             <label className="text-[13px]">
@@ -306,14 +329,14 @@ export default function Connect() {
         className="mt-2"
         right={
           <div className="flex items-center gap-3">
-            <span className="text-[12.5px] text-faint">仅写入 Anima 连接，原配置会先备份</span>
+            <span className="text-[12.5px] text-faint">将专属令牌写入应用配置，先备份原文件</span>
             <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void loadVessels()} disabled={loadingVessels}>
-              <RefreshCw className={cn("size-3", loadingVessels && "animate-spin")} />重新感应
+              <RefreshCw className={cn("size-3", loadingVessels && "animate-spin")} />重新检测
             </Button>
           </div>
         }
       >
-        本机感应到的容器（{detectedCount} / {vessels.length}）
+        本机应用（{detectedCount} / {vessels.length}）
       </H2>
 
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -341,7 +364,9 @@ export default function Connect() {
                       <span className="text-[15.5px] font-medium">{v.name}</span>
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-faint">
-                      {v.kind_label} · {v.infused ? "已配置" : v.detected ? "已感应到本机配置" : "本机未检测到"}
+                      {v.kind_label} · {v.infused ? "已配置" : v.connection === "legacy" ? "旧版连接，需重新授权" :
+                        v.connection === "revoked" ? "授权已失效" : v.connection === "custom" ? "保留自定义配置" :
+                        v.detected ? "已检测到" : "本机未检测到"}
                     </div>
                   </div>
                 </div>
@@ -373,7 +398,7 @@ export default function Connect() {
                       <Unplug className="size-3" />解除连接
                     </Button>
                   </>
-                ) : v.can_infuse ? (
+                ) : v.can_infuse && v.connection !== "custom" ? (
                   <div className="grid w-full gap-3">
                     <label className="flex items-center gap-2 text-[13px]">
                       <input type="checkbox" checked={sharing[v.id] ?? false}
@@ -381,7 +406,7 @@ export default function Connect() {
                       允许读取公用记忆「关于我」
                     </label>
                     <Button size="sm" className="w-full" disabled={busy} onClick={() => void infuseVessel(v)}>
-                      <Flame className="size-3" />{busy ? "正在连接…" : "一键连接"}
+                      <Flame className="size-3" />{busy ? "正在连接…" : v.connection === "missing" ? "一键连接" : "重新授权"}
                     </Button>
                   </div>
                 ) : (
@@ -451,11 +476,31 @@ export default function Connect() {
                   )}
                 </div>
 
+                {tokens.some(t => t.principal_id === a.id) && (
+                  <details className="mt-3 text-[13px]">
+                    <summary className="cursor-pointer font-medium text-primary">
+                      管理授权 · {tokens.filter(t => t.principal_id === a.id).length} 个有效令牌
+                    </summary>
+                    {tokens.filter(t => t.principal_id === a.id).map(t => (
+                      <div key={t.id} className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2">
+                        <div className="min-w-0">
+                          <div className="truncate">{t.label}</div>
+                          <div className="text-xs text-muted-foreground">{t.token_prefix} · {t.last_used_at ? fmtRel(t.last_used_at) + "使用" : "尚未使用"}</div>
+                        </div>
+                        <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => void revoke(t)}>撤销</Button>
+                      </div>
+                    ))}
+                  </details>
+                )}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[12.5px]">
                   <label className="flex items-center gap-2 text-muted-foreground">
                     <Switch checked={a.share_global} onCheckedChange={(v) => void toggleGlobal(a, v)} />
-                    可感知「关于我」
+                    可读「关于我」
                   </label>
+                  {a.share_global && <label className="flex items-center gap-2 text-muted-foreground">
+                    <Switch checked={a.can_write_global} onCheckedChange={(v) => void toggleWrite(a, v)} />
+                    允许写入
+                  </label>}
                   <div className="flex items-center gap-1.5">
                     <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void issueToken(a)}>
                       <KeyRound className="size-3" />签发令牌

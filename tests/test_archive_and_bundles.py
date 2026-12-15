@@ -7,11 +7,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from starlette.testclient import TestClient
 
+from access_helpers import owner_client
 from anima.core.errors import PolicyViolation
 from anima.core.instance import Anima
-from anima.server.app import create_app
 
 
 def test_full_backup_tamper_detection_and_restore(tmp_path: Path):
@@ -88,7 +87,7 @@ def test_anima_soul_bundle_private_vs_share_sanitized_and_rest_api(tmp_path: Pat
             assert "真诚守信" in zf.read("readable/SOUL.md").decode("utf-8")
 
         # 2. Private-full bundle via REST API preserves everything
-        client = TestClient(create_app(src), base_url="http://127.0.0.1:8730")
+        client = owner_client(src, base_url="http://127.0.0.1:8730")
         r_exp = client.get(f"/api/souls/{sid}/export", params={"mode": "private_full"})
         assert r_exp.status_code == 200
         full_bytes = r_exp.content

@@ -47,7 +47,7 @@ from anima.core.services.relationships import Correction
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
-from anima.server.security import LocalOnlyGuard
+from anima.server.security import OWNER_HEADER, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
 UPLOAD_TTL = 24 * 3600
@@ -58,7 +58,7 @@ UPLOAD_TTL = 24 * 3600
 class CharacterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     persona: dict[str, Any] = {}
-    share_global: bool = True
+    share_global: bool = False
     preset: str | None = None
 
 
@@ -266,7 +266,7 @@ class AgentCreate(BaseModel):
     platform: str = "mcp"
     category: AgentCategory = "agent"
     description: str = ""
-    share_global: bool = True
+    share_global: bool = False
 
 
 class AgentUpdate(BaseModel):
@@ -396,10 +396,11 @@ def create_app(
     # Interactive docs are off: they load scripts from a CDN, which the CSP (and offline use) forbids.
     app = FastAPI(title="Anima", version=anima.__version__, docs_url=None,
                   openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
+    app.state.access = OwnerAccess(owner_token)
     app.add_middleware(
         LocalOnlyGuard,
         allow_remote=allow_remote,
-        owner_token=owner_token,
+        access=app.state.access,
         verify_app_token=jr.agents.verify_token,
     )
     uploads = jr.data_dir / "tmp" / "uploads"
@@ -429,7 +430,8 @@ def create_app(
         first = exc.errors()[0] if exc.errors() else {}
         where = ".".join(str(x) for x in first.get("loc", []) if x != "body")
         return JSONResponse({"error": "invalid_request", "message": f"{where}: {first.get('msg', '请求格式错误')}",
-                             "details": jsonable_encoder(exc.errors())}, status_code=422)
+                             "details": jsonable_encoder([{k: e[k] for k in ("loc", "type", "msg") if k in e}
+                                                          for e in exc.errors()])}, status_code=422)
 
     @app.exception_handler(ImportFormatError)
     async def _format_error(_: Request, exc: ImportFormatError):
@@ -439,8 +441,25 @@ def create_app(
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": anima.__version__, "instance_id": jr.instance_id,
-                "remote_mode": allow_remote}
+        return {"status": "ok", "version": anima.__version__, "remote_mode": allow_remote}
+
+    @app.post("/api/access/exchange")
+    def exchange_ticket(body: dict):
+        ticket = body.get("ticket")
+        if not allow_remote and isinstance(ticket, str):
+            session = app.state.access.exchange(ticket)
+            if session:
+                return {"session": session}
+        raise HTTPException(401, "打开链接已失效，请从 Anima 托盘图标重新打开。")
+
+    @app.get("/api/access/check")
+    def check_session():
+        return {"authorized": True}
+
+    @app.post("/api/access/lock")
+    def lock_session(request: Request):
+        app.state.access.lock(extract_bearer(request) or request.headers.get(OWNER_HEADER, ""))
+        return {"locked": True}
 
     @app.get("/api/overview")
     def overview():
@@ -584,7 +603,10 @@ def create_app(
 
     @app.delete("/api/tokens/{tid}")
     def revoke_token(tid: str):
+        principal = jr.db.query_one("SELECT slug FROM app_tokens JOIN agents ON principal_id = agents.id WHERE app_tokens.id=?", (tid,))
         jr.agents.revoke_token(tid)
+        if principal:
+            clients.pop(principal["slug"], None)
         return {"revoked": tid}
 
     # ---------- vessels (local discovery, one-click infusion & Soul Capsule)
@@ -612,10 +634,13 @@ def create_app(
 
     @app.get("/api/vessels/detect")
     def detect_vessels():
-        return jr.vessels.detect()
+        return [] if allow_remote else jr.vessels.detect()
 
     @app.post("/api/vessels/{vid}/infuse")
-    def infuse_vessel(vid: str, body: VesselInfuseRequest):
+    def infuse_vessel(vid: str, body: VesselInfuseRequest, request: Request):
+        if allow_remote or (not body.token and body.server_url.rstrip("/") != str(request.base_url).rstrip("/")):
+            raise PolicyViolation("自动连接只能从当前本机 Anima 发起。远程客户端请使用手动连接。")
+        clients.pop(vid, None)
         return jr.vessels.infuse(
             vid,
             server_url=body.server_url,
@@ -626,6 +651,8 @@ def create_app(
 
     @app.post("/api/vessels/{vid}/uninfuse")
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
+        if allow_remote:
+            raise PolicyViolation("请在客户端本机解除自动连接。")
         result = jr.vessels.uninfuse(vid, config_path_override=body.config_path)
         clients.pop(vid, None)
         return result
@@ -1188,12 +1215,13 @@ def create_app(
             platform=platform,
             session_id=sid,
         )
-        if agent in {"codex", "cursor", "claude-code", "antigravity", "astrbot"} and resp and not tp:
+        agent = tp.get("slug") if tp else None
+        if agent in {"codex", "cursor", "claude-code", "antigravity", "astrbot"} and resp:
             result = resp.get("result") or {}
             if result and not result.get("isError"):
                 params = payload.get("params") or {}
                 if payload.get("method") == "initialize":
-                    clients[agent] = {"connected": True, "recalled": False}
+                    clients.setdefault(agent, {"connected": True, "recalled": False})
                 elif payload.get("method") == "tools/call" and params.get("name") == "recall_memory":
                     data = result.get("structuredContent") or {}
                     clients[agent] = {"connected": True, "recalled": bool(data.get("about_me") or data.get("own_memories"))}

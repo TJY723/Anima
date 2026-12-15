@@ -272,7 +272,7 @@ function Access({ c }: { c: Character }) {
 function CreateCharacter() {
   const { go, reload } = useApp();
   const [form, setForm] = useState<Record<string, string>>({ name: "" });
-  const [shareGlobal, setShareGlobal] = useState(true);
+  const [shareGlobal, setShareGlobal] = useState(false);
   const act = useAction();
   const submit = async () => {
     const persona: Persona = {};

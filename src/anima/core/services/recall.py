@@ -145,7 +145,8 @@ class RecallService:
 
         # 0. Soul state (modules, values, will, affect, channels)
         soul_info: dict[str, Any] | None = None
-        if self.souls and principal_id != self.owner_id:
+        own_readable = self.permissions.may_use_personal_space(principal_id)
+        if self.souls and principal_id != self.owner_id and own_readable:
             try:
                 soul_info = self.souls.get_soul(principal_id, include_history=False)
             except NotFound:
@@ -223,7 +224,7 @@ class RecallService:
             summaries["global"] = self.digests.get_or_local("global", "global")
         if soul_info and soul_info.get("digest"):
             summaries["own"] = soul_info["digest"]
-        elif personal and principal_id != self.owner_id:
+        elif personal and principal_id != self.owner_id and own_readable:
             try:
                 ag = self.agents.get(principal_id)
                 summaries["own"] = self.digests.get_or_local("agent", ag["id"])
@@ -732,6 +733,8 @@ class RecallService:
     def _readable_session_ids(self, principal_id: str) -> list[str]:
         if principal_id == self.owner_id:
             return [r["id"] for r in self.db.query("SELECT id FROM sessions")]
+        if not self.permissions.may_use_personal_space(principal_id):
+            return []
         # Character sees ONLY its own sessions (across all its bound groups/platforms) + explicitly shared sessions.
         if self.db.query_one("SELECT 1 FROM characters WHERE id=?", (principal_id,)):
             rows = self.db.query(

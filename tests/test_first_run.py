@@ -5,14 +5,13 @@ import tomllib
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
 from anima.core.errors import PolicyViolation
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.events import EventIn
 from anima.core.services.vessels import VesselService
-from anima.server import create_app
 
 
 def test_long_import_keeps_running_until_all_messages_have_been_read(tmp_path):
@@ -60,7 +59,7 @@ def test_setup_and_recall(isolated):
     original = b'# keep\r\n[projects.sandbox]\r\ntrust_level="trusted"\r\n'
     cfg.write_bytes(original)
     base = "http://127.0.0.1:9876"
-    with TestClient(create_app(a), base_url=base, headers={"X-Anima-Client": "webui"}) as c:
+    with owner_client(a, base_url=base, headers={"X-Anima-Client": "webui"}) as c:
         assert c.get("/api/first-run/progress").json()["total"] == 0
         assert c.post("/api/characters", json={"name": "星舟", "preset": "full_soul", "share_global": True}).is_success
         mem = c.post("/api/memories", json={"content": "展览编号是雪松", "kind": "preference",
@@ -76,7 +75,8 @@ def test_setup_and_recall(isolated):
         assert not c.get("/api/first-run/progress").json()["clients"]
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "recall_memory", "arguments": {"query": "展览编号", "audience": "dm", "mode": "eco"}}}
-        reply = c.post(url, json=body).json()["result"]["structuredContent"]
+        headers = tomllib.loads(cfg.read_text())["mcp_servers"]["anima"]["http_headers"]
+        reply = c.post(url, headers=headers, json=body).json()["result"]["structuredContent"]
         assert mem["id"] in [m["id"] for m in reply["about_me"]]
         assert c.get("/api/first-run/progress").json()["clients"]["codex"]["recalled"]
         assert c.post("/api/vessels/codex/uninfuse", json={}).json()["removed"]
@@ -128,7 +128,7 @@ def test_capsule_never_includes_other_spaces_or_unselected_summary_items(isolate
     a.memories.add(a.owner_id, a.global_namespace_id, "数量限制之外的内容")
     other = a.agents.create(name="Journal", platform="journal")
     a.memories.add(a.owner_id, other["namespace_id"], "其他应用的草稿", pinned=True)
-    with TestClient(create_app(a), base_url="http://127.0.0.1:8730") as c:
+    with owner_client(a, base_url="http://127.0.0.1:8730") as c:
         c.get("/api/digests")
         text = c.get("/api/vessels/capsule?limit=1").json()["text"]
         assert "第一条公用偏好" in text and "数量限制" not in text

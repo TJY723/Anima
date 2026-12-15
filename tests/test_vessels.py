@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from starlette.testclient import TestClient
-
+from access_helpers import owner_client
 from anima.core.instance import Anima
 from anima.core.services.vessels import VesselService
-from anima.server.app import create_app
 
 
 def _make_vessels(app: Anima, fake_home: Path) -> VesselService:
@@ -118,7 +116,7 @@ def test_vessel_capsule_and_rest_api(tmp_path: Path):
             source_agent_id=ag["id"],
         )
 
-        client = TestClient(create_app(core), base_url="http://127.0.0.1:8730")
+        client = owner_client(core, base_url="http://127.0.0.1:8730")
         r_det = client.get("/api/vessels/detect")
         assert r_det.status_code == 200
         by_id = {v["id"]: v for v in r_det.json()}

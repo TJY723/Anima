@@ -117,6 +117,21 @@ class PermissionService:
         )
         return [dict(r) for r in rows]
 
+    def primary_space(self, principal_id: str) -> str | None:
+        """Personal conversation space of an active character or agent."""
+        row = self.db.query_one(
+            "SELECT COALESCE(c.character_namespace_id, a.namespace_id) AS ns FROM principals p"
+            " LEFT JOIN characters c ON c.id=p.id LEFT JOIN agents a ON a.id=p.id"
+            " WHERE p.id=? AND p.archived_at IS NULL", (principal_id,),
+        )
+        return row["ns"] if row else None
+
+    def may_use_personal_space(self, principal_id: str, action: Action = "read") -> bool:
+        if principal_id == self.owner_id:
+            return True
+        ns = self.primary_space(principal_id)
+        return bool(ns and self.can(principal_id, ns, action))
+
     def can(self, principal_id: str, namespace_id: str, action: Action) -> bool:
         if principal_id == self.owner_id:
             return True

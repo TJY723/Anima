@@ -27,13 +27,18 @@ def main(port: int) -> int:
     except InstanceLockedError:
         return 3
     with instance:
-        app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True)
+        # Headless installations can inject an owner secret through the parent environment.
+        owner = os.environ.get("ANIMA_OWNER_TOKEN") if os.environ.get("ANIMA_NO_BROWSER") == "1" else None
+        app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True, owner_token=owner)
         server = DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
-                                               access_log=False, server_header=False))
+                                               access_log=False, server_header=False, proxy_headers=False))
 
         def watch_parent():
             try:
-                os.read(sys.stdin.fileno(), 1)
+                for request in sys.stdin.buffer:
+                    if request.strip() == b"open":
+                        # stdout is the private, redirected pipe to the tray, never a log.
+                        print("ANIMA_OPEN " + app.state.access.issue_ticket(), flush=True)
             finally:
                 server.should_exit = True
 

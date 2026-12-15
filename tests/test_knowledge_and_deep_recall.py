@@ -8,12 +8,11 @@ from __future__ import annotations
 import json
 
 import httpx
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.events import EventIn
-from anima.server import create_app
 
 H = {"X-Anima-Client": "test"}
 
@@ -150,7 +149,7 @@ def test_knowledge_and_deep_recall_rest_and_mcp(tmp_path):
 
     transport = httpx.MockTransport(handler)
     with Anima.open(tmp_path / "data", secret_store=MemorySecretStore(), transport=transport) as jr:
-        with TestClient(create_app(jr), base_url="http://127.0.0.1:8730") as c:
+        with owner_client(jr, base_url="http://127.0.0.1:8730") as c:
             # Configure Ollama embedding model via REST.
             p = c.post("/api/models/providers", json={"name": "Ollama", "kind": "ollama", "base_url": "http://127.0.0.1:11434"}, headers=H).json()
             c.put("/api/models/roles/embedding", json={"provider_id": p["id"], "model": "bge-m3"}, headers=H)
@@ -168,7 +167,8 @@ def test_knowledge_and_deep_recall_rest_and_mcp(tmp_path):
             ag = c.post("/api/agents", json={"name": "Cursor", "slug": "cursor", "platform": "cursor"}, headers=H).json()
             c.put(f"/api/knowledge/collections/{col['id']}/grants", json={"principal_id": ag["id"], "read": True}, headers=H)
 
-            r_mcp = c.post("/mcp?agent=cursor&platform=cursor", json={
+            h = {"Authorization": "Bearer " + jr.agents.issue_token(ag["id"])["token"]}
+            r_mcp = c.post("/mcp?agent=cursor&platform=cursor", headers=h, json={
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": {"name": "recall_memory", "arguments": {"query": "数据库向量", "mode": "deep"}},
             }).json()["result"]["structuredContent"]

@@ -23,7 +23,6 @@ export function setupState(owner: string, next?: string) {
 function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; onUpdate: (apps: string[]) => void; connecting: (active: boolean) => void }) {
   const { reload, overview, agents } = useApp();
   const [apps, setApps] = useState<DetectedVessel[]>();
-  const [share, setShare] = useState(true);
   const [busyId, setBusy] = useState("");
   const act = useAction();
   const load = async () => {
@@ -36,7 +35,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     }
   };
   useEffect(() => { void load(); }, []);
-  const link = async (v: DetectedVessel) => {
+  const link = async (v: DetectedVessel, share: boolean) => {
     setBusy(v.id); connecting(true);
     const result = await act.run(() => api.post<InfuseResult>("/vessels/" + v.id + "/infuse",
       { server_url: location.origin, share_global: share }));
@@ -49,19 +48,23 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
   return <>
     <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
       {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
-    {apps?.some(v => !v.infused) && <label className="start-share">
-      <input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />
-      <span>允许接下来连接的应用读取「关于我」<small>仅勾选后共享公用记忆。角色专属内容始终分开。</small></span>
-    </label>}
+    {apps?.some(v => !v.infused) && <p className="start-tip">
+      「连接并共享」允许该应用读取「关于我」。选择「仅连接」，它只能使用自己的记忆。
+    </p>}
     <div className="start-apps">{apps?.map(v => <div key={v.id}>
       <Waypoints size={20}/><div className="grow"><span>{v.name}</span>
-        <small>{v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读公用记忆" : " · 未授权或需检查配置") : "已检测到"}</small>
+        <small>{v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读公用记忆" : " · 仅专属记忆") :
+          v.connection === "legacy" ? "旧版连接，需重新授权" : v.connection === "revoked" ? "授权已失效" :
+          v.connection === "custom" ? "已保留你的自定义配置" : "已检测到"}</small>
       </div>
-      {!v.infused ? <button disabled={!!busyId} onClick={() => void link(v)}>{busyId === v.id ? "写入中…" : share ? "连接并共享" : "仅连接"}</button> : <Check size={18} />}
+      {v.connection === "custom" ? null : !v.infused ? <div className="start-choices">
+        <button disabled={!!busyId} onClick={() => void link(v, false)}>仅连接</button>
+        <button disabled={!!busyId} onClick={() => void link(v, true)}>{busyId === v.id ? "写入中…" : "连接并共享"}</button>
+      </div> : <Check size={18} />}
     </div>)}</div>
     {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到本机应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
     <ErrorNote error={act.error}/>
-    {!!apps?.length && <p className="start-tip">点连接后才写入配置。已有文件会先备份，之后可以在「连接应用」中解除。</p>}
+    {!!apps?.length && <p className="start-tip">连接时先备份原文件，再把专属令牌写入应用配置。不要分享配置文件，可随时在「连接应用」里撤销。</p>}
   </>;
 }
 

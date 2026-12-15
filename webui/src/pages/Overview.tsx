@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { ErrorNote, Loading } from "../bits";
 import { fmtRel, fmtTime, kindLabel, KIND } from "../labels";
 import { useApp } from "../store";
-import type { Memory } from "../api";
+import { api, type DetectedVessel, type Memory } from "../api";
 import { deadline } from "../lib/deadlines";
 import { fromTasks, nextWork, personalMemories, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
@@ -197,8 +197,23 @@ function NextProject() {
 export function OverviewPage() {
   const { currentSoul: soul, overview, go, setCreating } = useApp();
   const notes = usePersonalNotes();
+  const [legacy, setLegacy] = useState<string[]>([]);
+  useEffect(() => {
+    if (overview.remote_mode) return;
+    void api.get<DetectedVessel[]>("/vessels/detect")
+      .then(list => setLegacy(list.filter(v => v.connection === "legacy").map(v => v.name)))
+      .catch(() => setLegacy([]));
+  }, [overview.remote_mode]);
   return (
     <>
+      {legacy.length > 0 && (
+        <div className="soul-wrap mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm">
+          <p><strong>{legacy.join("、")} 需要重新授权</strong><br />
+            <span className="text-muted-foreground">记忆仍在。升级后，每个应用需要自己的令牌才能继续访问。</span>
+          </p>
+          <Button onClick={() => go("vessels")}>检查连接 <ArrowRight /></Button>
+        </div>
+      )}
       <div className="soul-intro">
         {soul ? (
           <PairMemory

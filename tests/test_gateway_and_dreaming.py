@@ -11,13 +11,12 @@ import time
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
 from anima.core.errors import BudgetExceededError, ModelNotConfiguredError
 from anima.core.secrets import MemorySecretStore, WindowsCredStore
 from anima.core.services.events import EventIn
-from anima.server import create_app
 
 H = {"X-Anima-Client": "test"}
 
@@ -208,6 +207,8 @@ def test_dreaming_guardrails_isolation_and_review_queue(tmp_path):
 
         companion_id = jr.characters.create("星舟", share_global=True)
         helper_id = jr.characters.create("学习助手", share_global=True)
+        # Publishing extracted facts to all readers now needs an explicit write grant.
+        jr.permissions.grant(companion_id, jr.global_namespace_id, write=True)
 
         jr.events.ingest(
             "import:text",
@@ -396,7 +397,7 @@ def test_rest_api_dreaming_egress_and_background_worker(tmp_path):
 
     transport = httpx.MockTransport(handler)
     with Anima.open(tmp_path / "data", secret_store=MemorySecretStore(), transport=transport) as jr:
-        with TestClient(create_app(jr, background_worker=True), base_url="http://127.0.0.1:8730") as c:
+        with owner_client(jr, background_worker=True, base_url="http://127.0.0.1:8730") as c:
             cid = c.post("/api/characters", json={"name": "星舟"}, headers=H).json()["id"]
             prov = c.post(
                 "/api/models/providers",

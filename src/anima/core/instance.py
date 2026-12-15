@@ -13,7 +13,7 @@ from typing import Any, Iterable, Literal
 import httpx
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import NotFound, PermissionDenied, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.lock import DirectoryLock
 from anima.core.secrets import SecretStore, default_secret_store
@@ -152,6 +152,7 @@ class Anima:
         clean_platform = normalize_platform(platform)
         ns_id, realm, actor = self._resolve_write_target(principal_id, scope)
 
+        self.permissions.require(principal_id, ns_id, "write")
         # Deduplicate exact normalized matches in the target namespace so repeated MCP calls stay clean.
         norm = _norm_text(content)
         for existing in self.db.query(
@@ -391,6 +392,8 @@ class Anima:
                 except NotFound:
                     soul_id = None
 
+        if soul_id and not self.permissions.may_use_personal_space(soul_id, "write"):
+            raise PermissionDenied("当前应用的专属空间没有写入权限。")
         # A private label in an incoming batch cannot reclassify an existing shared channel.
         if soul_id and channel_key.strip():
             channel = self.db.query_one(
@@ -436,14 +439,8 @@ class Anima:
 
     def _resolve_write_target(self, principal_id: str, scope: str) -> tuple[str, str, str]:
         if scope in ("about_me", "global"):
-            # Agents default to read+propose on global; allow owner or explicitly authorized writers,
-            # and for convenience allow auto-registered agents to propose/write reality facts via owner policy
-            # only if they have write OR propose grant on global.
-            if self.permissions.can(principal_id, self.global_namespace_id, "write"):
-                return self.global_namespace_id, "reality", principal_id
-            if self.permissions.can(principal_id, self.global_namespace_id, "propose"):
-                return self.global_namespace_id, "reality", self.owner_id
-            raise PolicyViolation("当前工具/角色未获授权写入「关于我（公用记忆）」")
+            self.permissions.require(principal_id, self.global_namespace_id, "write")
+            return self.global_namespace_id, "reality", principal_id
 
         try:
             ag = self.agents.get(principal_id)

@@ -1,5 +1,7 @@
 // Thin client for the Anima REST API. Every write carries X-Anima-Client (see server/security.py).
 
+import { forgetSession, ownerHeaders } from "./access";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -7,7 +9,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers = ownerHeaders();
   if (method !== "GET") headers["X-Anima-Client"] = "webui";
   let payload: BodyInit | undefined;
   if (raw) {
@@ -19,7 +21,8 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
   }
   let res: Response;
   try {
-    res = await fetch("/api" + path, { method, headers, body: payload });
+    res = await fetch("/api" + path, { method, headers, body: payload, redirect: "error" });
+    if (res.status === 401) forgetSession();
   } catch {
     throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行");
   }
@@ -35,7 +38,20 @@ const q = (params: Record<string, string | number | undefined | null>) => {
   return str ? "?" + str : "";
 };
 
+async function download(path: string, filename: string) {
+  const res = await fetch("/api" + path, { headers: ownerHeaders(), redirect: "error" });
+  if (res.status === 401) forgetSession();
+  if (!res.ok) throw new ApiError(res.status, "无法下载文件，请检查服务和磁盘空间。");
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 export const api = {
+  download,
   get: <T>(path: string, params: Record<string, string | number | undefined | null> = {}) =>
     request<T>("GET", path + q(params)),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
@@ -726,6 +742,7 @@ export interface DetectedVessel {
   detected: boolean;
   config_path: string;
   can_infuse: boolean;
+  connection: "missing" | "legacy" | "custom" | "ready" | "revoked";
   infused: boolean;
   transport: "http_mcp" | "import_export";
   agent_id: string | null;

@@ -47,22 +47,35 @@ def serve(args: argparse.Namespace) -> int:
     except InstanceLockedError:
         print(f"数据目录已被另一个 Anima 实例打开：{data_dir}", file=sys.stderr)
         return 3
-    url = f"http://{'127.0.0.1' if args.host in ('127.0.0.1', 'localhost') else args.host}:{args.port}/"
+    host = "127.0.0.1" if args.host in ("127.0.0.1", "localhost") else args.host
+    url = f"http://{'[' + host + ']' if ':' in host else host}:{args.port}/"
     mode_tag = "服务器模式（已启用令牌鉴权）" if allow_remote else "本机模式"
     print(f"Anima {_version()} · {mode_tag} · 数据目录 {data_dir}")
     print(f"WebUI: {url}" + ("" if (WEBUI_DIR / 'index.html').is_file() else "（WebUI 未构建，见首页说明）"))
     print(f"MCP HTTP: {url}mcp")
-    if args.open and not allow_remote:
-        threading.Timer(1.0, webbrowser.open, (url,)).start()
     try:
-        uvicorn.run(
-            create_app(jr, static_dir=WEBUI_DIR, background_worker=True,
-                       allow_remote=allow_remote, owner_token=owner_token or None),
-            host=args.host,
-            port=args.port,
-            log_level="warning",
-            server_header=False,
-        )
+        app = create_app(jr, static_dir=WEBUI_DIR, background_worker=True,
+                         allow_remote=allow_remote, owner_token=owner_token or None)
+        server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning",
+                                              server_header=False, access_log=False, proxy_headers=allow_remote))
+        if not allow_remote:
+            def launch():
+                while not server.started and not server.should_exit:
+                    threading.Event().wait(0.15)
+                if not server.started:
+                    return
+                if args.open:
+                    webbrowser.open(url + "#unlock=" + app.state.access.issue_ticket())
+                if sys.stdin.isatty():
+                    print("在此窗口按回车可重新打开管理界面。")
+                    for _ in sys.stdin:
+                        webbrowser.open(url + "#unlock=" + app.state.access.issue_ticket())
+
+            if args.open or sys.stdin.isatty():
+                threading.Thread(target=launch, daemon=True).start()
+            elif not owner_token:
+                print("未配置管理会话。请用 --open 启动，或用 ANIMA_OWNER_TOKEN 设置管理令牌。")
+        server.run()
     finally:
         jr.close()
     return 0

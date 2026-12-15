@@ -179,7 +179,7 @@ class MemoryService:
         Permission and audience visibility filtering happen in SQL before any ranking.
         """
         readable = set(self.permissions.readable_namespaces(reader_id))
-        scope = [n for n in (namespaces or readable) if n in readable]
+        scope = [n for n in (readable if namespaces is None else namespaces) if n in readable]
         if not scope:
             return []
         marks = ",".join("?" * len(scope))

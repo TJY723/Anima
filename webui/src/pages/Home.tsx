@@ -267,7 +267,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
           platform: "manual",
           category: newSoulPreset === "app_backend" ? "app" : "agent",
           description: preset?.tagline || "",
-          share_global: newSoulPreset !== "memory_only",
+          share_global: false,
         });
         sid = res.id;
       }
@@ -1593,20 +1593,18 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                     将「{soul.name}」的所有记忆与设定打包带走（含人类可读的 <code className="font-mono">SOUL.md</code>），换电脑或分享给朋友只需一个文件。
                   </p>
                   <div className="mt-4 flex flex-wrap gap-2.5">
-                    <a
-                      href={`/api/souls/${soul.id}/export?mode=private_full`}
-                      download
+                    <button
+                      onClick={() => void act.run(() => api.download(`/souls/${soul.id}/export?mode=private_full`, "Anima-private_full.anima"))}
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
                     >
                       <Download className="size-4" />导出完整个人包（.anima）
-                    </a>
-                    <a
-                      href={`/api/souls/${soul.id}/export?mode=share_sanitized`}
-                      download
+                    </button>
+                    <button
+                      onClick={() => void act.run(() => api.download(`/souls/${soul.id}/export?mode=share_sanitized`, "Anima-share_sanitized.anima"))}
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-4 text-[13px] font-medium hover:bg-muted"
                     >
                       <Download className="size-4" />导出安全分享包（自动剔除私密）
-                    </a>
+                    </button>
                     <Button variant="outline" className="h-9" onClick={() => importInputRef.current?.click()}>
                       <Upload className="size-4" />导入 .anima 文件
                     </Button>

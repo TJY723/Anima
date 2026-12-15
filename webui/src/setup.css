@@ -87,6 +87,13 @@
 .start-inline { justify-content: space-between; font-size: 13px; gap: 10px; margin: 15px 0 10px; }
 .start-apps > div { gap: 11px; border-top: 1px solid var(--border); padding: 13px 0; }
 .start-apps button { flex-shrink: 0; }
+.start-choices { display: flex; gap: 6px; flex-wrap: wrap; justify-content: end; }
+.start-choices button:last-child { background: var(--primary); color: var(--primary-foreground); }
+@media (max-width: 490px) {
+  .start-apps > div { flex-wrap: wrap; }
+  .start-choices { width: 100%; justify-content: stretch; }
+  .start-choices button { flex: 1; min-height: 37px; }
+}
 .start-capsule, .start-link { margin-top: 15px; }
 .start-capsule textarea { margin: 10px 0; height: 134px; }
 .anima-start .start-prompt { margin-top: 10px; line-height: 1.65; text-align: left; padding: 12px; border-radius: 12px; background: var(--wash); }

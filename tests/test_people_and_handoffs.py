@@ -3,10 +3,9 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
-from anima.server.app import create_app
 
 H = {"X-Anima-Client": "webui"}
 
@@ -14,7 +13,7 @@ H = {"X-Anima-Client": "webui"}
 @pytest.fixture()
 def setup(tmp_path):
     with Anima.open(tmp_path / "db") as app:
-        with TestClient(create_app(app), base_url="http://127.0.0.1:8730", headers=H) as client:
+        with owner_client(app, base_url="http://127.0.0.1:8730", headers=H) as client:
             yield app, client
 
 
@@ -91,7 +90,7 @@ def test_real_time_sender_resolution_and_unknown_user(setup):
 def test_task_dates_archive_reopen_and_local_history(tmp_path):
     path = tmp_path / "tasks"
     with Anima.open(path) as app:
-        with TestClient(create_app(app), base_url="http://127.0.0.1:8730", headers=H) as c:
+        with owner_client(app, base_url="http://127.0.0.1:8730", headers=H) as c:
             pid = c.post("/api/namespaces/projects", json={"title": "学习计划"}).json()["id"]
             url = f"/api/projects/{pid}/tasks"
             body = {
@@ -111,7 +110,7 @@ def test_task_dates_archive_reopen_and_local_history(tmp_path):
             assert c.patch(url, json={"revision": 1, "progress": 50}).status_code == 409
             assert c.patch(url, json={"revision": 2, "progress": 80}).json()["completed_at"] is None
     with Anima.open(path) as app:
-        with TestClient(create_app(app), base_url="http://127.0.0.1:8730", headers=H) as c:
+        with owner_client(app, base_url="http://127.0.0.1:8730", headers=H) as c:
             detail = c.get(f"/api/projects/{pid}").json()
             assert detail["tasks"][0]["progress"] == 80
             history = c.get(url + "/history").json()
@@ -128,13 +127,14 @@ def test_codex_claude_handoff_over_mcp(setup):
 
     def mcp(i, name, **args):
         h = {"Authorization": "Bearer " + tokens[i]["token"]} if i is not None else {}
-        return c.post(
+        response = c.post(
             "/mcp?agent=codex",
             headers=h,
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}},
-        ).json()["result"]
+        )
+        return response.json()["result"] if i is not None else response
 
-    assert mcp(None, "get_project", project_id=pid)["isError"]
+    assert mcp(None, "get_project", project_id=pid).status_code == 401
     assert mcp(2, "list_projects")["structuredContent"]["projects"] == []
     assert mcp(2, "get_project", project_id=pid)["isError"]
     edit = {

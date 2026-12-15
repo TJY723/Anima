@@ -1,16 +1,15 @@
 """Acceptance scenarios for private observations, editing and project stages."""
 
 import pytest
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
-from anima.server.app import create_app
 
 
 @pytest.fixture
 def local(tmp_path):
     with Anima.open(tmp_path / "sample") as a:
-        with TestClient(create_app(a), base_url="http://127.0.0.1:8730", headers={"X-Anima-Client": "webui"}) as c:
+        with owner_client(a, base_url="http://127.0.0.1:8730", headers={"X-Anima-Client": "webui"}) as c:
             yield a, c
 
 
@@ -180,15 +179,16 @@ def test_credentialed_mcp_observation_and_project_read(local):
 
     def tool(name, trusted=True, **args):
         headers = {"Authorization": "Bearer " + token} if trusted else {}
-        return c.post(
+        response = c.post(
             "/mcp?agent=codex",
             headers=headers,
             json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": name, "arguments": args}},
-        ).json()["result"]
+        )
+        return response.json()["result"] if trusted else response
 
     read = tool("get_project", project_id=pid)["structuredContent"]
     assert read["plan"]["steps"][read["plan"]["current"]]["name"] == "复习"
-    assert tool("get_project", False, project_id=pid)["isError"]
+    assert tool("get_project", False, project_id=pid).status_code == 401
     for i, (trusted, placement) in enumerate([(False, "dm"), (True, "group"), (True, "dm")]):
         result = tool(
             "log_conversation",
@@ -201,14 +201,15 @@ def test_credentialed_mcp_observation_and_project_read(local):
                 {"role": "assistant", "content": "你可以先说重点"},
             ],
         )
-        assert not result["isError"]
+        if trusted:
+            assert not result["isError"]
+        else:
+            assert result.status_code == 401
         data = c.get(relation(a.owner_id, codex)).json()
         assert data["messages"] == (2 if i == 2 else 0)
     assert "耐心听" in tool("recall_memory", query="", mode="eco")["structuredContent"]["compiled_context"]["text"]
-    assert (
-        "耐心听"
-        not in tool("recall_memory", False, query="", mode="eco")["structuredContent"]["compiled_context"]["text"]
-    )
+    denied = tool("recall_memory", False, query="", mode="eco")
+    assert denied.status_code == 401 and "耐心听" not in denied.text
     assert (
         "耐心听"
         not in tool("recall_memory", query="", mode="eco", audience="group")["structuredContent"]["compiled_context"][

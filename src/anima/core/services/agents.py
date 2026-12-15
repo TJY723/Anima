@@ -57,7 +57,7 @@ class AgentService:
 
     def create(self, name: str, *, slug: str | None = None, platform: str = "mcp",
                category: AgentCategory = "agent", description: str = "",
-               share_global: bool = True, auto_created: bool = False) -> dict[str, Any]:
+               share_global: bool = False, auto_created: bool = False) -> dict[str, Any]:
         clean_name = name.strip()
         if not clean_name:
             raise PolicyViolation("名称不能为空")
@@ -96,7 +96,7 @@ class AgentService:
 
     def ensure(self, slug: str, *, name: str | None = None, platform: str = "mcp",
                category: AgentCategory = "agent", description: str = "",
-               share_global: bool = True) -> dict[str, Any]:
+               share_global: bool = False) -> dict[str, Any]:
         """Idempotently register or touch an agent/plugin when it connects via MCP or REST."""
         clean_slug = normalize_slug(slug)
         row = self.db.query_one(
@@ -190,6 +190,8 @@ class AgentService:
         if share_global is not None or can_write_global is not None:
             want_read = cur["share_global"] if share_global is None else share_global
             want_write = cur["can_write_global"] if can_write_global is None else can_write_global
+            if share_global is False:
+                want_write = False
             if want_read or want_write:
                 self.permissions.grant(agent_id, self.global_namespace_id, read=True, propose=True, write=want_write)
             else:

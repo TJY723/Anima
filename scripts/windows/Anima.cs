@@ -129,7 +129,7 @@ internal static class Anima {
     static void Browse(string url) {
         if (Silent) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception) { Alert("请在浏览器打开 " + url); }
+        catch (Exception) { Alert("无法启动默认浏览器。请检查浏览器设置，再双击托盘图标。"); }
     }
 
     static int Run(int port, EventWaitHandle open, EventWaitHandle quit) {
@@ -149,11 +149,23 @@ internal static class Anima {
             icon.ContextMenuStrip = menu;
             icon.Visible = !Silent;
             bool opened = false;
-            menu.Items.Add("打开 Anima", null, (s,e) => { if (opened) Browse(url); });
+            Action requestOpen = () => {
+                if (Silent || !opened || service.HasExited) return;
+                try { service.StandardInput.WriteLine("open"); }
+                catch (IOException) { Alert("服务已停止，请重新打开 Anima。"); }
+            };
+            menu.Items.Add("打开 Anima", null, (s,e) => requestOpen());
             menu.Items.Add("退出 Anima", null, (s,e) => quit.Set());
-            icon.DoubleClick += (s,e) => { if (opened) Browse(url); };
+            icon.DoubleClick += (s,e) => requestOpen();
             service.StartInfo = info;
-            service.OutputDataReceived += (s,e) => { if (e.Data == "ANIMA_READY") ready.Set(); };
+            service.OutputDataReceived += (s,e) => {
+                if (e.Data == "ANIMA_READY") ready.Set();
+                else if (e.Data != null && e.Data.StartsWith("ANIMA_OPEN ", StringComparison.Ordinal)) {
+                    string ticket = e.Data.Substring("ANIMA_OPEN ".Length);
+                    if (System.Text.RegularExpressions.Regex.IsMatch(ticket, "^[a-zA-Z0-9_-]{43}$"))
+                        Browse(url + "#unlock=" + ticket);
+                }
+            };
             // Do not persist user data, prompts or provider errors in desktop logs.
             service.ErrorDataReceived += (s,e) => {};
             service.Start();
@@ -176,8 +188,8 @@ internal static class Anima {
                 if (!opened && ready.WaitOne(0)) {
                     opened = true;
                     icon.Text = "Anima · 双击打开，右键退出";
-                    Browse(url);
-                } else if (opened && open.WaitOne(0)) Browse(url);
+                    requestOpen();
+                } else if (opened && open.WaitOne(0)) requestOpen();
             };
             try { timer.Start(); Application.Run(); }
             finally {

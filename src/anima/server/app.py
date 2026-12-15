@@ -9,6 +9,7 @@ lets the owner see exactly what a character or agent would recall; ``/mcp`` and
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import secrets
 import tempfile
@@ -40,6 +41,7 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
+from anima.core.services import memory_feed
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
@@ -759,8 +761,18 @@ def create_app(
 
     @app.get("/api/memories/state")
     def memory_state():
-        row = jr.db.query_one("SELECT value FROM instance_meta WHERE key='memories_version'")
-        return {"version": int(row[0])}
+        return memory_feed.state(jr.db)
+
+    @app.get("/api/memories/feed")
+    def memory_page(request: Request, after: int = Query(0, ge=0), until: int | None = Query(None, ge=0),
+                    limit: int = Query(1000, ge=1, le=2000)):
+        data = memory_feed.page(jr.db, after=after, until=until, limit=limit)
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        headers = {"Vary": "Accept-Encoding"}
+        if len(payload) > 16384 and "gzip" in request.headers.get("accept-encoding", "").lower().replace(" ", "").split(","):
+            payload = gzip.compress(payload, compresslevel=1)
+            headers["Content-Encoding"] = "gzip"
+        return Response(payload, media_type="application/json", headers=headers)
 
     @app.get("/api/memories/trash")
     def memory_trash(limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0),

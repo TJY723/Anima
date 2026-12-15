@@ -112,6 +112,8 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
 
   /* Memory & Affect states */
   const [clarity, setClarity] = useState<ClarityFilter>("all");
+  const [visible, setVisible] = useState(80);
+  useEffect(() => { setVisible(80); }, [selectedId, clarity]);
   const [addingChannel, setAddingChannel] = useState(false);
   const [chForm, setChForm] = useState<{ platform: string; channel_key: string; label: string; audience: Audience }>({
     platform: "qq",
@@ -717,7 +719,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
               {ownerCardMems.length === 0 ? (
                 <Empty title="基础名片还是空的">写下第一条基础偏好，以后切换不同工具或角色都无需重复自我介绍。</Empty>
               ) : (
-                ownerCardMems.map((m) => (
+                ownerCardMems.slice(0, visible).map((m) => (
                   <div key={m.id} className="flex items-start justify-between gap-4 py-3.5">
                     <div className="min-w-0">
                       <button onClick={() => setPeek(m.id)} className="text-left text-[15.5px] font-normal hover:text-primary">{m.content}</button>
@@ -730,6 +732,9 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                 ))
               )}
             </div>
+            {visible < ownerCardMems.length && <Button size="sm" variant="link" onClick={() => setVisible(visible + 80)}>
+              继续查看 · 还有 {ownerCardMems.length - visible} 条
+            </Button>}
           </section>
         ) : !soul ? (
           <Empty title="欢迎使用 Anima">在左侧新建你的第一个个人助手或数字伙伴，无需任何外部配置即可开始体验。</Empty>
@@ -1045,7 +1050,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                     <Empty title="还没有相关记录" className="mt-4">点击右上角「记一件事」，或切到「试聊」跟 TA 说两句。</Empty>
                   ) : (
                     <ul className="mt-2 flex flex-col divide-y">
-                      {filteredMemories.map((m) => {
+                      {filteredMemories.slice(0, visible).map((m) => {
                         const st = clarityStateOf(m);
                         const meta = CLARITY_META[st];
                         const scope = memoryScopeBadge(m, overview.global_namespace_id);
@@ -1088,6 +1093,9 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                       })}
                     </ul>
                   )}
+                  {visible < filteredMemories.length && <Button size="sm" variant="link" onClick={() => setVisible(visible + 80)}>
+                    继续查看 · 还有 {filteredMemories.length - visible} 条
+                  </Button>}
                 </section>
               </>
             )}

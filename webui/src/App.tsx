@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { lockSession } from "./access";
 import { LockKeyhole, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
@@ -11,25 +11,40 @@ import { cn } from "@/lib/utils";
 import { Kbd } from "./bits";
 import { useApp } from "./store";
 import { EASE } from "./motion";
-import Home from "./pages/Home";
 import { OverviewPage, SharedPage } from "./pages/Overview";
 import { personalMemories, matchProject } from "./lib/personal";
 import { useProjects } from "./lib/useProjects";
 import "./soul.css";
 import "./setup.css";
 import Setup, { setupState } from "./pages/Setup";
-import Memories from "./pages/Memories";
 import { MemoryPeek, NewMemory } from "./pages/Peek";
-import { CharacterList, CharacterPage } from "./pages/Characters";
-import Recall from "./pages/Recall";
-import Timeline from "./pages/Timeline";
 import Import from "./pages/Import";
-import Dream from "./pages/Dream";
-import Settings from "./pages/Settings";
-import Connect from "./pages/Connect";
-import Knowledge from "./pages/Knowledge";
-import People from "./pages/People";
 import Projects from "./pages/Projects";
+
+const Home = lazy(() => import("./pages/Home"));
+const Memories = lazy(() => import("./pages/Memories"));
+const Recall = lazy(() => import("./pages/Recall"));
+const Timeline = lazy(() => import("./pages/Timeline"));
+const Dream = lazy(() => import("./pages/Dream"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Connect = lazy(() => import("./pages/Connect"));
+const Knowledge = lazy(() => import("./pages/Knowledge"));
+const People = lazy(() => import("./pages/People"));
+const CharacterList = lazy(() => import("./pages/Characters").then(m => ({ default: m.CharacterList })));
+const CharacterPage = lazy(() => import("./pages/Characters").then(m => ({ default: m.CharacterPage })));
+
+class PageBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert" className="mx-auto max-w-md px-6 py-16 text-center">
+      <h1 className="text-xl font-medium">这个页面暂时无法打开</h1>
+      <p className="mt-3 text-sm text-muted-foreground">请确认 Anima 正在运行。如果刚刚升级了应用，请重新加载窗口。</p>
+      <button onClick={() => location.reload()} className="mt-5 rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground">重新加载</button>
+    </div>;
+  }
+}
 
 const NAV = [
   { key: "me", label: "灵魂", icon: <Feather /> },
@@ -224,7 +239,7 @@ function Status() {
         {error ? (
           <>
             <p className="mt-4 text-[15px]">{error}</p>
-            <p className="mt-1 text-[13px] text-muted-foreground">Anima服务需要在这台电脑上运行（双击 start.bat）。</p>
+            <p className="mt-1 text-[13px] text-muted-foreground">请从开始菜单或托盘重新打开 Anima，再试一次。</p>
             <button onClick={() => void reload()} className="mx-auto mt-4 flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] hover:bg-hover"><RotateCw className="size-3.5" />重试</button>
           </>
         ) : !ready && <p className="mt-4 text-[13.5px] text-muted-foreground">正在读取记忆……</p>}
@@ -286,7 +301,13 @@ export default function App() {
             {/* the loading screen sits outside the page transition, so data shows the moment it arrives */}
             {!ready ? body : (
               <AnimatePresence mode="wait" initial={false}>
-                <motion.div key={key} className={full ? "h-full" : undefined} initial={{ opacity: 0, y: full ? 0 : 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}>{body}</motion.div>
+                <motion.div key={key} className={full ? "h-full" : undefined} initial={{ opacity: 0, y: full ? 0 : 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}>
+                  <PageBoundary>
+                    <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>
+                      {body}
+                    </Suspense>
+                  </PageBoundary>
+                </motion.div>
               </AnimatePresence>
             )}
           </main>

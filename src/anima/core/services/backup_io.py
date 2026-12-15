@@ -73,6 +73,28 @@ def _validate_records(conn: sqlite3.Connection, version: int) -> None:
         raise PolicyViolation("备份中的角色、项目阶段或相处偏好无法读取，请检查原始数据") from exc
 
 
+def _validate_feed(conn: sqlite3.Connection, meta: dict, version: int) -> None:
+    # A valid SQLite file may still hide live memories from the owner if its
+    # derived feed is incomplete. Do not switch libraries in that case.
+    if version < 12:
+        return
+    counters = [meta.get("memories_version", "")]
+    if version >= 13:
+        counters.append(meta.get("memory_feed_epoch", ""))
+        seq, smallest, largest = conn.execute(
+            "SELECT (SELECT seq FROM sqlite_sequence WHERE name='memory_feed'),MIN(seq),MAX(seq) FROM memory_feed"
+        ).fetchone()
+        missing = conn.execute(
+            "SELECT 1 FROM memories m WHERE m.deleted_at IS NULL AND NOT EXISTS"
+            " (SELECT 1 FROM memory_feed f WHERE f.memory_id=m.id) LIMIT 1"
+        ).fetchone()
+        if (missing or (smallest is not None and smallest < 1)
+                or not isinstance(seq, int) or not (largest or 0) <= seq < 2**53):
+            raise PolicyViolation("备份中的记忆同步索引不完整")
+    if any(not isinstance(v, str) or not re.fullmatch(r"[0-9]{1,16}", v) or int(v) >= 2**53 for v in counters):
+        raise PolicyViolation("备份中的记忆同步版本无法读取")
+
+
 def _inspect(path: Path) -> tuple[dict, dict[str, tuple[int, str]]]:
     with closing(_snapshot_conn(path)) as conn:
         conn.execute("PRAGMA trusted_schema=OFF")
@@ -89,6 +111,7 @@ def _inspect(path: Path) -> tuple[dict, dict[str, tuple[int, str]]]:
             raise PolicyViolation("备份中的数据库或记录关联损坏")
         _validate_records(conn, versions[-1])
         meta = dict(conn.execute("SELECT key,value FROM instance_meta"))
+        _validate_feed(conn, meta, versions[-1])
         if (not meta.get("instance_id") or not conn.execute(
                 "SELECT 1 FROM principals WHERE kind='user' AND id=?", (meta.get("owner_id"),)).fetchone()
                 or not conn.execute("SELECT 1 FROM namespaces WHERE kind='global' AND id=? AND owner_principal_id=?",

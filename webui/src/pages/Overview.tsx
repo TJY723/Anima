@@ -26,14 +26,7 @@ import { StageLine } from "./StageLine";
 import { TaskEditor } from "./Projects";
 
 function usePersonalNotes() {
-  const { mems, currentSoul, overview, reload } = useApp();
-  useEffect(() => {
-    const refresh = () => {
-      if (!document.hidden) void reload();
-    };
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [reload]);
+  const { mems, currentSoul, overview } = useApp();
   return useMemo(
     () => personalMemories(mems, currentSoul, overview.global_namespace_id, true),
     [mems, currentSoul, overview],

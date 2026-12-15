@@ -312,3 +312,18 @@ def test_corrupt_user_data_stops_before_switch(tmp_path, problem):
             }[problem])
         with pytest.raises(PolicyViolation):
             a.archive.export_full_backup(tmp_path / "data.zip")
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE instance_meta SET value='-' WHERE key='memories_version'",
+    "DELETE FROM instance_meta WHERE key='memory_feed_epoch'",
+    "DELETE FROM memory_feed",
+    "UPDATE sqlite_sequence SET seq=0 WHERE name='memory_feed'",
+])
+def test_unreadable_memory_index_stops_before_switch(tmp_path, statement):
+    with Anima.open(tmp_path / "candidate") as a:
+        a.memories.add(a.owner_id, a.global_namespace_id, "用于检查同步的一条记录")
+        with a.db.tx() as db:
+            db.execute(statement)
+        with pytest.raises(PolicyViolation, match="同步"):
+            a.archive.export_full_backup(tmp_path / "data.zip")

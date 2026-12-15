@@ -133,7 +133,7 @@ export default function Settings() {
 
   return (
     <Page
-      title="模型与整理设置"
+      title="模型与备份设置"
       desc="保管你的记忆库，选择整理模型，查看用量和外发记录。模型密钥单独保存在本机，不随备份导出。"
     >
       <ErrorNote error={act.error} />

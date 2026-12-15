@@ -343,6 +343,8 @@ function MemorySection({
   items: Memory[];
   onPeek: (id: string) => void;
 }) {
+  const [limit, setLimit] = useState(80);
+  useEffect(() => setLimit(80), [title, items[0]?.namespace_id]);
   return (
     <section className="mt-7">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
@@ -355,7 +357,7 @@ function MemorySection({
         <p className="py-3 text-[13.5px] text-muted-foreground">{empty}</p>
       ) : (
         <ul className="divide-y divide-dashed">
-          {items.map((m) => (
+          {items.slice(0, limit).map((m) => (
             <li key={m.id}>
               <button
                 onClick={() => onPeek(m.id)}
@@ -374,6 +376,9 @@ function MemorySection({
           ))}
         </ul>
       )}
+      {items.length > limit && <Button size="sm" variant="link" onClick={() => setLimit(limit + 80)}>
+        继续查看 · 还有 {items.length - limit} 条
+      </Button>}
     </section>
   );
 }
@@ -383,19 +388,30 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
   const { mems, setPeek } = useApp();
   const years = useMemo(() => {
     const by = new Map<number, Memory[]>();
-    for (const m of mems) { const y = memYear(m); by.set(y, [...(by.get(y) ?? []), m]); }
+    for (const m of mems) {
+      const y = memYear(m);
+      const group = by.get(y);
+      if (group) group.push(m);
+      else by.set(y, [m]);
+    }
     return [...by.entries()].sort((a, b) => b[0] - a[0]);
   }, [mems]);
-  const [year, setYear] = useState(years[0][0]);
-  const list = years.find(([y]) => y === year)?.[1] ?? [];
+  const [chosen, setYear] = useState(years[0][0]);
+  const [limits, setLimits] = useState<Record<number, number>>({});
+  const [year, list] = years.find(([y]) => y === chosen) ?? years[0];
   const peak = Math.max(...years.map(([, l]) => l.length));
-  const months = Array.from({ length: 12 }, (_, i) => list.filter((m) => memWhen(m).getMonth() === i)).map((l, i) => [i + 1, l] as const).filter(([, l]) => l.length).reverse();
+  const months = useMemo(() => {
+    const parts: Memory[][] = Array.from({ length: 12 }, () => []);
+    for (const row of list) parts[memWhen(row).getMonth()]?.push(row);
+    for (const part of parts) part.sort((a, b) => memDate(b).localeCompare(memDate(a)));
+    return parts.map((l, i) => [i + 1, l] as const).filter(([, l]) => l.length).reverse();
+  }, [list]);
   return (
     <div className="grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)]">
       <ol className="flex flex-col lg:sticky lg:top-20 lg:self-start">
         {years.map(([y, l], i) => (
           <li key={y}>
-            <button onClick={() => setYear(y)} aria-current={y === year} className={cn("grid w-full grid-cols-[52px_1fr_36px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors", y === year ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)]" : "hover:bg-hover")}>
+            <button onClick={() => { setYear(y); setLimits({}); }} aria-current={y === year} className={cn("grid w-full grid-cols-[52px_1fr_36px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors", y === year ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)]" : "hover:bg-hover")}>
               <span className={cn("font-mono text-[13px]", y === year ? "text-foreground" : "text-muted-foreground")}>{y}</span>
               <span className="h-1 rounded-full bg-border"><Bar className="h-1 rounded-full" pct={(l.length / peak) * 100} color="var(--primary)" delay={i * 0.05} /></span>
               <span className="text-right font-mono text-[12px] tabular-nums text-muted-foreground">{l.length}</span>
@@ -413,7 +429,7 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
           <section key={mo} className="mt-6">
             <h3 className={cn(mono, "mb-2 text-muted-foreground")}>{year}.{String(mo).padStart(2, "0")} · {l.length} 条</h3>
             <ul className="flex flex-col">
-              {[...l].sort((a, b) => memDate(b).localeCompare(memDate(a))).map((m) => (
+              {l.slice(0, limits[mo] ?? 40).map((m) => (
                 <li key={m.id}>
                   <button onClick={() => setPeek(m.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-dashed py-2.5 text-left last:border-0 hover:bg-hover/50">
                     <span className={cn("text-[15px] leading-relaxed", m.temporal === "expired" && "text-muted-foreground line-through decoration-border")}>{m.content}</span>
@@ -425,6 +441,10 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
                 </li>
               ))}
             </ul>
+            {l.length > (limits[mo] ?? 40) && <Button size="sm" variant="link"
+              onClick={() => setLimits(v => ({ ...v, [mo]: (v[mo] ?? 40) + 80 }))}>
+              继续查看 {mo} 月 · 还有 {l.length - (limits[mo] ?? 40)} 条
+            </Button>}
           </section>
         ))}
       </div>

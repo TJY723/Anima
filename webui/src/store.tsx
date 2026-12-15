@@ -1,5 +1,6 @@
 import { useRef, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Agent, type Character, type Digest, type Memory, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
+import { syncMemories, type Feed, type ListCache, type ListState } from "./lib/memorySync";
+import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
 
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
@@ -55,10 +56,9 @@ function parse(): Route {
   }
 }
 
-const MEM_PAGE = 500;
-async function loadAll() {
+async function loadAll(previous?: ListCache) {
   const [changes, overview, list, agents, souls, namespaces, digests, moduleSpecs] = await Promise.all([
-    api.get<{ version: number }>("/memories/state"),
+    api.get<ListState>("/memories/state"),
     api.get<Overview>("/overview"),
     api.get<Character[]>("/characters"),
     api.get<Agent[]>("/agents"),
@@ -67,14 +67,11 @@ async function loadAll() {
     api.get<Record<string, Digest>>("/digests"),
     api.get<ModuleSpecsResponse>("/modules/specs"),
   ]);
-  const chars = await Promise.all(list.map((c) => api.get<Character>(`/characters/${c.id}`)));
-  const mems: Memory[] = [];
-  for (let offset = 0; ; offset += MEM_PAGE) {
-    const page = await api.get<Memory[]>("/memories", { limit: MEM_PAGE, offset });
-    mems.push(...page);
-    if (page.length < MEM_PAGE) break;
-  }
-  return { version: changes.version, overview, chars, agents, souls, namespaces, digests, moduleSpecs, mems };
+  const [chars, cache] = await Promise.all([
+    Promise.all(list.map((c) => api.get<Character>("/characters/" + c.id))),
+    syncMemories(previous, changes, (after, until) => api.get<Feed>("/memories/feed", { after, until, limit: 1500 })),
+  ]);
+  return { ...cache, overview, chars, agents, souls, namespaces, digests, moduleSpecs };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
@@ -106,7 +103,7 @@ const initialDark = () => { try { return localStorage.getItem(THEME_KEY) === "da
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>({
-    version: -1,
+    cursor: -1, epoch: -1,
     overview: null as unknown as Overview,
     chars: [],
     agents: [],
@@ -140,11 +137,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cmd, setCmd] = useState(false);
 
   const requestId = useRef(0);
+  const loaded = useRef<Data | undefined>(undefined);
   const reload = useCallback(async () => {
     const id = ++requestId.current;
     try {
-      const next = await loadAll();
-      if (id === requestId.current) { setData(next); setError(null); setReady(true); }
+      const next = await loadAll(loaded.current);
+      if (id === requestId.current) {
+        loaded.current = next;
+        setData(next); setError(null); setReady(true);
+      }
     } catch (e) { if (id === requestId.current) setError((e as Error).message); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
@@ -156,8 +157,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       checking = true;
       const request = requestId.current;
       try {
-        const { version } = await api.get<{ version: number }>("/memories/state");
-        if (active && request === requestId.current && version !== data.version) await reload();
+        const { cursor, epoch } = await api.get<ListState>("/memories/state");
+        if (active && request === requestId.current && (cursor !== data.cursor || epoch !== data.epoch || error)) {
+          await reload();
+        }
       } catch (e) {
         if (active && request === requestId.current) setError((e as Error).message);
       } finally { checking = false; }
@@ -171,7 +174,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", check);
       window.removeEventListener("hashchange", check);
     };
-  }, [ready, data.version, reload]);
+  }, [ready, data.cursor, data.epoch, reload, error]);
   useEffect(() => {
     const f = () => { setRoute(parse()); setPeek(null); document.querySelector("main")?.scrollTo(0, 0); };
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);

@@ -305,7 +305,8 @@ class Anima:
                     item_refs=[m["id"] for m in rec["memories"][:8]],
                 )
                 reply = res.content.strip()
-                generated_by = "llm"
+                if reply:
+                    generated_by = "llm"
             except Exception as exc:
                 meta.setdefault("notes", []).append(f"对话模型调用失败（{exc}），已降级为本地状态预演")
 
@@ -328,10 +329,14 @@ class Anima:
         if commit_turn:
             plat = "playground"
             ckey = f"playground:{audience}"
+            logged = [EventIn("user", clean_msg, utcnow(), sender_principal_id=self.owner_id)]
+            # The local diagnostic report is UI feedback, never a real assistant utterance.
+            if generated_by == "llm":
+                logged.append(EventIn("assistant", reply, utcnow(), sender_principal_id=soul_id))
             self.log_realtime_events(
                 platform=plat,
                 external_session_id=f"pg:{soul_id}:{audience}",
-                events=[EventIn("user", clean_msg, utcnow(), sender_principal_id=self.owner_id), EventIn("assistant", reply, utcnow())],
+                events=logged,
                 audience=audience,
                 principal_id=soul_id,
                 title=f"交互体验台（{audience}）",

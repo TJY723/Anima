@@ -49,7 +49,7 @@ _CUES = (
         "listen",
         "response",
         "需要倾听",
-        r"听我(?:说|讲)|我想先说完|先陪我|陪我聊|先别(?:给建议|讲道理)|让我说完",
+        r"听我(?:说|讲)|我想先说完|先陪我|陪我聊|只想倾诉|(?:先)?(?:别|不要|不用)(?:急着|再)?(?:给(?:我)?建议|讲道理)|让我说完",
         "几次提到希望我先听完，再一起想办法。",
         "我会耐心听完，等对方想找办法时再一起想。",
     ),
@@ -89,7 +89,7 @@ _CUES = (
         "distance",
         "rapport",
         "留出空间",
-        r"让我自己来|我自己决定|我想静静|给我点空间|先让我试|不要替我决定|别替我做",
+        r"让我自己来|我想自己来|我自己决定|我想静静|给我(?:点|一点|一些)空间|先让我试|不要替我决定|别替我做",
         "有些事想留给自己做决定。",
         "我会多留一点空间，等需要时再搭把手。",
     ),
@@ -139,12 +139,16 @@ _REPORTED = re.compile(
     r'转发|引用|聊天记录|(?:他|她|朋友|别人|同事|同学|老师)(?:们)?说|说[:：]|[「」“”"『』]|^>|代码示例|假如|比如|假设|口癖|学我说'
 )
 _NEGATED = re.compile(
-    r"(?:不要|别再|不希望|不想|不喜欢|无需|请别|不必|不用|别|并非|不需要|不再|没想|没有|不是|不太|不)(?:你|再|只|总是|让我|让我先|一直){0,3}$"
+    r"(?:不要|别再|不希望|不想|不喜欢|无需|请别|不必|不用|别|并非|不需要|不再|没想|没有|不是|不太|不)(?:你|再|只|总是|让我|让我先|一直|太|这么|那么|听|老是|一直都){0,3}$"
 )
 _MARKERS = (
     ("对不对", "对吧", "是不是", "你觉得呢", "你说呢", "是吧", "懂我意思吧", "行不行", "你怎么看"),
     ("我觉得", "我在想", "就是说", "其实", "反正", "我寻思", "话说", "怎么说呢", "有一说一", "说实话"),
 )
+
+# Match short discourse markers only as whole, separated clauses. Occurrences inside a
+# phrase (e.g. "这就是地图") are not evidence of a habitual pause.
+_PAUSES = ("就是", "就是说", "然后呢", "怎么说呢", "我的意思是", "那个", "你知道吧", "你知道吗")
 
 # Free-form expressions are visible only in the owner's evidence panel.
 _BOUNDARY = re.compile(r"[,，、。.!！?？\s]+")
@@ -154,12 +158,13 @@ _IGNORE = set(
     "你好 谢谢 谢谢你 可以 好的 没事 晚安 早安 早上好 下午好 今天 明天 我想 我说 好吧 我们 昨天 我想问".split()
 )
 _TEMPORARY = re.compile(
-    r"仅这次|只限这次|今天先|就这一次|这次暂时|for this (?:turn|question) only|just this once", re.I
+    r"仅这次|只限这次|只这次|仅限今天|今天先|就这一次|这次暂时|这回先|这道题先|for this (?:turn|question) only|just this once|this time only", re.I
 )
 _ENGLISH = {
     "brief": r"\b(?:start with (?:the )?(?:answer|conclusion)|(?:give me )?(?:the )?(?:answer|conclusion) first|keep it (?:short|brief)|get to the point)\b",
     "detail": r"\b(?:step by step|walk me through|explain (?:it )?in detail)\b",
     "listen": r"\b(?:just listen|hear me out|let me finish|no advice)\b",
+    "distance": r"\b(?:give me (?:a little |some )?space|let me decide|let me try (?:it )?(?:myself|on my own))\b",
     "independent": r"\b(?:challenge my (?:ideas|assumptions)|push back|disagree with me|your honest opinion)\b",
     "examples": r"\b(?:start with (?:an?|the) example|show me an example first)\b",
     "casual": r"\b(?:keep it casual|talk like a friend)\b",
@@ -224,6 +229,55 @@ def _clean(text: str) -> bool:
     )
 
 
+_SERIOUS = re.compile(
+    r"认真|严肃|正式|难过|伤心|好累|崩溃|心情很差|别开玩笑|不要开玩笑|\b(?:serious|no jokes|upset|rough day)\b",
+    re.I,
+)
+_NO_MIMICRY = re.compile(r"别模仿|别学我|(?:别|不要|不用|别再)(?:用|说|叫我)|口癖|口头禅|stop saying|don['’]t (?:say|repeat)", re.I)
+
+
+class Turn(NamedTuple):
+    """Interpret the current request once, separately from durable evidence."""
+
+    requests: tuple[Cue, ...]
+    denied: frozenset[str]
+    serious: bool
+    no_phrases: bool
+
+    @property
+    def quiet(self) -> bool:
+        return any(cue.key in ("listen", "distance") for cue in self.requests)
+
+    def prefers(self, key: str) -> bool:
+        return any(cue.key == key for cue in self.requests)
+
+
+def read_turn(query: str) -> Turn:
+    # Quoted examples and other people's preferences do not speak for the user.
+    requests: dict[str, tuple[int, Cue]] = {}
+    denied: set[str] = set()
+    if _clean(query):
+        for cue, rule in _RULES:
+            if cue.axis in ("feedback", "topic"):
+                continue
+            for match in rule.finditer(query):
+                if _negative(query[:match.start()]):
+                    denied.add(cue.key)
+                    if cue.axis in requests and requests[cue.axis][1] == cue:
+                        requests.pop(cue.axis)
+                else:
+                    denied.discard(cue.key)
+                    if cue.axis not in requests or requests[cue.axis][0] < match.start():
+                        requests[cue.axis] = (match.start(), cue)
+    selected = tuple(cue for _, cue in sorted(requests.values()))
+    quiet = tuple(cue for cue in selected if cue.key in ("listen", "distance"))
+    sensitive = any(not _negative(query[max(0, m.start() - 24):m.start()]) for m in _SERIOUS.finditer(query))
+    serious = bool(quiet) or sensitive or any(cue.key == "formal" for cue in selected)
+    if serious:
+        selected = tuple(cue for cue in selected if cue.key != "casual")
+    return Turn(quiet or selected, frozenset(denied), serious, serious or bool(_NO_MIMICRY.search(query)))
+
+
 def _phrase_id(text: str) -> str:
     return "phrase_" + hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -238,7 +292,7 @@ def _fragments(text: str) -> set[str]:
         if _FRAGMENT.fullmatch(p)
         and p not in _IGNORE
         and not _PRIVATE.search(p)
-        and p not in _MARKERS[0] + _MARKERS[1]
+        and p not in _MARKERS[0] + _MARKERS[1] + _PAUSES
         and not any(rule.search(p) for _, rule in _RULES)
     }
 
@@ -248,7 +302,8 @@ def known_key(key: str) -> bool:
 
 
 def infer(
-    messages: list[tuple[str, str]], *, muted: set[str] | None = None, query: str = "", detail: bool = True
+    messages: list[tuple[str, str]], *, muted: set[str] | None = None, query: str = "", detail: bool = True,
+    turn: Turn | None = None,
 ) -> dict[str, Any]:
     """Newest first. Only supported, explicitly scoped observations become response hints."""
     muted = muted or set()
@@ -256,7 +311,7 @@ def infer(
     chosen: dict[str, Cue] = {}
     denied: set[Cue] = set()
     seen: set[str] = set()
-    habits: dict[str, list[str]] = defaultdict(list)
+    habits: dict[tuple[str, str], list[str]] = defaultdict(list)
     expressions: dict[str, list[str]] = defaultdict(list)
     for event_id, text in messages[:WINDOW]:
         text = text.strip()
@@ -268,10 +323,14 @@ def infer(
         seen.add(key)
         for phrase in _MARKERS[0]:
             if key.endswith(phrase) and len(key) > len(phrase):
-                habits[phrase].append(event_id)
+                habits[phrase, "收尾"].append(event_id)
         for phrase in _MARKERS[1]:
             if key.startswith(phrase) and len(key) > len(phrase):
-                habits[phrase].append(event_id)
+                habits[phrase, "开头"].append(event_id)
+        middle = set(_BOUNDARY.split(text.strip(" ,，、。.!！?？"))[1:-1])
+        for phrase in _PAUSES:
+            if phrase in middle:
+                habits[phrase, "停顿"].append(event_id)
         if detail:
             for fragment in sorted(_fragments(text)):
                 expressions[fragment].append(event_id)
@@ -290,20 +349,20 @@ def infer(
 
     supported = [cue for cue, ids in votes.items() if len(ids) >= 2]
     supported.sort(key=lambda cue: (cue.axis == "topic", -len(votes[cue])))
-    phrase = max(habits, key=lambda p: len(habits[p]), default="")
-    if phrase and len(habits[phrase]) >= 3 and len(habits[phrase]) * 5 >= len(seen):
-        ending = phrase in _MARKERS[0]
+    habit = max(habits, key=lambda p: len(habits[p]), default=None)
+    if habit and len(habits[habit]) >= 3 and len(habits[habit]) * 5 >= len(seen):
+        phrase, position = habit
         marker = Cue(
             "habit",
             "habit",
             "说话习惯",
             "",
-            f"说话常用「{phrase}」{'收尾' if ending else '开头'}。",
+            f"说话常用「{phrase}」{position}。",
             "我会认真给出自己的判断，留意对方是否还想补充。"
-            if ending
+            if position == "收尾"
             else "我会给对方留出整理思路的时间，接着话题聊。",
         )
-        votes[marker] = habits[phrase]
+        votes[marker] = habits[habit]
         supported.append(marker)
     if detail:
         for expression, ids in sorted(expressions.items(), key=lambda item: -len(item[1]))[:3]:
@@ -312,22 +371,15 @@ def infer(
                 votes[custom] = ids
                 supported.append(custom)
 
-    active = [cue for cue in supported if cue.key not in muted and cue.axis != "local"]
-    current: list[Cue] = []
-    if _clean(query):
-        for cue, rule in _RULES:
-            if cue.axis in ("feedback", "topic", "habit") or cue.key in muted:
-                continue
-            match = rule.search(query)
-            if not match:
-                continue
-            if _negative(query[: match.start()]):
-                active = [item for item in active if item != cue]
-            else:
-                active = [item for item in active if item.axis != cue.axis]
-                current.append(cue)
-    if any(c.key == "listen" for c in current):
-        active = [cue for cue in active if cue.axis in ("register", "pace")]
+    turn = turn or read_turn(query)
+    current = turn.requests
+    skip = muted | turn.denied
+    if turn.serious:
+        skip |= {"casual", "ideas", "habit", "appreciation"}
+    overridden = {cue.axis for cue in current}
+    active = [cue for cue in supported if cue.key not in skip and cue.axis not in overridden and cue.axis != "local"]
+    if turn.quiet:
+        active = []
     focus = [cue for cue in active if cue.axis not in ("topic", "habit")][:2]
     focus += [cue for cue in active if cue.axis == "topic"][:1]
     focus += [cue for cue in active if cue.axis == "habit"]

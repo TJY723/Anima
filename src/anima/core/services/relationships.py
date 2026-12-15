@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
-from anima.core.services.relationship_signals import WINDOW, infer, known_key
+from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.voice import Voice
 
 
@@ -81,31 +81,35 @@ class RelationshipService:
             raise NotFound("未找到人物或伙伴")
 
     def _read(
-        self, person: str, soul: str, *, detail: bool, query: str = "", override: Voice | None = None
+        self, person: str, soul: str, *, detail: bool, query: str | Turn = "", override: Voice | None = None
     ) -> dict[str, Any]:
         pair = (person, soul)
         row = self.db.query_one("SELECT * FROM relationship_settings" + _PAIR, pair)
         sources = self.db.query(_SOURCES, (*pair, 0, WINDOW)) if row else []
         voice = override or (Voice.model_validate_json(row["voice_json"]) if row else Voice())
         muted = set(json.loads(row["muted_json"])) if row else set()
-        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, query=query, detail=detail)
+        turn = read_turn(query) if isinstance(query, str) else query
+        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, turn=turn, detail=detail)
         evidence = auto.pop("evidence")
         signals = auto.pop("signals")
         current = auto.pop("current")
         manual = {k: row[k] if row else None for k in ("impression", "attitude")}
         if not detail:
             # The host receives prose only. An explicitly empty field suppresses that observation.
-            values = {k: auto[k] if v is None else v for k, v in manual.items()}
+            # A request to listen or step back takes priority over standing style notes for this turn.
+            values = {k: auto[k] if v is None or turn.quiet else v for k, v in manual.items()}
             replies = []
             if voice.phrases and sources:
                 replies = [
                     r["content"]
                     for r in self.db.query(
                         "SELECT substr(a.content,1,1000) AS content FROM raw_events a"
-                        " JOIN raw_events u ON u.session_id=a.session_id"
-                        " WHERE u.id=? AND a.role='assistant' AND a.sender_principal_id=?"
+                        " WHERE a.role='assistant' AND a.sender_principal_id=? AND a.session_id IN ("
+                        " SELECT u.session_id FROM relationship_sources r JOIN raw_events u ON r.event_id=u.id"
+                        " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=0"
+                        " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 4)"
                         " ORDER BY a.rowid DESC LIMIT 3",
-                        (sources[0]["id"], soul),
+                        (soul, person, soul),
                     )
                 ]
             turns = (
@@ -113,7 +117,7 @@ class RelationshipService:
                 if voice.phrases
                 else 0
             )
-            values["voice"] = voice.guidance(query, turns=turns, recent_replies=replies)
+            values["voice"] = voice.guidance(turn, turns=turns, recent_replies=replies)
             values["current"] = current
             return values
         labels: dict[str, list[str]] = {}
@@ -156,7 +160,7 @@ class RelationshipService:
             self._validate(person, soul)
             return self._read(person, soul, detail=False, query=request.query, override=request.voice)
 
-    def hint(self, person: str, soul: str, query: str = "") -> str:
+    def hint(self, person: str, soul: str, query: str | Turn = "") -> str:
         with self.db.tx():
             self._validate(person, soul)
             values = self._read(person, soul, detail=False, query=query)

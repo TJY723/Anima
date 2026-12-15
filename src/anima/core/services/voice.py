@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from anima.core.services.relationship_signals import Turn, read_turn
+
 _TONES = {
     "auto": "",
     "gentle": "语气温和，留意对方是否需要一点时间。",
@@ -20,8 +22,6 @@ _INITIATIVES = {
     "idea": "有把握且切题时，可以补充一个新点子。",
     "opinion": "保留自己的判断，遇到分歧可以说出理由。",
 }
-_SERIOUS = re.compile(r"认真|严肃|别开玩笑|难过|伤心|好累|崩溃|别模仿|别学我|别用口癖|正式|serious|no jokes", re.I)
-_LISTEN = re.compile(r"听我说完|只想倾诉|先别给建议|让我说完|just listen|hear me out", re.I)
 _PHRASE = re.compile(r"[\w\u4e00-\u9fff 、，。！？!?…~～'’\-]{1,16}")
 
 
@@ -42,20 +42,22 @@ class Voice(BaseModel):
             raise ValueError("同一句话只能设置一次，请检查口头禅和避开用语")
         return self
 
-    def guidance(self, query: str, *, turns: int, recent_replies: list[str]) -> str:
+    def guidance(self, query: str | Turn, *, turns: int, recent_replies: list[str]) -> str:
         """Vary the expression with the current situation, without randomizing stored preferences."""
-        listen = bool(_LISTEN.search(query))
-        serious = listen or bool(_SERIOUS.search(query))
+        turn = read_turn(query) if isinstance(query, str) else query
         lines = []
         if self.tone != "auto":
-            lines.append("这次认真回应，收起玩笑。" if serious and self.tone == "playful" else _TONES[self.tone])
-        if self.initiative != "auto":
-            lines.append(_INITIATIVES["listen" if listen else self.initiative])
+            lines.append("这次认真回应，收起玩笑。" if turn.serious and self.tone == "playful" else _TONES[self.tone])
+        initiative_cue = {"listen": "listen", "idea": "ideas", "opinion": "independent"}.get(self.initiative)
+        if (initiative_cue and not turn.quiet and initiative_cue not in turn.denied
+                and not (turn.serious and self.initiative == "idea")
+                and not (turn.prefers("independent") or turn.prefers("ideas"))):
+            lines.append(_INITIATIVES[self.initiative])
         if self.avoid:
             lines.append("避免这些说法：" + "、".join(f"「{p}」" for p in self.avoid) + "。")
         # A phrase is optional, at most once in several turns. Check actual replies
         # in this conversation before making even that suggestion.
-        if self.phrases and not serious and turns % 4 == 0:
+        if self.phrases and not turn.no_phrases and turns % 4 == 0:
             options = [p for p in self.phrases if not any(p.casefold() in r.casefold() for r in recent_replies)]
             if options:
                 phrase = options[(turns // 4) % len(options)]

@@ -31,6 +31,7 @@ from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.memories import DORMANT_THRESHOLD, MemoryService, memory_clarity_state
 from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
+from anima.core.services.relationship_signals import read_turn
 from anima.core.services.relationships import RelationshipService
 from anima.core.services.vectors import VectorService
 
@@ -324,12 +325,14 @@ class RecallService:
         self_lore = [h for h in mem_hits if h.get("namespace_kind") == "character_self"]
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self")]
 
+        turn = read_turn(clean_q)
         relationship = ""
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
-            relationship = self.relationships.hint(person, principal_id, clean_q)
+            relationship = self.relationships.hint(person, principal_id, turn)
         compiled = self._compile_context(
             address=address,
             relationship=relationship,
+            hold_style=turn.no_phrases,
             runtime_mode=runtime_mode,
             audience=audience,
             budget_tokens=budget_tokens,
@@ -405,6 +408,7 @@ class RecallService:
         *,
         address: str | None,
         relationship: str,
+        hold_style: bool,
         runtime_mode: Literal["eco", "deep"],
         audience: Audience,
         budget_tokens: int,
@@ -446,7 +450,7 @@ class RecallService:
 
         # Treat the current version as a stylistic preference, not a fixed script.
         style = (soul_info or {}).get("persona", {}).get("speaking_style")
-        if mods.get("persona_facets") and isinstance(style, str) and style.strip():
+        if not hold_style and mods.get("persona_facets") and isinstance(style, str) and style.strip():
             push("speaking_style", "表达偏好（随语境自然调整）", style.strip()[:320], 1)
 
         # 1. Soul Affect & Impression (only if module enabled, strictly isolated!)

@@ -222,3 +222,75 @@ def test_multi_message_import_rolls_back_on_failure(pair, monkeypatch):
         )
     assert not a.events.list_batches() and not a.events.list_sessions()
     assert a.relationships.get(a.owner_id, sid)["messages"] == 0
+
+
+@pytest.mark.parametrize(
+    ("query", "wanted"),
+    [
+        ("这会儿我想先说完", "听完"),
+        ("心情很差，别给建议", "听完"),
+        ("我想自己来，这次给我点空间", "空间"),
+        ("I'd like to try on my own. Give me some space.", "空间"),
+        ("Let me finish, please.", "听完"),
+        ("Just listen, no advice.", "听完"),
+        ("我有个新点子，一步一步想清楚了，先听我说完", "听完"),
+    ],
+)
+def test_current_boundaries_suppress_conflicting_habits_and_prompts_for_one_turn(pair, query, wanted):
+    a, sid, c, url = pair
+    log(a, sid, ["说话自然点", "随意点", "带点新思路", "想听点新点子"])
+    voice = {"tone": "playful", "initiative": "idea", "phrases": ["嘿嘿"], "avoid": ["亲爱的"]}
+    a.characters.update_persona(sid, {"speaking_style": "每句都带笑声"})
+    a.relationships.edit(a.owner_id, sid, Correction(revision=0, voice=voice))
+    before = c.get(url).json()
+    preview = c.post(url + "/preview", json={"query": query, "voice": voice}).json()
+    context = a.recall_grouped(sid, query, include_history=False)["compiled_context"]["text"]
+    for result in (context, json.dumps(preview, ensure_ascii=False)):
+        assert wanted in result and "亲爱的" in result
+        assert all(s not in result for s in ["嘿嘿", "开个小玩笑", "补充一个新点子", "不同的角度", "每句都带笑声"])
+    assert before == c.get(url).json()
+    assert "嘿嘿" in hint(a, sid, "我们接着聊") and "小玩笑" in hint(a, sid, "我们接着聊")
+
+
+def test_relaxing_formality_is_not_a_request_for_formality(pair):
+    a, sid, _, _ = pair
+    voice = {"tone": "playful", "initiative": "opinion", "phrases": ["不急"]}
+    a.relationships.edit(a.owner_id, sid, Correction(revision=0, voice=voice))
+    relaxed = hint(a, sid, "别太正式，轻松点")
+    assert "收起玩笑" not in relaxed and "不急" in relaxed
+    assert "不急" not in hint(a, sid, "请正式一点")
+    assert "判断" not in hint(a, sid, "我现在不想听不同意见")
+    assert "听完" not in hint(a, sid, "别只听我说完，也说说你自己的感受")
+    assert "不急" not in hint(a, sid, "别再说不急了")
+
+
+def test_playground_replies_prevent_repeating_a_phrase_in_the_next_session(pair, monkeypatch):
+    from types import SimpleNamespace
+
+    a, sid, _, _ = pair
+    a.relationships.edit(a.owner_id, sid, Correction(revision=0, voice={"phrases": ["看这里"]}))
+    monkeypatch.setattr(a.gateway, "is_configured", lambda role: role == "chat")
+    monkeypatch.setattr(a.gateway, "chat", lambda *args, **kwargs: SimpleNamespace(content="看这里，我们可以用蓝色。"))
+    assert "看这里" in hint(a, sid, "想想颜色")
+    a.simulate_soul_turn(sid, "你怎么看颜色", mode="eco", commit_turn=True)
+    # Three user-only messages in a fresh session do not erase the last actual reply.
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    a.log_realtime_events(
+        platform="test", principal_id=sid, audience="dm", external_session_id="later",
+        events=[EventIn("user", text, (now + timedelta(minutes=i)).isoformat(), sender_principal_id=a.owner_id)
+                for i, text in enumerate(["再聊几句", "现在聊别的", "之前的方案"], 1)],
+    )
+    assert a.relationships.get(a.owner_id, sid)["messages"] == 4
+    assert "看这里" not in hint(a, sid, "可以继续了")
+    message = a.db.query_one("SELECT sender_principal_id FROM raw_events WHERE role='assistant'")
+    assert message[0] == sid
+
+
+def test_local_simulation_does_not_archive_diagnostics_as_a_reply(pair):
+    a, sid, _, _ = pair
+    res = a.simulate_soul_turn(sid, "这次先从例子开始", use_llm=False, mode="eco", commit_turn=True)
+    assert res["generated_by"] == "dry_run" and res["reply"]
+    events = list(a.db.query("SELECT role,content FROM raw_events"))
+    assert [tuple(r) for r in events] == [("user", "这次先从例子开始")]

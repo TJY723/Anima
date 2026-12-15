@@ -205,8 +205,8 @@ class SoulSimulateRequest(SenderContext):
     audience: Literal["dm", "group", "public"] = "dm"
     channel_label: str = ""
     mode: Literal["auto", "eco", "fast", "deep"] = "auto"
-    use_llm: bool = True
-    commit_turn: bool = False
+    use_llm: bool = Field(False, strict=True)
+    commit_turn: bool = Field(False, strict=True)
 
 
 class ProjectNamespaceCreate(BaseModel):

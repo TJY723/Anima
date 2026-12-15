@@ -13,7 +13,7 @@ from typing import Any, Iterable, Literal
 import httpx
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PermissionDenied, PolicyViolation
+from anima.core.errors import AnimaError, NotFound, PermissionDenied, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.lock import DirectoryLock
 from anima.core.secrets import SecretStore, default_secret_store
@@ -269,6 +269,7 @@ class Anima:
             raise PolicyViolation("体验消息不能为空")
         if commit_turn and sender_external_id is not None:
             raise PolicyViolation("账号预览不会写入真实对话")
+        role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
         rec = self.recall.recall(
             soul_id,
             clean_msg,
@@ -280,6 +281,8 @@ class Anima:
             include_knowledge=True,
             include_history=True,
             rehearse=commit_turn,
+            local_only=not use_llm or role_used is None,
+            log_access=commit_turn or (use_llm and role_used is not None),
         )
         compiled = rec["compiled_context"]
         meta = rec["meta"]
@@ -290,7 +293,6 @@ class Anima:
 
         reply = ""
         generated_by = "dry_run"
-        role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
         if use_llm and role_used:
             sys_prompt = (
                 f"你是 Anima 中的独立灵魂「{soul['name']}」。请结合自己的表达习惯、当前情境与用户的这句话自然回应。"
@@ -307,8 +309,12 @@ class Anima:
                 reply = res.content.strip()
                 if reply:
                     generated_by = "llm"
-            except Exception as exc:
-                meta.setdefault("notes", []).append(f"对话模型调用失败（{exc}），已降级为本地状态预演")
+                else:
+                    meta.setdefault("notes", []).append("模型没有返回文字，以下只展示记忆检查结果。")
+            except AnimaError as exc:
+                meta.setdefault("notes", []).append(f"没有取得模型回复（{exc}），以下只展示记忆检查结果。")
+        elif use_llm:
+            meta.setdefault("notes", []).append("尚未设置对话模型，以下只展示记忆检查结果。")
 
         if not reply:
             mems_cnt = len(rec["memories"])
@@ -317,7 +323,7 @@ class Anima:
             woken = meta.get("woken_count", 0)
             will_goals = [g["title"] for g in (soul.get("will") or {}).get("goals", []) if g.get("status") == "active"]
             parts = [
-                f"[{soul['name']} · 本地推演模式（未调用外部对话模型）]",
+                f"[{soul['name']} · 记忆检查结果]",
                 f"• 触发运行模式：{meta['runtime_mode']}（{'自动升档：' + meta['escalation_reason'] if meta.get('auto_escalated') else '按设定运行'}），预算 {compiled['estimated_tokens']}/{compiled['budget_tokens']} tokens",
                 f"• 受众场景：{audience}（{'已屏蔽 ' + str(blocked) + ' 条私密记忆' if blocked else '当前场景允许全部已授权记忆'}）",
                 f"• 实际召回：记忆 {mems_cnt} 条（唤醒沉睡 {woken} 条）、知识 {kb_cnt} 段、跨群历史 {len(rec['history'])} 段",

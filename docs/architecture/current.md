@@ -52,6 +52,8 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 4. [召回](../../src/anima/core/services/recall.py)先检查权限和场合，再构建允许使用的记忆、知识和历史片段。节能模式使用本地检索。深度模式能使用已配置的向量模型和重排接口。返回给应用的上下文不会自动变成最终回答。
 5. [模型网关](../../src/anima/core/services/gateway.py)统一选择接口、模型用途和预算，记录外发元数据。密钥与数据库分开保存。更换目标地址或协议需要重新指定密钥或显式清空。
 
+管理接口 `POST /api/souls/{sid}/simulate` 默认使用 `use_llm=false` 和 `commit_turn=false`。本地预演允许在本机查找沉睡记忆，跳过对话、向量、重排调用和会话写入。显式要求保存时，原始发言仍按自动整理设置处理。只有 `generated_by=llm` 表示模型生成了回复，`dry_run` 提供本地检查结果。
+
 ## 编辑、刷新与恢复
 
 - 所有者通过 `POST /api/memories/batch` 提交操作及一组 `{id, revision}`，单批上限 200。冲突会中止整批。合并记录保留撤销所需的版本引用。清除一条记忆不会自动抹去原始对话。

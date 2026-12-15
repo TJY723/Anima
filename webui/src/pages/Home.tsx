@@ -6,8 +6,6 @@ import {
   Brain,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   CloudFog,
   Compass,
   Heart,
@@ -21,14 +19,13 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
-  Send,
   ShieldCheck,
   ShieldOff,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
-  UserRound,
+  Feather,
   X,
   Zap,
 } from "lucide-react";
@@ -43,11 +40,11 @@ import {
   type Audience,
   type CoreValueItem,
   type Memory,
-  type SimulateResult,
   type SoulGoal,
   type SoulProfile,
 } from "../api";
 import { useApp } from "../store";
+import Playground from "./Playground";
 import SoulPackage from "./SoulPackage";
 import { Empty, ErrorNote, Tag, useAction } from "../bits";
 import { MOOD_PRESETS, clarityStateOf, fmtRel, fmtTime, kindLabel, memDate, platformLabel, tone } from "../labels";
@@ -81,7 +78,7 @@ function memoryScopeBadge(m: Memory, globalNsId: string): { label: string; color
     return { label: "私密心事", color: "yellow" };
   }
   if (m.namespace_id === globalNsId || m.namespace_kind === "global") {
-    return { label: "公共名片", color: "blue" };
+    return { label: "关于我", color: "blue" };
   }
   if (m.namespace_kind === "project") {
     return { label: "项目共享", color: "green" };
@@ -138,14 +135,6 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     detail: "",
   });
 
-  /* Built-in Playground state */
-  const [pgAudience, setPgAudience] = useState<Audience>("dm");
-  const [pgMode, setPgMode] = useState<"auto" | "eco" | "deep">("auto");
-  const [pgCommit, setPgCommit] = useState(false);
-  const [pgInput, setPgInput] = useState("");
-  const [pgHistory, setPgHistory] = useState<{ q: string; res: SimulateResult }[]>([]);
-  const [showRawContext, setShowRawContext] = useState(false);
-
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const act = useAction();
 
@@ -177,8 +166,6 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
       setAddingGoal(false);
       setAddingChannel(false);
       setClarity("all");
-      setPgHistory([]);
-      setShowRawContext(false);
       void fetchSoulDetail(selectedId);
     } else {
       setDetail(null);
@@ -300,7 +287,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     const updated = await act.run(() => api.patch<SoulProfile>(`/souls/${soul.id}`, { share_global: share }));
     if (updated) {
       setDetail(updated);
-      toast(share ? `已允许「${soul.name}」读取我的基础名片` : `已收回「${soul.name}」对基础名片的读取权`);
+      toast(share ? `已允许「${soul.name}」读取「关于我」` : `已收回「${soul.name}」对「关于我」的读取权`);
       await reload();
     }
   };
@@ -477,28 +464,6 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     }
   };
 
-  const sendPlayground = async (overrideMsg?: string, overrideAudience?: Audience, overrideMode?: "auto" | "eco" | "deep") => {
-    if (!soul) return;
-    const msg = (overrideMsg ?? pgInput).trim();
-    if (!msg) return;
-    const targetAud = overrideAudience ?? pgAudience;
-    const targetMode = overrideMode ?? pgMode;
-    const res = await act.run(() =>
-      api.post<SimulateResult>(`/souls/${soul.id}/simulate`, {
-        message: msg,
-        audience: targetAud,
-        mode: targetMode,
-        use_llm: true,
-        commit_turn: pgCommit,
-      }),
-    );
-    if (res) {
-      setPgHistory((prev) => [...prev, { q: msg, res }]);
-      if (!overrideMsg) setPgInput("");
-      if (pgCommit) void reload();
-    }
-  };
-
   const handleImportAnima = async (file: File | undefined) => {
     if (!file) return;
     const up = await act.run(() => api.upload(file));
@@ -540,7 +505,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
               color: accent,
             }}
           >
-            {s.soul_type === "character" ? <UserRound className="size-4" /> : <Bot className="size-4" />}
+            {s.soul_type === "character" ? <Feather className="size-4" /> : <Bot className="size-4" />}
           </span>
           <div className="min-w-0">
             <div className="truncate text-[15px] font-medium text-foreground">{s.name}</div>
@@ -554,13 +519,13 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     );
   };
 
-  const latestPg = pgHistory[pgHistory.length - 1]?.res ?? null;
   const activeGoals = (soul?.will?.goals || []).filter((g) => g.status === "active");
 
   return (
-    <div className="mx-auto grid w-full max-w-[1280px] gap-6 px-4 pb-24 pt-6 md:px-7 lg:grid-cols-[276px_minmax(0,1fr)]">
+    <div className={cn("mx-auto grid w-full max-w-[1280px] px-3 pb-24 md:px-7 lg:grid-cols-[276px_minmax(0,1fr)]",
+      tab === "playground" ? "gap-3 pt-3 lg:gap-6 lg:pt-5" : "gap-6 pt-6")}>
       {/* LEFT SIDEBAR */}
-      <aside className="flex flex-col gap-4">
+      <aside className="flex min-w-0 flex-col gap-4 max-lg:order-2">
         <div className="surface-card rounded-2xl border p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[13.5px] font-semibold text-foreground">我的伙伴与助手</span>
@@ -678,7 +643,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                 <span className="grid size-7 place-items-center rounded-lg bg-primary/12 text-primary">
                   <ShieldCheck className="size-4" />
                 </span>
-                我的基础名片
+                「关于我」
               </span>
               <span className="rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">
                 {ownerCardMems.length} 条
@@ -700,7 +665,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
             <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
               <div>
                 <Tag color="blue">跨助手可授权共享</Tag>
-                <h1 className="mt-2 text-[24px] font-semibold">我的基础名片</h1>
+                <h1 className="mt-2 text-[24px] font-semibold">「关于我」</h1>
                 <p className="mt-1 text-[14px] text-muted-foreground">
                   记录希望在授权后共享给不同助手的客观信息（如过敏源、作息、常用语言）。未获许可的助手完全无法看到。
                 </p>
@@ -717,7 +682,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
             )}
             <div className="mt-5 flex flex-col divide-y">
               {ownerCardMems.length === 0 ? (
-                <Empty title="基础名片还是空的">写下第一条基础偏好，以后切换不同工具或角色都无需重复自我介绍。</Empty>
+                <Empty title="还没有记录关于你的事">写下第一条基础偏好，以后切换不同工具或角色都无需重复自我介绍。</Empty>
               ) : (
                 ownerCardMems.slice(0, visible).map((m) => (
                   <div key={m.id} className="flex items-start justify-between gap-4 py-3.5">
@@ -739,10 +704,9 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
         ) : !soul ? (
           <Empty title="欢迎使用 Anima">在左侧新建你的第一个个人助手或数字伙伴，无需任何外部配置即可开始体验。</Empty>
         ) : (
-          <div className="flex flex-col gap-5">
-            {/* HERO CARD */}
-            <section className="surface-card rounded-2xl border p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-3 lg:gap-4">
+            <section className={cn("surface-card rounded-2xl border", tab === "playground" ? "p-2 sm:p-3" : "p-4 sm:p-6")}>
+              {tab !== "playground" && <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex min-w-0 items-start gap-4">
                   <span
                     className="grid size-14 shrink-0 place-items-center rounded-2xl border"
@@ -752,11 +716,11 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                       color: soulAccent(soul),
                     }}
                   >
-                    {soul.soul_type === "character" ? <UserRound className="size-6" /> : <Bot className="size-6" />}
+                    {soul.soul_type === "character" ? <Feather className="size-6" /> : <Bot className="size-6" />}
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h1 className="text-[24px] font-semibold leading-tight text-foreground">{soul.name}</h1>
+                      <h1 className="text-[24px] font-semibold leading-tight text-foreground [overflow-wrap:anywhere]">{soul.name}</h1>
                       <Tag color={soul.soul_type === "character" ? "pink" : "green"}>{presetLabel(soul.preset)}</Tag>
                       <button className="inline-flex items-center gap-0.5 text-[12.5px] text-muted-foreground hover:text-primary"
                         onClick={() => go(`people/${soul.id}`)}>
@@ -791,11 +755,10 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                     <MessageSquareText className="size-4" />跟 TA 聊一句
                   </Button>
                 </div>
-              </div>
+              </div>}
 
-              {/* Clean Tab Navigation & Compact Mode Controls */}
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                <div className="flex flex-wrap gap-1.5" role="tablist">
+              <div className={cn("flex flex-wrap items-center justify-between gap-3", tab !== "playground" && "mt-5 border-t pt-4")}>
+                <div className="flex w-full flex-wrap justify-between gap-0.5 sm:w-auto sm:gap-1.5" role="tablist">
                   {[
                     { id: "memory" as const, label: "记忆", Icon: Sparkles, show: true },
                     { id: "playground" as const, label: "试聊", Icon: MessageSquareText, show: true },
@@ -811,19 +774,19 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                         aria-selected={tab === t.id}
                         onClick={() => setTab(t.id)}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition-colors",
+                          "inline-flex items-center gap-1.5 rounded-full px-1.5 py-2 text-[12px] font-medium transition-colors sm:px-4 sm:text-[13.5px]",
                           tab === t.id
                             ? "bg-primary/12 text-primary"
                             : "text-muted-foreground hover:bg-muted hover:text-foreground",
                         )}
                       >
-                        <t.Icon className="size-3.5" />
+                        <t.Icon className="hidden size-3.5 sm:block" />
                         {t.label}
                       </button>
                     ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                {tab !== "playground" && <div className="flex flex-wrap items-center gap-3">
                   <div className="inline-flex rounded-full border bg-muted/60 p-0.5 text-[12px]">
                     <button
                       type="button"
@@ -851,10 +814,10 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
 
                   <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
                     {soul.share_global ? <ShieldCheck className="size-3.5 text-primary" /> : <ShieldOff className="size-3.5 text-faint" />}
-                    <span>共享名片</span>
+                    <span>可读「关于我」</span>
                     <Switch checked={soul.share_global} onCheckedChange={(v) => void toggleShareGlobal(v)} />
                   </label>
-                </div>
+                </div>}
               </div>
             </section>
 
@@ -1101,171 +1064,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
             )}
 
             {/* ================= TAB 2: PLAYGROUND ================= */}
-            {tab === "playground" && (
-              <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                <section className="surface-card flex flex-col rounded-2xl border p-5">
-                  <div className="border-b pb-3.5">
-                    <h2 className="text-[17px] font-semibold">和「{soul.name}」试聊几句</h2>
-                    <p className="mt-0.5 text-[13px] text-muted-foreground">
-                      选择私聊并打开「保存本次对话」，这位伙伴就能逐渐了解你。默认只试聊，不会记住。
-                    </p>
-                  </div>
-
-                  <div className="mt-3.5 flex flex-wrap items-center gap-2.5 text-[12.5px]">
-                    <Select value={pgAudience} onValueChange={(v) => setPgAudience(v as Audience)}>
-                      <SelectTrigger className="h-9 min-w-[152px] bg-card"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="dm">场景：私聊</SelectItem>
-                        <SelectItem value="group">场景：群聊</SelectItem>
-                        <SelectItem value="public">场景：公开场合</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Select value={pgMode} onValueChange={(v) => setPgMode(v as "auto" | "eco" | "deep")}>
-                      <SelectTrigger className="h-9 min-w-[172px] bg-card"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="auto">模式：智能切换</SelectItem>
-                        <SelectItem value="eco">模式：快速省流</SelectItem>
-                        <SelectItem value="deep">模式：深度回忆</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <label className="ml-auto flex cursor-pointer items-center gap-2 text-muted-foreground">
-                      <Switch checked={pgCommit} onCheckedChange={setPgCommit} />
-                      <span>保存本次对话</span>
-                    </label>
-                  </div>
-                  <button type="button" className="mt-3 self-start text-sm text-primary hover:underline"
-                    onClick={() => go("people/" + soul.id)}>查看这位伙伴对我的印象与态度 →</button>
-
-                  <div className="mt-4 flex min-h-[280px] flex-1 flex-col gap-3 rounded-xl border bg-muted/35 p-4">
-                    {pgHistory.length === 0 ? (
-                      <div className="m-auto flex max-w-[400px] flex-col items-center gap-3 text-center">
-                        <p className="text-[13.5px] leading-relaxed text-muted-foreground">
-                          随时发一句话试试，也可以点下方快捷体验按钮，看隐私保护与沉睡记忆唤醒效果：
-                        </p>
-                        <div className="flex flex-col gap-2 w-full">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-auto justify-between bg-card px-3.5 py-2 text-left text-[13px]"
-                            disabled={act.busy}
-                            onClick={() => {
-                              setPgAudience("group");
-                              setPgMode("auto");
-                              void sendPlayground("桂花拿铁", "group", "auto");
-                            }}
-                          >
-                            <span>切到「群聊」测试隐私保护（问桂花拿铁）</span>
-                            <ArrowRight className="size-3.5 shrink-0 text-primary" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-auto justify-between bg-card px-3.5 py-2 text-left text-[13px]"
-                            disabled={act.busy}
-                            onClick={() => void sendPlayground("还记得上次那杯桂花拿铁吗？")}
-                          >
-                            <span>问问「上次那杯桂花拿铁怎么样？」</span>
-                            <ArrowRight className="size-3.5 shrink-0 text-primary" />
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      pgHistory.map((item, idx) => (
-                        <div key={idx} className="flex flex-col gap-2">
-                          <div className="self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-[14px] text-primary-foreground">
-                            {item.q}
-                          </div>
-                          <div className="self-start whitespace-pre-wrap rounded-2xl rounded-bl-sm border bg-card px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-2xs">
-                            {item.res.reply}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void sendPlayground();
-                    }}
-                    className="mt-3 flex gap-2"
-                  >
-                    <Input
-                      value={pgInput}
-                      onChange={(e) => setPgInput(e.target.value)}
-                      placeholder={`跟 ${soul.name} 说一句……`}
-                      className="h-10 bg-card text-[14px]"
-                    />
-                    <Button size="sm" type="submit" className="h-10 shrink-0 px-4" disabled={act.busy || !pgInput.trim()}>
-                      <Send className="size-3.5" />发送
-                    </Button>
-                  </form>
-                </section>
-
-                {/* Plain-language Behind-the-scenes Panel */}
-                <section className="surface-card rounded-2xl border p-5">
-                  <h2 className="text-[17px] font-semibold">背后是怎么运作的</h2>
-                  {!latestPg ? (
-                    <p className="mt-3 text-[13.5px] leading-relaxed text-muted-foreground">
-                      发出一句话后，这里会用大白话告诉你：这次是否拦截了私密心事、是快速模式还是深度唤醒，以及参考了哪些记忆。
-                    </p>
-                  ) : (
-                    <div className="mt-4 flex flex-col gap-3">
-                      <div
-                        className={cn(
-                          "rounded-xl border p-3.5",
-                          latestPg.decision.blocked_private_count > 0
-                            ? "border-[#156358]/25 bg-[#e0f3ee]/70 dark:border-[#7fd6ca]/25 dark:bg-[#7fd6ca]/10"
-                            : "bg-muted/40",
-                        )}
-                      >
-                        <div className="flex items-center gap-2 text-[13.5px] font-medium text-foreground">
-                          <ShieldCheck className="size-4 text-primary" />
-                          {latestPg.decision.blocked_private_count > 0
-                            ? `群聊隐私保护：已自动藏起 ${latestPg.decision.blocked_private_count} 条私密心事`
-                            : latestPg.audience === "dm"
-                              ? "私聊场景：个人私密心事正常可用"
-                              : "当前群聊/公开场合没有需要隐藏的私密记录"}
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl border bg-primary/[0.06] p-3.5">
-                        <div className="flex items-center justify-between gap-2 text-[13.5px] font-medium text-foreground">
-                          <span className="flex items-center gap-2">
-                            {latestPg.runtime_mode === "deep" ? <Brain className="size-4 text-primary" /> : <Zap className="size-4 text-primary" />}
-                            {latestPg.runtime_mode === "deep" ? "深度回忆模式" : "快速省流模式"}
-                            {latestPg.decision.auto_escalated && <Tag color="blue">自动切换</Tag>}
-                          </span>
-                          <span className="font-mono text-[12px] text-muted-foreground">{latestPg.meta.latency_ms} ms</span>
-                        </div>
-                        <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-                          {latestPg.decision.escalation_reason ||
-                            `参考了 ${latestPg.memories.length} 条记忆，共使用 ${latestPg.compiled_context.estimated_tokens} 个 token 片段。`}
-                          {latestPg.decision.woken_count > 0 && `（新唤醒 ${latestPg.decision.woken_count} 条沉睡记忆）`}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowRawContext((v) => !v)}
-                        className="mt-1 inline-flex items-center justify-between rounded-xl border px-3.5 py-2 text-[12.5px] text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                      >
-                        <span>查看发给模型的完整上下文（进阶）</span>
-                        {showRawContext ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-                      </button>
-
-                      {showRawContext && (
-                        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded-xl border bg-muted/40 p-3 font-sans text-[12.5px] leading-relaxed text-foreground">
-                          {latestPg.compiled_context.text || "（当前无可注入上下文）"}
-                        </pre>
-                      )}
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
+            {tab === "playground" && <Playground key={soul.id} soul={soul}/>}
 
             {/* ================= TAB 3: PERSONALITY, GOALS & CHANNELS ================= */}
             {tab === "personality" && hasPersonalityModules && (

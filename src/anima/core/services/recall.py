@@ -125,6 +125,8 @@ class RecallService:
         knowledge_limit: int = 6,
         history_limit: int = 4,
         rehearse: bool = False,
+        local_only: bool = False,
+        log_access: bool = True,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         clean_q = (query or "").strip()
@@ -197,7 +199,7 @@ class RecallService:
             runtime_mode = "eco"
 
         use_deep = runtime_mode == "deep"
-        if use_deep:
+        if use_deep and not local_only:
             policy = self.gateway.get_policy()
             budget = int(policy.get("daily_token_budget") or 0)
             if budget > 0 and self.gateway.tokens_used_today()["total_tokens"] >= budget:
@@ -211,8 +213,8 @@ class RecallService:
 
         # 1. Optional query embedding in Deep mode
         query_vec = None
-        emb_cfg = self.gateway.get_role("embedding")
-        if use_deep and clean_q:
+        emb_cfg = None if local_only else self.gateway.get_role("embedding")
+        if use_deep and clean_q and not local_only:
             if emb_cfg:
                 query_vec = self.vectors.embed_query(clean_q)
                 if query_vec is None:
@@ -289,9 +291,9 @@ class RecallService:
             hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit)
 
         # 6. Deep mode Rerank API across memories + knowledge + history
-        rerank_cfg = self.gateway.get_role("rerank")
+        rerank_cfg = None if local_only else self.gateway.get_role("rerank")
         rerank_used = False
-        if use_deep and clean_q:
+        if use_deep and clean_q and not local_only:
             if rerank_cfg:
                 try:
                     mem_hits, kb_hits, hist_hits = self._rerank_all(clean_q, mem_hits, kb_hits, hist_hits)
@@ -345,7 +347,8 @@ class RecallService:
             dormant_skipped=dormant_skipped,
         )
 
-        self.memories.log_recall(principal_id, mem_hits)
+        if log_access:
+            self.memories.log_recall(principal_id, mem_hits)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         return {
             "mode": mode,

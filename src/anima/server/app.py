@@ -42,7 +42,7 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import memory_feed
+from anima.core.services import astrbot, memory_feed
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
@@ -638,6 +638,37 @@ def create_app(
     def set_locks(cid: str, body: Locks):
         jr.characters.set_locked_fields(cid, body.fields)
         return get_character(cid)
+
+    # ---------- Private AstrBot connections. Never accept a manager or general MCP token.
+    bridge = astrbot.AstrBotLinks(jr)
+
+    @app.get("/api/astrbot/links")
+    def astrbot_links():
+        return bridge.list_active()
+
+    @app.post("/api/astrbot/links", status_code=201)
+    def grant_astrbot(body: astrbot.Grant):
+        if preview:
+            raise PermissionDenied("独立试用不会连接机器人")
+        return bridge.create(body)
+
+    def bridge_auth(request: Request) -> tuple[str, str]:
+        return request.state.token_principal["id"], extract_bearer(request) or ""
+
+    @app.get("/api/v1/astrbot/status")
+    def astrbot_status(request: Request):
+        return bridge.status(*bridge_auth(request))
+
+    @app.post("/api/v1/astrbot/recall")
+    def astrbot_recall(request: Request, body: astrbot.Inquiry):
+        return bridge.recall(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/capture", status_code=201)
+    def astrbot_capture(request: Request, body: astrbot.CompletedTurn):
+        result = bridge.capture(*bridge_auth(request), body)
+        if worker and result["inserted"]:
+            worker.wake()
+        return result
 
     # ---------- agents, plugins & revocable tokens
 

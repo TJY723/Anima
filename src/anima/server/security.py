@@ -105,7 +105,7 @@ def _reject(status: int, error: str, message: str) -> JSONResponse:
 
 class LocalOnlyGuard(BaseHTTPMiddleware):
     def __init__(self, app, *, access: OwnerAccess, allow_remote: bool = False,
-                 verify_app_token: Callable[[str], dict | None] | None = None) -> None:
+                 verify_app_token: Callable[..., dict | None] | None = None) -> None:
         super().__init__(app)
         self.allow_remote = allow_remote
         self.access = access
@@ -136,9 +136,12 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
             # The explicit application credential always wins. There is no fallback to owner
             # on an expired connection, even when the caller also presents a browser session.
             bearer = extract_bearer(request)
-            if bearer and bearer.startswith("anm_") and self.verify_app_token:
+            bridge = path.startswith("/api/v1/astrbot/")
+            if bearer and self.verify_app_token and bearer.startswith("anb_" if bridge else "anm_"):
                 # A large transaction may hold the database lock. Keep the owner UI responsive.
-                request.state.token_principal = await asyncio.to_thread(self.verify_app_token, bearer)
+                request.state.token_principal = await asyncio.to_thread(self.verify_app_token, bearer, astrbot=bridge)
+            if bridge and not request.state.token_principal:
+                return _reject(401, "unauthorized", "需要有效的 AstrBot 专属连接")
             if request.state.token_principal:
                 if path != "/mcp" and not path.startswith("/api/v1/"):
                     return _reject(401 if self.allow_remote else 403, "forbidden", "应用令牌不能访问管理界面")

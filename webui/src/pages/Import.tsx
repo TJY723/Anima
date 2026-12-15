@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Batch, type ImportPreview, type ImportResult } from "../api";
+import { LiveProgress } from "../components/MemoryProgress";
 import { useApp } from "../store";
 import { Callout, ErrorNote, H2, Loading, Page, Tag, mono, useAction } from "../bits";
 import { FORMAT, FORMAT_HINT, ROLE, fmtSize, fmtTime } from "../labels";
 
 type Upload = { upload_id: string; filename: string; size: number };
-const STEPS = ["选择文件", "核对说话人", "完成"];
+const STEPS = ["选择文件", "核对说话人", "保存原文"];
 
 export default function Import() {
   const { reload, chars, overview, go } = useApp();
@@ -45,25 +46,22 @@ export default function Import() {
           <span className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
             {Object.entries(FORMAT).map(([k, v]) => <span key={k}>{v}：{FORMAT_HINT[k]}</span>)}
           </span>
-          <span className="text-[12px] text-faint">文件只上传到这台电脑上的Anima服务，不经过任何外部网络。</span>
+          <span className="text-[12px] text-faint">确认前只在 Anima 中预览。启用云端自动整理后，模型服务商将收到待整理内容。</span>
         </label>
       )}
       <ErrorNote error={act.error} />
       {step === 1 && upload && <Wizard upload={upload} onCancel={() => setUpload(null)} onDone={(r) => { setResult(r); setUpload(null); void loadBatches(); void reload(); }} />}
       {step === 2 && result && (
         <div className="rounded-2xl border bg-card p-5">
-          <div className="text-[18px] font-light">导入完成</div>
+          <div className="text-[18px] font-light">原始对话已保存</div>
           <p className="mt-1.5 text-[14px] text-muted-foreground">{result.conversations} 段对话，新增 {result.inserted} 条消息，重复跳过 {result.duplicates} 条{result.skipped ? `，按设置跳过 ${result.skipped} 条` : ""}。</p>
           {result.warnings.map((w) => <Callout key={w} tone="yellow" className="mt-2">{w}</Callout>)}
-          <Callout tone="blue" className="mt-3">
-            {overview?.dreaming?.configured
-              ? overview.dreaming.policy.auto_extract && !overview.dreaming.policy.paused
-                ? "已加入后台提取队列；你也可以前往「梦境」立即整理并审阅候选记忆。"
-                : "已保存为原始记录；前往「梦境」即可一键提取结构化记忆。"
-              : "已保存为原始记录；配置模型接口后可在「梦境」自动提取长期记忆。"}
-          </Callout>
+          <LiveProgress />
+          {!overview?.dreaming?.configured && <Callout tone="blue" className="mt-3">
+            原文可以在时间线查看。配置模型后才能批量整理，也可以直接点「记一件事」。
+          </Callout>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => go("dream")}>去梦境整理记忆</Button>
+            <Button size="sm" onClick={() => go("dream")}>查看整理进度</Button>
             <Button size="sm" variant="outline" onClick={() => go(result.session_ids?.[0] ? `timeline/${result.session_ids[0]}` : "timeline")}>在时间线中查看</Button>
             <Button size="sm" variant="ghost" onClick={() => setResult(null)}>再导入一个</Button>
           </div>
@@ -110,12 +108,12 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
   );
 }
 
-function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel: () => void; onDone: (r: ImportResult) => void }) {
-  const { chars } = useApp();
+export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel: () => void; onDone: (r: ImportResult) => void }) {
+  const { chars, currentSoul, overview } = useApp();
   const [format, setFormat] = useState("");
   const [p, setP] = useState<ImportPreview | null>(null);
   const [roles, setRoles] = useState<Record<string, string>>({});
-  const [charId, setCharId] = useState<string>(chars[0]?.id ?? "none");
+  const [charId, setCharId] = useState<string>(currentSoul?.soul_type === "character" ? currentSoul.id : "none");
   const pre = useAction();
   const act = useAction();
   useEffect(() => {
@@ -166,6 +164,8 @@ function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel: () => 
         </ul>
         {p.format === "text" && <p className="mt-2 text-[12.5px] text-faint">纯文本按“说话人：内容”拆分。如果某个“说话人”其实是正文里的冒号（例如“注意：…”），选“并入上一条”。</p>}
 
+        {overview.dreaming?.configured && overview.dreaming.policy.auto_extract && !overview.dreaming.policy.paused &&
+          <Callout tone="yellow" className="mt-3">导入后将自动把对话交给已配置的整理模型。若要仅保存原文，请先在设置中暂停自动整理。</Callout>}
         <H2 className="mt-7">归属角色</H2>
         <div className="flex flex-wrap items-center gap-3">
           <Select value={charId} onValueChange={setCharId}>

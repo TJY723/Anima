@@ -15,6 +15,8 @@ import { OverviewPage, SharedPage } from "./pages/Overview";
 import { personalMemories, matchProject } from "./lib/personal";
 import { useProjects } from "./lib/useProjects";
 import "./soul.css";
+import "./setup.css";
+import Setup, { setupState } from "./pages/Setup";
 import Memories from "./pages/Memories";
 import { MemoryPeek, NewMemory } from "./pages/Peek";
 import { CharacterList, CharacterPage } from "./pages/Characters";
@@ -45,6 +47,7 @@ const TOOLS = [
   { key: "timeline", label: "对话时间线", icon: <History /> },
   { key: "recall", label: "召回效果对比", icon: <ScanSearch /> },
   { key: "settings", label: "模型与备份设置", icon: <Settings2 /> },
+  { key: "setup", label: "新手引导", icon: <Flame /> },
 ];
 
 function Mark({ size = 34 }: { size?: number }) {
@@ -159,7 +162,7 @@ function CommandMenu() {
     else if (route.page === "memories") setAll(true);
   }, [cmd, route.page]);
   const query = term.trim().toLowerCase();
-  const pool = !cmd ? [] : all ? mems : personalMemories(mems, currentSoul, overview.global_namespace_id);
+  const pool = !cmd ? [] : all ? mems : personalMemories(mems, currentSoul, overview.global_namespace_id, true);
   const matches = pool.filter(m => m.content.toLowerCase().includes(query));
   const pick = (f: () => void) => { setCmd(false); f(); };
   useEffect(() => {
@@ -229,12 +232,22 @@ function Status() {
 }
 
 export default function App() {
-  const { route, ready, go, currentSoul: appSoul, error, reload } = useApp();
-  const key = route.page === "character" ? "c/" + route.id : route.page === "home"
+  const { route, ready, go, currentSoul: appSoul, error, reload, overview, souls } = useApp();
+  const [showIntro, setIntro] = useState<boolean>();
+  useEffect(() => {
+    if (ready && showIntro === undefined) {
+      const saved = setupState(overview.owner_id);
+      const first = !souls.length && !overview.stats.memories && !overview.stats.events;
+      setIntro(!location.hash && (saved ? saved !== "done" : first && !overview.remote_mode));
+    }
+  }, [ready, showIntro, overview, souls]);
+  const intro = route.page === "setup" || (showIntro && route.page === "overview" && !location.hash);
+  const key = intro ? "setup" : route.page === "character" ? "c/" + route.id : route.page === "home"
     ? ["workbench", route.soulId, route.playground, route.create].join("/") : route.page;
   const full = false;
   let body: ReactNode;
-  if (!ready) body = <Status />;
+  if (!ready || showIntro === undefined) body = <Status />;
+  else if (intro) body = <Setup onLeave={() => setIntro(false)} />;
   else switch (route.page) {
     case "overview": body = <OverviewPage />; break;
     case "shared": body = <SharedPage />; break;
@@ -263,7 +276,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={200}>
         <div className="anima-shell relative flex h-full flex-col">
-          <TopNav />
+          {!intro && showIntro !== undefined && <TopNav />}
           {ready && error && <div className="bg-card p-2 text-center text-sm text-destructive" role="alert">
             数据未能刷新 · {error} <button onClick={() => void reload()} className="underline">重试</button>
           </div>}
@@ -276,7 +289,7 @@ export default function App() {
             )}
           </main>
         </div>
-        {ready && <><CommandMenu /><MemoryPeek /><NewMemory /></>}
+        {ready && !intro && <><CommandMenu /><MemoryPeek /><NewMemory /></>}
         <Toaster position="bottom-left" />
       </TooltipProvider>
     </MotionConfig>

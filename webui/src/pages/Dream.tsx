@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Candidate, type ChangeSet, type DreamDashboard, type DreamRunResult, type Memory } from "../api";
+import { MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { useApp } from "../store";
 import { Callout, ErrorNote, H2, Loading, NsTag, Page, Tag, mono, useAction } from "../bits";
 import { EPISTEMIC, KIND, NS_KIND, TEMPORAL, fmtRel, fmtTime, fromDots, kindLabel, realmLabel, toDots } from "../labels";
@@ -15,6 +16,7 @@ const MOON = "#b9c3ff";
 
 export default function Dream() {
   const { reload, chars, namespaces, go, setPeek } = useApp();
+  const progress = useProgress();
   const [dash, setDash] = useState<DreamDashboard | null>(null);
   const [charFilter, setCharFilter] = useState<string>("all");
   const [idx, setIdx] = useState(0);
@@ -30,6 +32,15 @@ export default function Dream() {
   };
 
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (progress.data && !progress.data.running && !act.busy &&
+        (dash?.status.running || dash?.status.unread_events !== progress.data.remaining ||
+          dash?.status.pending_candidates !== progress.data.pending)) {
+      void load();
+      void reload();
+    }
+  }, [progress.data?.running, progress.data?.remaining, progress.data?.pending]);
 
   const runDream = async () => {
     const r = await act.run(() =>
@@ -87,11 +98,12 @@ export default function Dream() {
 
   return (
     <Page
-      title="梦境"
+      title="自动整理"
       desc={
-        status.policy.quiet_mode
-          ? "免打扰模式已开启：后台自动阅读新对话、静默入库并滚动更新摘要，只在出现冲突时问你。每轮整理都可一键整批退回。"
-          : "在后台阅读新导入的对话，把明确的事实归档入库，把推断与冲突留到醒来后由你决定。每一轮整理都生成变更集，可整批退回。"
+        !status.configured ? "原始对话已经保存在本机。选择整理模型后才能批量提取长期记忆，也可以直接手动记录。"
+          : status.policy.paused ? "已暂停后台整理。恢复后会从上次读到的位置继续。"
+          : !status.policy.auto_extract ? "自动提取已关闭，可以手动整理。每轮结果都可以查看和撤回。"
+          : "保持 Anima 运行，后台会分批整理对话。你可以核对新增记忆、处理冲突或撤回整轮结果。"
       }
       actions={
         <Button variant="outline" size="sm" onClick={() => go("settings")}>
@@ -99,6 +111,7 @@ export default function Dream() {
         </Button>
       }
     >
+      <MemoryProgress {...progress} />
       {/* Nightly arc panel — visual-language-v2 §7 */}
       <section className="relative overflow-hidden rounded-[18px] border bg-[#0b101b] px-6 pb-6 pt-5 text-[#e6ebf2] shadow-[inset_0_1px_0_rgba(255,255,255,.06)]">
         <div
@@ -158,7 +171,7 @@ export default function Dream() {
                 </Button>
                 <Button
                   size="sm"
-                  disabled={act.busy || status.unread_events === 0}
+                  disabled={act.busy || progress.data?.running || status.unread_events === 0}
                   onClick={() => void runDream()}
                   className="h-8 bg-[#b9c3ff] text-[#080d18] hover:bg-[#cdd4ff]"
                 >

@@ -482,6 +482,7 @@ export interface SoulProfile {
 }
 
 export interface Overview {
+  remote_mode: boolean;
   stats: Record<string, number>;
   owner_id: string;
   global_namespace_id: string;

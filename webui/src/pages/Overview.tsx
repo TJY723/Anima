@@ -35,13 +35,13 @@ function usePersonalNotes() {
     return () => window.removeEventListener("focus", refresh);
   }, [reload]);
   return useMemo(
-    () => personalMemories(mems, currentSoul, overview.global_namespace_id),
+    () => personalMemories(mems, currentSoul, overview.global_namespace_id, true),
     [mems, currentSoul, overview],
   );
 }
 
 function NoteRow({ note }: { note: Memory }) {
-  const { setPeek } = useApp();
+  const { setPeek, overview } = useApp();
   const Icon =
     note.kind === "preference" ? Feather : ["relationship", "address"].includes(note.kind) ? AtSign : BookOpen;
   return (
@@ -51,7 +51,7 @@ function NoteRow({ note }: { note: Memory }) {
       </span>
       <span className="note-body">
         <span>
-          {kindLabel(note.kind)}
+          {note.namespace_id === overview.global_namespace_id ? "关于我" : "专属"} · {kindLabel(note.kind)}
           <time dateTime={note.updated_at} title={fmtTime(note.updated_at)}>
             {fmtRel(note.updated_at)}
           </time>
@@ -262,7 +262,7 @@ export function OverviewPage() {
       <footer className="soul-wrap front-foot">
         <span>
           <LockKeyhole />
-          {soul ? "当前灵魂的个人记忆" : "关于我的记忆"}
+          {soul?.share_global ? "当前灵魂的专属记忆和已授权的「关于我」" : soul ? "当前灵魂的专属记忆" : "关于我的记忆"}
         </span>
         <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
           灵魂工作台

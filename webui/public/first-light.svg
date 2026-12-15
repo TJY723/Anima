@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 540" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0.16" y2="1">
+      <stop stop-color="#1b3260"/><stop offset=".47" stop-color="#526ba6"/>
+      <stop offset=".72" stop-color="#bec9f4"/><stop offset=".81" stop-color="#cedbf9"/><stop offset="1" stop-color="#6077bb"/>
+    </linearGradient>
+    <radialGradient id="dawn">
+      <stop stop-color="#fff"/><stop offset=".38" stop-color="#e7f1ff"/>
+      <stop offset=".62" stop-color="#b9cdff" stop-opacity=".73"/><stop offset="1" stop-color="#849bef" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridge" x2=".08" y2="1">
+      <stop stop-color="#6376b4"/><stop offset="1" stop-color="#e4ebff"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#bfcdf5"/><stop offset=".09" stop-color="#9dafdf"/>
+      <stop offset=".45" stop-color="#4b639b"/><stop offset="1" stop-color="#213766"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="spark" d="M0-9Q.6-.6 6 0Q.6.6 0 9Q-.6.6-6 0Q-.6-.6 0-9Z" fill="#fff"/>
+    <pattern id="dust" width="171" height="147" patternUnits="userSpaceOnUse">
+      <path d="M13 25h.4m34 41h.3m42 71h.1m67-89h.7M33 114h.1m60-26h.2m23-63h.3" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H440V540H0Z"/>
+  <circle cx="220" cy="215" r="225" fill="url(#dawn)"/>
+  <path fill="url(#dust)" opacity=".62" d="M0 0H440V395H0Z"/>
+  <g stroke="#eef5ff" stroke-width=".72" opacity=".72">
+    <circle cx="220" cy="215" r="122"/><circle cx="220" cy="215" r="140" stroke-dasharray="1 5"/>
+    <path d="M220 35V99m0 238v56M44 215h40m272 0h40M66 259a160 160 0 1 1 308 0" opacity=".7"/>
+    <ellipse cx="220" cy="215" rx="196" ry="72" transform="rotate(-33 220 215)" opacity=".69"/>
+    <path d="M59 215l6-8 6 8-6 8zM369 215l6-8 6 8-6 8zM220 42l7 13-7 13-7-13z"/>
+  </g>
+  <use href="#spark" x="220" y="55"/><use href="#spark" x="100" y="130"/><use href="#spark" x="364" y="103"/>
+  <use href="#spark" x="332" y="274"/><use href="#spark" x="96" y="312"/><use href="#spark" x="220" y="357"/>
+  <path d="M0 324L40 332 68 344 90 347 108 359 131 363 158 376 199 386 238 384 283 364 304 361 331 354 359 340 391 339 440 306V403H0Z" fill="url(#ridge)" opacity=".6"/>
+  <path d="M0 344L32 353 41 359 57 360 89 373 110 372 138 383 194 396H0ZM440 351L402 354 381 368 346 374 308 389 237 396H440Z" fill="url(#ridge)"/>
+  <path d="M0 361L34 373 77 385 104 386 149 397H0ZM440 366L424 374 358 391 330 392 294 398H440Z" fill="#5b6ea8"/>
+  <path d="M0 397H440V540H0Z" fill="url(#water)"/>
+  <path d="M0 397H440" stroke="white" opacity=".7"/>
+  <g stroke="url(#light)" stroke-linecap="round">
+    <path d="M130 398H302M190 400h63m-41 4h38m-68 2h49m-26 4h41m-55 4h41m-21 6h51m-76 3h38m-34 7h51m-19 8h41m-93 8h93m-51 9h37m-98 7h125" stroke-width="1.5"/>
+    <path d="M23 404h119m182 0h92m-119 8h100M85 417h60m-145 11h90m197 9h160m-400 12h91m180 4h83" opacity=".6"/>
+  </g>
+</svg>

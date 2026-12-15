@@ -23,6 +23,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult, type SoulCapsule } from "../api";
+import { useProgress } from "../components/MemoryProgress";
+import { connectionState } from "../lib/setup";
 import { useApp } from "../store";
 import { Callout, Empty, ErrorNote, H2, Page, mono, useAction } from "../bits";
 import { AGENT_CATEGORY, fmtRel, platformLabel } from "../labels";
@@ -37,6 +39,8 @@ export default function Connect() {
 
   const [capsuleScope, setCapsuleScope] = useState<string>("global");
   const [capsule, setCapsule] = useState<SoulCapsule | null>(null);
+  const { data: live } = useProgress();
+  const [sharing, setSharing] = useState<Record<string, boolean>>({});
   const [loadingCapsule, setLoadingCapsule] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -65,45 +69,36 @@ export default function Connect() {
     }
   }, []);
 
-  const loadCapsule = useCallback(
-    async (scope: string) => {
-      setLoadingCapsule(true);
-      try {
-        const res = await api.get<SoulCapsule>(
-          "/vessels/capsule",
-          scope === "global" ? { limit: 12 } : { principal_id: scope, limit: 12 },
-        );
-        setCapsule(res);
-      } catch {
-        setCapsule(null);
-      } finally {
-        setLoadingCapsule(false);
-      }
-    },
-    [],
-  );
-
   useEffect(() => {
     void loadVessels();
   }, [loadVessels]);
 
   useEffect(() => {
-    void loadCapsule(capsuleScope);
-  }, [capsuleScope, loadCapsule, overview.stats.memories]);
+    let current = true;
+    setLoadingCapsule(true);
+    setCapsule(null);
+    const params = capsuleScope === "global" ? { limit: 12 } : { principal_id: capsuleScope, limit: 12 };
+    void api.get<SoulCapsule>("/vessels/capsule", params)
+      .then(res => { if (current) setCapsule(res); })
+      .catch(() => { if (current) toast.error("无法读取这个范围的记忆，请稍后重试。"); })
+      .finally(() => { if (current) setLoadingCapsule(false); });
+    return () => { current = false; };
+  }, [capsuleScope, overview.stats.memories]);
 
   const infuseVessel = async (v: DetectedVessel) => {
     setInfusingId(v.id);
     const res = await act.run(() =>
       api.post<InfuseResult>(`/vessels/${v.id}/infuse`, {
         server_url: location.origin,
+        share_global: sharing[v.id] ?? false,
       }),
     );
     setInfusingId(null);
     if (res) {
       toast(
         res.backup_path
-          ? `已向 ${v.name} 注入灵息（原配置已自动备份为 .anima.bak）`
-          : `已向 ${v.name} 注入灵息，重启工具即可生效`,
+          ? `已配置 ${v.name}，原文件已备份。请重新打开应用。`
+          : `已向 ${v.name} 写入连接配置，重新打开应用即可生效`,
       );
       await Promise.all([loadVessels(), reload()]);
     }
@@ -311,7 +306,7 @@ export default function Connect() {
         className="mt-2"
         right={
           <div className="flex items-center gap-3">
-            <span className="text-[12.5px] text-faint">仅修改 mcpServers.anima，写入前自动备份 .anima.bak</span>
+            <span className="text-[12.5px] text-faint">仅写入 Anima 连接，原配置会先备份</span>
             <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => void loadVessels()} disabled={loadingVessels}>
               <RefreshCw className={cn("size-3", loadingVessels && "animate-spin")} />重新感应
             </Button>
@@ -346,7 +341,7 @@ export default function Connect() {
                       <span className="text-[15.5px] font-medium">{v.name}</span>
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-faint">
-                      {v.kind_label} · {v.infused ? "已注入灵息" : v.detected ? "已感应到本机配置" : "本机未检测到"}
+                      {v.kind_label} · {v.infused ? "已配置" : v.detected ? "已感应到本机配置" : "本机未检测到"}
                     </div>
                   </div>
                 </div>
@@ -366,7 +361,7 @@ export default function Connect() {
                 ) : v.infused ? (
                   <>
                     <span className="flex items-center gap-1 text-[12px] text-primary">
-                      <Check className="size-3.5" />灵息已相连
+                      <Check className="size-3.5" />{connectionState(live?.clients[v.id])}
                     </span>
                     <Button
                       size="sm"
@@ -375,13 +370,20 @@ export default function Connect() {
                       disabled={busy}
                       onClick={() => void uninfuseVessel(v)}
                     >
-                      <Unplug className="size-3" />解除注入
+                      <Unplug className="size-3" />解除连接
                     </Button>
                   </>
                 ) : v.can_infuse ? (
-                  <Button size="sm" className="h-7 w-full text-[12px]" disabled={busy} onClick={() => void infuseVessel(v)}>
-                    <Flame className="size-3" />{busy ? "正在注入……" : "一键注入灵息"}
-                  </Button>
+                  <div className="grid w-full gap-3">
+                    <label className="flex items-center gap-2 text-[13px]">
+                      <input type="checkbox" checked={sharing[v.id] ?? false}
+                        onChange={e => setSharing({ ...sharing, [v.id]: e.target.checked })}/>
+                      允许读取公用记忆「关于我」
+                    </label>
+                    <Button size="sm" className="w-full" disabled={busy} onClick={() => void infuseVessel(v)}>
+                      <Flame className="size-3" />{busy ? "正在连接…" : "一键连接"}
+                    </Button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -406,7 +408,7 @@ export default function Connect() {
       </H2>
       {agents.length === 0 ? (
         <Empty title="还没有容器唤醒灵息">
-          点击上方任意本机容器的「一键注入灵息」，或在进阶配置中接入 MCP，首次对话后它就会在这里点亮。
+          点击上方任意本机应用的「一键连接」，或在进阶配置中接入 MCP，首次对话后它就会在这里点亮。
         </Empty>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -478,7 +480,7 @@ export default function Connect() {
       <H2
         right={
           <div className="flex items-center gap-2">
-            <Select value={capsuleScope} onValueChange={setCapsuleScope}>
+            <Select value={capsuleScope} onValueChange={value => { if (value !== capsuleScope) { setCapsule(null); setCapsuleScope(value); } }}>
               <SelectTrigger className="h-7 w-[224px] text-[12px]">
                 <SelectValue />
               </SelectTrigger>
@@ -499,7 +501,7 @@ export default function Connect() {
             <Button
               size="sm"
               className="h-7 text-[12px]"
-              disabled={!capsule?.text}
+              disabled={loadingCapsule || !capsule?.memory_count}
               onClick={() => capsule?.text && void copy(capsule.text, "灵魂胶囊")}
             >
               <Copy className="size-3" />复制灵魂胶囊

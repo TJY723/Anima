@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
+import { toast } from "sonner";
+import { api, type ChatEvent, type DetectedVessel, type ImportResult, type InfuseResult, type SoulCapsule } from "../api";
+import { ErrorNote, useAction } from "../bits";
+import { useApp } from "../store";
+import { connectionState, startStep, type Progress } from "../lib/setup";
+import { MemoryProgress, useProgress } from "../components/MemoryProgress";
+import { Wizard } from "./Import";
+
+const steps = ["唤醒灵魂", "带入记忆", "连接应用", "确认结果"];
+const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
+const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
+
+export function setupState(owner: string, next?: string) {
+  try {
+    const key = "anima.setup." + owner;
+    if (next !== undefined) localStorage.setItem(key, next);
+    return localStorage.getItem(key);
+  } catch { return null; }
+}
+
+function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; onUpdate: (apps: string[]) => void; connecting: (active: boolean) => void }) {
+  const { reload, overview, agents } = useApp();
+  const [apps, setApps] = useState<DetectedVessel[]>();
+  const [share, setShare] = useState(true);
+  const [busyId, setBusy] = useState("");
+  const act = useAction();
+  const load = async () => {
+    if (overview.remote_mode) { setApps([]); return; }
+    const list = await act.run(() => api.get<DetectedVessel[]>("/vessels/detect"));
+    if (list) {
+      const local = list.filter(x => x.detected && x.can_infuse);
+      setApps(local);
+      onUpdate(local.filter(v => v.infused).map(v => v.id));
+    }
+  };
+  useEffect(() => { void load(); }, []);
+  const link = async (v: DetectedVessel) => {
+    setBusy(v.id); connecting(true);
+    const result = await act.run(() => api.post<InfuseResult>("/vessels/" + v.id + "/infuse",
+      { server_url: location.origin, share_global: share }));
+    if (result) {
+      toast(v.name + " 配置已保存。重新打开应用即可连接。");
+      await Promise.all([reload(), load()]);
+    }
+    setBusy(""); connecting(false);
+  };
+  return <>
+    <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
+      {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
+    {apps?.some(v => !v.infused) && <label className="start-share">
+      <input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} />
+      <span>允许接下来连接的应用读取「关于我」<small>仅勾选后共享公用记忆。角色专属内容始终分开。</small></span>
+    </label>}
+    <div className="start-apps">{apps?.map(v => <div key={v.id}>
+      <Waypoints size={20}/><div className="grow"><span>{v.name}</span>
+        <small>{v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读公用记忆" : " · 未授权或需检查配置") : "已检测到"}</small>
+      </div>
+      {!v.infused ? <button disabled={!!busyId} onClick={() => void link(v)}>{busyId === v.id ? "写入中…" : share ? "连接并共享" : "仅连接"}</button> : <Check size={18} />}
+    </div>)}</div>
+    {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到本机应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
+    <ErrorNote error={act.error}/>
+    {!!apps?.length && <p className="start-tip">点连接后才写入配置。已有文件会先备份，之后可以在「连接应用」中解除。</p>}
+  </>;
+}
+
+function Capsule() {
+  const [capsule, set] = useState("");
+  const act = useAction();
+  async function preview() {
+    const c = await act.run(() => api.get<SoulCapsule>("/vessels/capsule"));
+    if (c) set(c.memory_count ? c.text : "");
+    if (c && !c.memory_count) act.setError("还没有公用记忆，先写下一条「关于我」。");
+  }
+  return <div className="start-capsule">
+    {!capsule ? <button onClick={() => void preview()} disabled={act.busy}><Copy size={16}/>在 ChatGPT 等网页使用</button> :
+      <><p>仅复制这份快照。粘贴前请确认里面的内容可以发给对方。</p>
+        <textarea aria-label="公用记忆预览" readOnly value={capsule} onFocus={e => e.target.select()} />
+        <button onClick={() => void act.run(async () => { await navigator.clipboard.writeText(capsule); toast("已复制，可以粘贴到网页对话了"); })}>复制到剪贴板</button></>}
+    <ErrorNote error={act.error}/>
+  </div>;
+}
+
+function Result({ apps, change, data, error }: { apps: string[]; change: (step: number) => void; data?: Progress; error: string }) {
+  const { go, agents } = useApp();
+  const prompt = "请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。";
+  return <>
+    <MemoryProgress data={data} error={error} compact/>
+    {data && data.memories === 0 && <button className="start-link" onClick={() => change(1)}>先写一条能立即使用的偏好 <ArrowRight size={14}/></button>}
+    {apps.length > 0 ? <>
+      {apps.map(id => <div className="start-inline" key={id}><strong>{appLabels[id] ?? id}</strong><span>{connectionState(data?.clients[id])}</span></div>)}
+      {data && !data.shared && data.memories > 0 &&
+        <p className="start-tip">当前记忆只在专属空间中。要让其他应用读取，可以<button onClick={() => change(1)}>另存一条公用偏好</button>。</p>}
+      {data && data.shared > 0 && !agents.some(a => apps.includes(a.slug) && a.share_global) &&
+        <p className="start-tip">还没有应用能读取「关于我」。<button onClick={() => go("vessels")}>管理读取权限</button></p>}
+      <p className="start-tip">保持 Anima 运行，重新打开已配置的应用，新建对话发送下面这句话。读取成功后这里会自动更新。</p>
+      <button className="start-prompt" onClick={async () => {
+        try { await navigator.clipboard.writeText(prompt); toast("已复制验证问题"); }
+        catch { toast("请选中文字，手动复制"); }
+      }}>{prompt}<Copy size={16}/></button>
+    </> : <p className="start-tip"><Unplug size={15}/> 目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></p>}
+    <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
+  </>;
+}
+
+export default function Setup({ onLeave }: { onLeave: () => void }) {
+  const { overview, currentSoul, reload, selectSoul, go, dark, setDark } = useApp();
+  const owner = overview.owner_id;
+  const [step, setStep] = useState(() => startStep(!!currentSoul, setupState(owner)));
+  const [name, setName] = useState("Anima");
+  const [note, setNote] = useState("");
+  const [privateNote, setPrivate] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [apps, setApps] = useState<string[]>([]);
+  const [connecting, setConnecting] = useState(false);
+  const [upload, setUpload] = useState<Awaited<ReturnType<typeof api.upload>>>();
+  const [result, setResult] = useState<ImportResult>();
+  const [phrases, setPhrases] = useState<string[]>([]);
+  async function imported(batch: ImportResult) {
+    setResult(batch);
+    setUpload(undefined);
+    document.querySelector("main")?.scrollTo(0, 0);
+    void reload();
+    const session = batch.session_ids?.[0];
+    if (!session || !batch.inserted || overview.dreaming?.configured) return;
+    const events = await act.run(() => api.get<(ChatEvent & { import_batch_id: string })[]>(
+      "/sessions/" + session + "/events", { limit: 80 }));
+    if (!events) return;
+    // Only surface the owner's own words from this import. Nothing is saved until confirmed.
+    const options = events.filter(e => e.import_batch_id === batch.import_batch_id && e.role === "user")
+      .map(e => e.content.trim()).filter(s => s.length <= 120 && /喜欢|偏好|希望|习惯|请先|prefer|I like/i.test(s));
+    setPhrases(Array.from(new Set(options)).slice(0, 3));
+  }
+  const created = useRef(currentSoul?.id);
+  const act = useAction();
+  const { data, error } = useProgress(step !== 0);
+  const change = (n: number) => {
+    setupState(owner, String(n)); act.setError(null); setStep(n);
+    if (n === 1) setPrivate(false);
+    document.querySelector("main")?.scrollTo(0, 0);
+  };
+  useEffect(() => {
+    if (step !== 3 || overview.remote_mode) return;
+    void act.run(async () => {
+      const list = await api.get<DetectedVessel[]>("/vessels/detect");
+      setApps(list.filter(v => v.infused).map(v => v.id));
+    });
+  }, [step]);
+  const leave = (done = false) => {
+    setupState(owner, done ? "done" : String(step));
+    onLeave(); go("me" + (created.current ? "/" + created.current : ""));
+  };
+  async function next() {
+    if (saving || act.busy) return;
+    setSaving(true);
+    await act.run(async () => {
+      if (step === 0 && !created.current) {
+        const soul = await api.post<{ id: string }>("/characters", {
+          name: name.trim(), preset: "full_soul", share_global: true,
+        });
+        selectSoul(soul.id);
+        created.current = soul.id;
+        await reload();
+      }
+      if (step === 1 && note.trim()) {
+        const ns = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id;
+        if (privateNote && !ns) throw new Error("正在读取角色，稍后请重试。");
+        await api.post("/memories", { content: note.trim(), kind: "preference", pinned: true,
+          namespace_id: privateNote ? ns : overview.global_namespace_id });
+        await reload();
+        setNote("");
+      }
+      if (step === 3) leave(true);
+      else change(step + 1);
+    });
+    setSaving(false);
+  }
+  async function pick(file?: File) {
+    if (!file || act.busy) return;
+    const up = await act.run(() => api.upload(file));
+    if (up) setUpload(up);
+  }
+  const titles = ["给灵魂取个名字", "让它记住你", "把记忆带到常用应用", "你的记忆空间"];
+  const subtitles = [
+    "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
+    "从一句话开始，或者带入过去的聊天记录。",
+    "选择你信任的应用，Anima 会帮你完成配置。",
+    "随时可以回到「更多 → 新手引导」调整连接。",
+  ];
+  const busy = saving || act.busy || connecting;
+  const review = step === 1 && upload;
+  return <div className="anima-start" data-step={step}>
+    <header><span><img src="/anima.svg" alt="" className="soul-mark"/>Anima</span>
+      <div><button aria-label="切换主题" onClick={() => setDark(!dark)}>{dark ? <Sun/> : <Moon/>}</button>
+      <button disabled={busy} onClick={() => leave(true)}>{step === 3 ? "进入首页" : "跳过引导"}<ChevronRight size={15}/></button></div>
+    </header>
+    <ol aria-label="初次设置" className="start-steps">{steps.map((label,i) => <li key={label} data-past={i < step} aria-current={step === i ? "step" : undefined}>
+      <span>{i < step ? <Check size={16}/> : i+1}</span>{label}</li>)}</ol>
+    <section className={"start-panel" + (review ? " is-wide" : "")}>
+      {!review && <aside className="start-art" aria-hidden="true">
+        <div className="start-symbol"><img src="/anima.svg" alt=""/></div>
+        <div className="start-motto">容器会换，灵魂不散。</div>
+      </aside>}
+      <section className="start-body" key={step}>
+        <div className="start-counter">ANIMA <i/> 0{step+1} / 04</div>
+        <h1>{review ? "核对聊天记录" : titles[step]}</h1>
+        <p>{review ? "确认谁是你，谁是对话中的角色。" : subtitles[step]}</p>
+        {step === 0 && <>
+          <label className="start-field">灵魂的名字
+            <input autoComplete="off" maxLength={80} value={name} onChange={e => setName(e.target.value)}
+              onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim()) void next(); }} />
+          </label>
+          <p className="start-tip">先用 Anima 也可以。它能读取「关于我」，以后可在角色权限里调整。</p>
+        </>}
+        {step === 1 && !review && <>
+          {result && <><p role="status" className="start-tip">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</p>
+            {result.warnings.map(w => <p className="start-tip" key={w}>{w}</p>)}
+            <MemoryProgress data={data} error={error} compact/></>}
+          {phrases.length > 0 && <div className="start-phrases">
+            <p>从你的原话里选一句，可以编辑后再保存。</p>
+            {phrases.map(s => <button key={s} onClick={() => setNote(s)}>{s}</button>)}
+          </div>}
+          <label className="start-field">一条偏好
+            <textarea value={note} maxLength={1000} placeholder="比如，解释问题时请先给我一个例子。" onChange={e => setNote(e.target.value)} />
+          </label>
+          <div className="start-examples">{["先讲结论", "喜欢举例", "直说分歧"].map((label,i) =>
+            <button key={label} onClick={() => setNote(examples[i])} aria-pressed={note === examples[i]}>{label}</button>)}</div>
+          <label className="start-share"><input type="checkbox" checked={privateNote} onChange={e => setPrivate(e.target.checked)}/>
+            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "将存入专属空间，其他应用读不到。" : "默认存入「关于我」，允许读取的应用会共享它。"}</small></span>
+          </label>
+          {!result && <label className="start-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
+            <FileUp size={21}/><span>{act.busy ? "读取中…" : "选择或拖入聊天记录"}<small>ChatGPT ZIP、酒馆 JSONL、JSON 或 TXT</small></span>
+            <input type="file" className="sr-only" disabled={busy} accept=".zip,.json,.jsonl,.txt,.md" onChange={e => void pick(e.target.files?.[0])} />
+          </label>}
+        </>}
+        {review && <Wizard upload={review} onCancel={() => setUpload(undefined)} onDone={r => void imported(r)}/>}
+        {step === 2 && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><Capsule/></>}
+        {step === 3 && <Result apps={apps} change={change} data={data} error={error}/>}
+        <ErrorNote error={act.error}/>
+        {!review && <div className="start-actions">
+          {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
+          <button className="start-next" disabled={busy || (step === 0 && !name.trim())} onClick={() => void next()}>
+            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? "继续连接应用" : "先跳过这一步", apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
+          </button>
+        </div>}
+      </section>
+    </section>
+    <footer><LockKeyhole size={14}/>记忆保存在{overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需注册或填写密钥" : "你可以随时修改或撤回授权"}
+      {step > 0 && step < 3 && <button onClick={() => leave()} disabled={busy}>稍后继续</button>}</footer>
+  </div>;
+}

@@ -11,6 +11,7 @@ export type Route =
   | { page: "knowledge" }
   | { page: "people"; soulId?: string; personId?: string }
   | { page: "projects"; projectId?: string; archive?: boolean }
+  | { page: "setup" }
   | { page: "dream" }
   | { page: "characters" }
   | { page: "character"; id: string }
@@ -37,6 +38,7 @@ function parse(): Route {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
       return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
     }
+    case "setup": return { page: "setup" };
     case "dream": case "dreaming": return { page: "dream" };
     case "knowledge": case "kb": return { page: "knowledge" };
     case "people": return { page: "people", soulId: a, personId: b };

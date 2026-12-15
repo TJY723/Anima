@@ -21,11 +21,11 @@ export type Plan = PathDraft & { revision: number; updated_at: string; author: s
 export type Project = { id: string; title: string; tasks: Task[]; members: Grant[]; plan: Plan | null };
 
 // Personal feeds never mix another assistant's private space, project records or character lore.
-// Shared and global spaces remain available in the owner's full memory manager.
-export function personalMemories(records: Memory[], soul: SoulProfile | undefined, globalId: string) {
+// Scope is private by default. Reader views may include explicitly granted owner notes.
+export function personalMemories(records: Memory[], soul: SoulProfile | undefined, globalId: string, includeAbout = false) {
   const target = soul ? (soul.character_namespace_id ?? soul.namespace_id ?? soul.own_namespace_ids[0]) : globalId;
   return records
-    .filter((m) => m.namespace_id === target)
+    .filter((m) => m.namespace_id === target || (includeAbout && soul?.share_global && m.namespace_id === globalId))
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at));
 }
 

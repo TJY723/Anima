@@ -62,16 +62,20 @@ class Database:
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
-        """Serialized write transaction."""
+        """Serialize writes. Inner service calls participate in the caller's atomic batch."""
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+            nested = self._conn.in_transaction
+            self._conn.execute("SAVEPOINT service_call" if nested else "BEGIN IMMEDIATE")
             try:
                 yield self._conn
+                self._conn.execute("RELEASE service_call" if nested else "COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                if nested and self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK TO service_call")
+                    self._conn.execute("RELEASE service_call")
+                elif self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
-            else:
-                self._conn.execute("COMMIT")
 
     def query(self, sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
         with self._lock:

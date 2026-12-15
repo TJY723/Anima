@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound
+from anima.core.errors import NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.relationships import observe
 
@@ -83,6 +83,11 @@ class EventService:
         inserted = duplicates = 0
         now = utcnow()
         with self.db.tx() as c:
+            if batch_id:
+                source = c.execute("SELECT character_id,namespace_id,soul_id FROM sessions WHERE id=?", (sid,)).fetchone()
+                if (source["character_id"] != character_id or source["namespace_id"] is not None
+                        or (source["soul_id"] and source["soul_id"] != character_id)):
+                    raise PolicyViolation("这段记录已归属其他角色，请选择原角色，或先核对先前的导入。")
             for ev in events:
                 event_id = new_id("event")
                 cur = c.execute(
@@ -95,7 +100,7 @@ class EventService:
                 )
                 if cur.rowcount:
                     inserted += 1
-                    if direct_soul_id and not batch_id and ev.role == "user" and ev.sender_principal_id and ev.content.strip():
+                    if direct_soul_id and ev.role == "user" and ev.sender_principal_id and ev.content.strip():
                         observe(c, ev.sender_principal_id, direct_soul_id, event_id)
                 else:
                     duplicates += 1

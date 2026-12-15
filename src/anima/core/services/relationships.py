@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any
 
@@ -9,7 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
-from anima.core.services.relationship_signals import WINDOW, infer
+from anima.core.services.relationship_signals import WINDOW, infer, known_key
+from anima.core.services.voice import Voice
+
+
+class StylePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    query: str = Field(default="", max_length=500)
+    voice: Voice
 
 
 class Correction(BaseModel):
@@ -18,11 +26,17 @@ class Correction(BaseModel):
     impression: str | None = Field(None, max_length=280)
     attitude: str | None = Field(None, max_length=280)
     paused: bool | None = None
+    voice: Voice | None = None
+    muted: list[str] | None = Field(None, max_length=64)
     source_id: str | None = Field(None, min_length=1, max_length=100)
     excluded: bool | None = None
 
     @model_validator(mode="after")
     def validate_change(self) -> Correction:
+        if "voice" in self.model_fields_set and self.voice is None:
+            raise ValueError("请选择说话方式，恢复默认时请传入空对象")
+        if "muted" in self.model_fields_set and (self.muted is None or not all(known_key(k) for k in self.muted)):
+            raise ValueError("包含未知的相处偏好")
         if "paused" in self.model_fields_set and self.paused is None:
             raise ValueError("请选择是否暂停学习")
         if {"source_id", "excluded"} & self.model_fields_set:
@@ -37,17 +51,20 @@ def observe(c: sqlite3.Connection, person: str, soul: str, event_id: str) -> Non
     """Called in the raw event transaction for a new, attributed direct message only."""
     c.execute("INSERT OR IGNORE INTO relationship_settings(person_id,soul_id) VALUES (?,?)", (person, soul))
     c.execute(
-        "INSERT INTO relationship_sources(event_id,person_id,soul_id) SELECT ?,person_id,soul_id"
-        " FROM relationship_settings WHERE person_id=? AND soul_id=? AND paused=0",
+        "INSERT INTO relationship_sources(event_id,person_id,soul_id,spoken_at)"
+        " SELECT e.id,r.person_id,r.soul_id,CASE WHEN e.time_estimated AND e.import_batch_id IS NOT NULL THEN 0"
+        " ELSE COALESCE(julianday(e.occurred_at), julianday(e.ingested_at)) END"
+        " FROM relationship_settings r JOIN raw_events e ON e.id=?"
+        " WHERE r.person_id=? AND r.soul_id=? AND r.paused=0",
         (event_id, person, soul),
     )
 
 
 _PAIR = " WHERE person_id=? AND soul_id=?"
 _SOURCES = (
-    "SELECT e.id,e.platform,e.occurred_at AS at,substr(e.content,1,501) AS content,r.excluded"
+    "SELECT e.id,e.platform,e.occurred_at AS at,e.time_estimated,substr(e.content,1,501) AS content,r.excluded"
     " FROM relationship_sources r JOIN raw_events e ON e.id=r.event_id"
-    " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=? ORDER BY r.seq DESC LIMIT ?"
+    " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=? ORDER BY r.spoken_at DESC,r.seq DESC LIMIT ?"
 )
 
 
@@ -63,16 +80,42 @@ class RelationshipService:
         ):
             raise NotFound("未找到人物或伙伴")
 
-    def _read(self, person: str, soul: str, *, detail: bool) -> dict[str, Any]:
+    def _read(
+        self, person: str, soul: str, *, detail: bool, query: str = "", override: Voice | None = None
+    ) -> dict[str, Any]:
         pair = (person, soul)
         row = self.db.query_one("SELECT * FROM relationship_settings" + _PAIR, pair)
         sources = self.db.query(_SOURCES, (*pair, 0, WINDOW)) if row else []
-        auto = infer([(r["id"], r["content"]) for r in sources])
+        voice = override or (Voice.model_validate_json(row["voice_json"]) if row else Voice())
+        muted = set(json.loads(row["muted_json"])) if row else set()
+        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, query=query, detail=detail)
         evidence = auto.pop("evidence")
+        signals = auto.pop("signals")
+        current = auto.pop("current")
         manual = {k: row[k] if row else None for k in ("impression", "attitude")}
         if not detail:
             # The host receives prose only. An explicitly empty field suppresses that observation.
-            return {k: auto[k] if v is None else v for k, v in manual.items()}
+            values = {k: auto[k] if v is None else v for k, v in manual.items()}
+            replies = []
+            if voice.phrases and sources:
+                replies = [
+                    r["content"]
+                    for r in self.db.query(
+                        "SELECT substr(a.content,1,1000) AS content FROM raw_events a"
+                        " JOIN raw_events u ON u.session_id=a.session_id"
+                        " WHERE u.id=? AND a.role='assistant' AND a.sender_principal_id=?"
+                        " ORDER BY a.rowid DESC LIMIT 3",
+                        (sources[0]["id"], soul),
+                    )
+                ]
+            turns = (
+                self.db.query_one("SELECT COUNT(*) FROM relationship_sources" + _PAIR + " AND excluded=0", pair)[0]
+                if voice.phrases
+                else 0
+            )
+            values["voice"] = voice.guidance(query, turns=turns, recent_replies=replies)
+            values["current"] = current
+            return values
         labels: dict[str, list[str]] = {}
         for entry in evidence:
             labels.setdefault(entry["id"], []).append(entry["label"])
@@ -84,11 +127,15 @@ class RelationshipService:
                 "SELECT COUNT(*) FROM relationship_sources" + _PAIR + " AND excluded=0", pair
             )[0],
             "manual": manual,
+            "voice": voice.model_dump(),
+            "muted": sorted(muted),
+            "signals": signals,
             "automatic": auto,
             "evidence": [
                 {
                     "id": r["id"],
                     "at": r["at"],
+                    "time_estimated": bool(r["time_estimated"]),
                     "platform": r["platform"],
                     "excluded": bool(r["excluded"]),
                     "excerpt": r["content"][:140] + ("…" if len(r["content"]) > 140 else ""),
@@ -104,11 +151,24 @@ class RelationshipService:
             self._validate(person, soul)
             return self._read(person, soul, detail=True)
 
-    def hint(self, person: str, soul: str) -> str:
+    def preview(self, person: str, soul: str, request: StylePreview) -> dict[str, str]:
         with self.db.tx():
-            values = self._read(person, soul, detail=False)
+            self._validate(person, soul)
+            return self._read(person, soul, detail=False, query=request.query, override=request.voice)
+
+    def hint(self, person: str, soul: str, query: str = "") -> str:
+        with self.db.tx():
+            self._validate(person, soul)
+            values = self._read(person, soul, detail=False, query=query)
         return "\n".join(
-            f"{label}：{values[k]}" for k, label in (("impression", "相处印象"), ("attitude", "回应倾向")) if values[k]
+            f"{label}：{values[k]}"
+            for k, label in (
+                ("impression", "相处印象"),
+                ("attitude", "回应倾向"),
+                ("voice", "说话方式"),
+                ("current", "这一次优先"),
+            )
+            if values[k]
         )
 
     def edit(self, person: str, soul: str, body: Correction) -> dict[str, Any]:
@@ -129,7 +189,13 @@ class RelationshipService:
                 raise NotFound("这条消息不属于当前人物和伙伴")
             patch = body.model_dump(exclude_unset=True)
             c.execute(
-                "UPDATE relationship_settings SET impression=?,attitude=?,paused=?,revision=revision+1" + _PAIR,
-                (*[patch.get(k, old[k]) for k in ("impression", "attitude", "paused")], *pair),
+                "UPDATE relationship_settings SET impression=?,attitude=?,paused=?,voice_json=?,muted_json=?,"
+                " revision=revision+1" + _PAIR,
+                (
+                    *[patch.get(k, old[k]) for k in ("impression", "attitude", "paused")],
+                    body.voice.model_dump_json() if body.voice else old["voice_json"],
+                    json.dumps(sorted(set(body.muted))) if body.muted is not None else old["muted_json"],
+                    *pair,
+                ),
             )
             return self._read(*pair, detail=True)

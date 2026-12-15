@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, MessagesSquare, PencilLine, Quote, CirclePause, CirclePlay, Feather, HeartHandshake, History, Pencil, RotateCcw, Sparkles } from "lucide-react";
+import { VoiceStudio, type Signal, type Voice } from "./VoiceStudio";
+import { Waves, ChevronLeft, ChevronRight, MessagesSquare, PencilLine, Quote, CirclePause, CirclePlay, Feather, HeartHandshake, History, Pencil, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -14,12 +15,13 @@ const fields = [
 ] as const;
 type Key = typeof fields[number]["key"];
 type Overrides = Record<Key, string | null>;
-type Source = { id: string; excerpt: string; platform: string; label: string; at: string; excluded: boolean };
+type Source = { id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
 export type Relationship = {
   revision: number; paused: boolean; messages: number;
+  voice: Voice; muted: string[]; signals: Signal[];
   manual: Overrides; automatic: Record<Key, string>; evidence: Source[];
 };
-export type Correction = Partial<Overrides> & { paused?: boolean; source_id?: string; excluded?: boolean };
+export type Correction = Partial<Overrides> & { voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
 export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "aside"; chat?: () => void }) {
   const [data, setData] = useState<Relationship>();
@@ -54,18 +56,20 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
   }
   return <>
     {problem && <div><ErrorNote error={problem} /><Button variant="outline" size="sm" onClick={() => void load()}>重试</Button></div>}
-    {data ? <RelationshipPanel person={person} soul={soul} busy={act.busy} data={data} error={act.error} chat={chat} featured={featured}
+    {data ? <RelationshipPanel key={path} path={path} person={person} soul={soul} busy={act.busy} data={data} error={act.error} chat={chat} featured={featured}
       save={save} clearError={() => act.setError(null)} /> : !problem && <Loading />}
   </>;
 }
 
-function RelationshipPanel({ person, soul, data, busy, error, save, clearError, chat, featured }: {
-  person: string; soul: string; data: Relationship; busy: boolean; error: string | null;
+function RelationshipPanel({ path, person, soul, data, busy, error, save, clearError, chat, featured }: {
+  path: string; person: string; soul: string; data: Relationship; busy: boolean; error: string | null;
   featured?: boolean | "aside"; chat?: () => void;
   save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void;
 }) {
   const [draft, setDraft] = useState<{ values: Overrides; original: Overrides; revision: number }>();
   const [sources, setSources] = useState(false);
+  const [voice, setVoice] = useState(false);
+  const speak = () => { clearError(); setVoice(true); };
   const change = (key: Key, value: string | null) => {
     if (draft) setDraft({ ...draft, values: { ...draft.values, [key]: value } });
   };
@@ -73,7 +77,7 @@ function RelationshipPanel({ person, soul, data, busy, error, save, clearError, 
         <p className="leading-6 text-muted-foreground">本地规则参考最近 60 条可用私聊。相同线索至少出现两次，口头习惯至少出现三次。判断有偏差时可以忽略单条依据，原对话会保留。</p>
         {data.evidence.map(item => <div key={item.id} className="border-l-2 border-primary/30 pl-3">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="text-xs text-muted-foreground">{item.label} · {PLATFORM[item.platform] ?? item.platform} · {fmtTime(item.at)}</span>
+            <span className="text-xs text-muted-foreground">{item.label} · {PLATFORM[item.platform] ?? item.platform} · {item.time_estimated ? "原文无日期" : fmtTime(item.at)}</span>
             <Button variant="outline" size="xs" disabled={busy}
               onClick={() => void save({ source_id: item.id, excluded: !item.excluded }, data.revision)}>
               {item.excluded ? "重新采用" : "忽略这条"}
@@ -87,7 +91,7 @@ function RelationshipPanel({ person, soul, data, busy, error, save, clearError, 
   const edit = () => { clearError(); setDraft({ values: data.manual, original: data.manual, revision: data.revision }); };
   return <section className={featured === "aside" ? "aside-impression" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
-      <Impression compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
+      <Impression speak={speak} compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
       <Dialog open={sources} onOpenChange={setSources}>
         <DialogContent className="max-h-[88dvh] overflow-auto bg-card sm:max-w-xl">
           <DialogTitle>印象依据</DialogTitle>
@@ -144,6 +148,7 @@ function RelationshipPanel({ person, soul, data, busy, error, save, clearError, 
         <Button variant="link" size="sm" className="px-0" aria-expanded={sources} onClick={() => setSources(!sources)}>
           <History />{sources ? "收起依据" : "为什么这样想"}
         </Button>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={speak}><Waves />说话方式</Button>
         {chat && data.messages > 0 && <Button variant="ghost" size="sm" onClick={chat}>去试聊</Button>}
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void save({ paused: !data.paused }, data.revision)}>
           {data.paused ? <><CirclePlay />继续学习</> : <><CirclePause />暂停学习</>}
@@ -153,6 +158,8 @@ function RelationshipPanel({ person, soul, data, busy, error, save, clearError, 
       {sources && evidence}
     </div>
     </>}
+    {voice && <VoiceStudio data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
+      close={() => { setVoice(false); clearError(); }} />}
     <Dialog open={!!draft} onOpenChange={show => { if (!show && !busy) { setDraft(undefined); clearError(); } }}>
       {draft && <DialogContent className="max-h-[90dvh] overflow-auto bg-card sm:max-w-xl [&>*]:min-w-0">
         <DialogTitle className="break-all pr-4">{soul} 对{person}的印象与态度</DialogTitle>
@@ -193,8 +200,8 @@ function RelationshipPanel({ person, soul, data, busy, error, save, clearError, 
 }
 
 
-function Impression({ data, soul, edit, inspect, chat, busy, compact }: {
-  compact: boolean;
+function Impression({ data, soul, edit, inspect, chat, busy, compact, speak }: {
+  speak: () => void; compact: boolean;
   data: Relationship; soul: string; edit: () => void; inspect: () => void; chat?: () => void; busy: boolean;
 }) {
   const Heading = compact ? "h2" : "h1";
@@ -222,12 +229,13 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact }: {
       <div className="impression-actions">
         <button onClick={inspect}><MessagesSquare />查看依据{quotes.length > 0 && <span>{quotes.length}</span>}</button>
         <button disabled={busy} onClick={edit}><PencilLine />修正印象</button>
+        <button disabled={busy} onClick={speak}><Waves />说话方式</button>
         {chat && !current && <button onClick={chat}>去试聊</button>}
       </div>
     </div>
     {!compact && <aside className="quotation">
       <div className="quote-title"><Quote /><strong>我的原话</strong>
-        {current && <time dateTime={current.at} title={fmtTime(current.at)}>{fmtTime(current.at, false).slice(5).replace("-", " / ")}</time>}
+        {current && !current.time_estimated && <time dateTime={current.at} title={fmtTime(current.at)}>{fmtTime(current.at, false).slice(5).replace("-", " / ")}</time>}
       </div>
       <blockquote aria-live="polite">{current?.excerpt ?? (data.evidence.length ? "原话已忽略，可在「查看依据」中恢复。" : "有重复线索后，这里会显示对应的私聊原话。")}</blockquote>
       {quotes.length > 1 && <div className="quote-controls">

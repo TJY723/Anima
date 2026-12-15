@@ -43,7 +43,7 @@ from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
 from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
-from anima.core.services.relationships import Correction
+from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
@@ -218,7 +218,8 @@ class ImportRequest(BaseModel):
     upload_id: str
     format: str | None = None
     character_id: str | None = None
-    speaker_roles: dict[str, str] = {}
+    speaker_roles: dict[str, str] = Field(default_factory=dict)
+    learn_relationship: bool = False
 
 
 class ProviderCreate(BaseModel):
@@ -865,6 +866,10 @@ def create_app(
     def edit_relationship(pid: str, sid: str, body: Correction):
         return jr.relationships.edit(pid, sid, body)
 
+    @app.post("/api/people/{pid}/relationships/{sid}/preview")
+    def preview_relationship(pid: str, sid: str, body: StylePreview):
+        return jr.relationships.preview(pid, sid, body)
+
     @app.get("/api/projects")
     def list_projects(include_tasks: bool = False):
         return jr.projects.dashboard() if include_tasks else jr.projects.list_projects(jr.owner_id)
@@ -1177,7 +1182,7 @@ def create_app(
         ]
         res = jr.log_realtime_events(
             platform=body.platform if explicit else plat,
-            audience=body.audience if explicit or body.audience != "dm" else None,
+            audience=body.audience,
             separate_senders=explicit and any(e.role == "user" and e.sender_principal_id != jr.owner_id for e in events),
             external_session_id=body.external_session_id,
             events=events,
@@ -1369,7 +1374,8 @@ def create_app(
     async def import_run(body: ImportRequest):
         data, name = _read_upload(body.upload_id)
         result = await asyncio.to_thread(jr.imports.run, data, name, fmt=body.format,
-                                         character_id=body.character_id, speaker_roles=body.speaker_roles)
+                                         character_id=body.character_id, speaker_roles=body.speaker_roles,
+                                         learn_relationship=body.learn_relationship)
         for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
             p.unlink(missing_ok=True)
         if worker and result.get("inserted", 0) > 0:

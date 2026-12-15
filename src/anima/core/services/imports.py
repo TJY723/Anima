@@ -63,7 +63,7 @@ class ImportService:
         }
 
     def run(self, data: bytes, filename: str = "", *, fmt: str | None = None, character_id: str | None = None,
-            speaker_roles: dict[str, str] | None = None) -> dict[str, Any]:
+            speaker_roles: dict[str, str] | None = None, learn_relationship: bool = False) -> dict[str, Any]:
         pf = parse(data, filename, fmt)
         roles = {name: suggest_role(name, info["role_hint"]) for name, info in pf.speakers().items()}
         for name, action in (speaker_roles or {}).items():
@@ -72,28 +72,36 @@ class ImportService:
             roles[name] = action
         if character_id:
             self.characters.get(character_id)  # raises NotFound
-        batch_id = self.events.create_batch(pf.format, filename)
-        inserted = duplicates = 0
-        sessions = []
-        now = utcnow()
-        for conv in self._apply_roles(pf, roles):
-            events = []
-            for seq, (role, m) in enumerate(conv):
-                sender = self.owner_id if role == "user" else character_id if role == "assistant" else None
-                events.append(EventIn(role=role, content=m.content, occurred_at=m.occurred_at or now,
-                                      external_event_id=m.external_id, sender_principal_id=sender,
-                                      time_estimated=m.occurred_at is None, seq=seq))
-            if not events:
-                continue
-            r = self.events.ingest(f"import:{pf.format}", conv.key, events, character_id=character_id,
-                                   import_batch_id=batch_id, title=conv.title)
-            inserted += r.inserted
-            duplicates += r.duplicates
-            sessions.append(r.session_id)
-        skipped = sum(1 for c in pf.conversations for m in c.messages if roles.get(m.speaker) == "skip")
-        stats = {"conversations": len(sessions), "inserted": inserted, "duplicates": duplicates,
-                 "skipped": skipped, "character_id": character_id, "speaker_roles": roles}
-        self.events.set_batch_stats(batch_id, stats)
+        if learn_relationship:
+            speakers = pf.speakers()
+            if (not character_id or len(speakers) != 2 or {roles[name] for name in speakers} != {"user", "assistant"}
+                    or not speaker_roles or not all(name in speaker_roles for name in speakers)):
+                raise PolicyViolation("学习相处习惯前，请指定角色并确认只有你和它两位说话人。")
+        with self.db.tx():
+            batch_id = self.events.create_batch(pf.format, filename)
+            inserted = duplicates = 0
+            sessions = []
+            now = utcnow()
+            for conv in self._apply_roles(pf, roles):
+                events = []
+                for seq, (role, m) in enumerate(conv):
+                    sender = self.owner_id if role == "user" else character_id if role == "assistant" else None
+                    events.append(EventIn(role=role, content=m.content, occurred_at=m.occurred_at or now,
+                                          external_event_id=m.external_id, sender_principal_id=sender,
+                                          time_estimated=m.occurred_at is None, seq=seq))
+                if not events:
+                    continue
+                r = self.events.ingest(f"import:{pf.format}", conv.key, events, character_id=character_id,
+                                       import_batch_id=batch_id, title=conv.title,
+                                       direct_soul_id=character_id if learn_relationship else None)
+                inserted += r.inserted
+                duplicates += r.duplicates
+                sessions.append(r.session_id)
+            skipped = sum(1 for c in pf.conversations for m in c.messages if roles.get(m.speaker) == "skip")
+            stats = {"conversations": len(sessions), "inserted": inserted, "duplicates": duplicates,
+                     "skipped": skipped, "character_id": character_id, "speaker_roles": roles,
+                     "learn_relationship": learn_relationship}
+            self.events.set_batch_stats(batch_id, stats)
         if inserted > 0 and sessions and self._on_ingested:
             self._on_ingested(sessions)
         return {"import_batch_id": batch_id, "format": pf.format, "session_ids": sessions,

@@ -112,6 +112,7 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
   const { chars, currentSoul, overview } = useApp();
   const [format, setFormat] = useState("");
   const [p, setP] = useState<ImportPreview | null>(null);
+  const [learn, setLearn] = useState(false);
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [charId, setCharId] = useState<string>(currentSoul?.soul_type === "character" ? currentSoul.id : "none");
   const pre = useAction();
@@ -120,12 +121,15 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
     setP(null);
     void pre.run(() => api.post<ImportPreview>("/imports/preview", { upload_id: upload.upload_id, format: format || null })).then((x) => x && setP(x));
   }, [upload.upload_id, format]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setLearn(false); }, [roles, charId, format, upload.upload_id]);
   const roleOf = (name: string, suggested: string) => roles[name] ?? suggested;
   const assistants = p?.speakers.filter((s) => roleOf(s.name, s.suggested) === "assistant").length ?? 0;
+  const canLearn = charId !== "none" && assistants === 1 && p?.speakers.length === 2 &&
+    p.speakers.some(s => roleOf(s.name, s.suggested) === "user");
   const run = async () => {
     if (!p) return;
     const speaker_roles = Object.fromEntries(p.speakers.map((s) => [s.name, roleOf(s.name, s.suggested)]));
-    const r = await act.run(() => api.post<ImportResult>("/imports", { upload_id: upload.upload_id, format: p.format, character_id: charId === "none" ? null : charId, speaker_roles }));
+    const r = await act.run(() => api.post<ImportResult>("/imports", { upload_id: upload.upload_id, format: p.format, character_id: charId === "none" ? null : charId, speaker_roles, learn_relationship: canLearn && learn }));
     if (r) onDone(r);
   };
   const sel = "h-8 w-auto gap-1.5";
@@ -174,6 +178,12 @@ export function Wizard({ upload, onCancel, onDone }: { upload: Upload; onCancel:
           </Select>
           <span className="text-[12.5px] text-muted-foreground">“角色”一方的消息记在这个角色名下，对话出现在它的时间线里。</span>
         </div>
+        {canLearn && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border bg-secondary/40 p-3 text-sm">
+          <input className="mt-1 size-4 shrink-0 accent-primary" type="checkbox" checked={learn} onChange={e => setLearn(e.target.checked)}/>
+          <span>确认是我与{chars.find(c => c.id === charId)?.name}的私聊，用来学习相处习惯
+            <small className="mt-1 block leading-5 text-muted-foreground">只分析我说的话。可在印象依据中纠正，暂停学习期间不采用。撤销导入也会撤回这些依据。</small>
+          </span>
+        </label>}
         {assistants > 1 && charId !== "none" && <Callout tone="yellow" className="mt-3">有 {assistants} 个说话人被标为“角色”，它们都会记在同一个角色名下。群聊可以选择“不关联角色”。</Callout>}
 
         {p.sample.length > 0 && (<>

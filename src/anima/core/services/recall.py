@@ -325,7 +325,7 @@ class RecallService:
 
         relationship = ""
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
-            relationship = self.relationships.hint(person, principal_id)
+            relationship = self.relationships.hint(person, principal_id, clean_q)
         compiled = self._compile_context(
             address=address,
             relationship=relationship,

@@ -19,6 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BOT = "adapters/astrbot/astrbot_plugin_anima"
 INPUTS = (
+    "adapters/dsh/icon.png",
+    "adapters/dsh/locale/en.json",
+    "adapters/dsh/locale/zh.json",
     "adapters/dsh/package.json",
     "adapters/dsh/index.js",
     "adapters/dsh/bridge.js",

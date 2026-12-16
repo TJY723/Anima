@@ -29,6 +29,9 @@ build-backend = "hatchling.build"
 packages = ["src/anima"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"adapters/dsh/icon.png" = "anima/server/dsh_sources/icon.png"
+"adapters/dsh/locale/en.json" = "anima/server/dsh_sources/locale/en.json"
+"adapters/dsh/locale/zh.json" = "anima/server/dsh_sources/locale/zh.json"
 "adapters/dsh/package.json" = "anima/server/dsh_sources/package.json"
 "adapters/dsh/index.js" = "anima/server/dsh_sources/index.js"
 "adapters/dsh/bridge.js" = "anima/server/dsh_sources/bridge.js"

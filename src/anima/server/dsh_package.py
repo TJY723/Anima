@@ -14,7 +14,18 @@ from pathlib import Path
 NAME = "dsh-anima-memory"
 VERSION = "1.1.0"
 FILENAME = f"{NAME}-{VERSION}.tgz"
-FILES = ("LICENSE", "README.md", "bridge.js", "client.js", "cordis.patch.yml", "index.js", "package.json")
+FILES = (
+    "LICENSE",
+    "README.md",
+    "bridge.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.png",
+    "index.js",
+    "locale/en.json",
+    "locale/zh.json",
+    "package.json",
+)
 HERE = Path(__file__).resolve().parent
 
 
@@ -22,9 +33,15 @@ def build(source: Path) -> bytes:
     entries = {}
     for name in FILES:
         path = source / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 512 * 1024:
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file() or path.stat().st_size > 512 * 1024:
             raise ValueError("Missing or invalid DSH bundle input: " + name)
-        entries[name] = path.read_bytes().replace(b"\r\n", b"\n")
+        data = path.read_bytes()
+        if name.endswith(".png"):
+            if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) > 256 * 1024:
+                raise ValueError("Invalid DSH icon")
+            entries[name] = data
+        else:
+            entries[name] = data.replace(b"\r\n", b"\n")
     manifest = json.loads(entries["package.json"])
     if (
         manifest["name"] != NAME

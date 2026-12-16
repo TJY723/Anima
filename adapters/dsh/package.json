@@ -3,15 +3,17 @@
   "version": "1.1.0",
   "description": "Anima 记忆 · 分工作区记住偏好。保留已有灵魂插件，或连接 Anima 带入角色与相处记忆。",
   "license": "Apache-2.0",
+  "icon": "./icon.png",
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "bridge.js", "client.js", "cordis.patch.yml", "LICENSE", "README.md"],
+  "files": ["icon.png", "locale/en.json", "locale/zh.json", "index.js", "bridge.js", "client.js", "cordis.patch.yml", "LICENSE", "README.md"],
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "anima", "memory", "persona"],
   "homepage": "https://github.com/TJY723/Anima",
   "repository": {

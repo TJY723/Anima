@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
-from anima.core.services.feelings import Disposition, Reading, correct, feelings, observe_moment
+from anima.core.services.feelings import Disposition, Reading, correct, earlier_moments, feelings, observe_moment
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
 from anima.core.services.voice import Voice
@@ -205,6 +205,11 @@ class RelationshipService:
         with self.db.tx():
             self._validate(person, soul)
             return self._read(person, soul, detail=True)
+
+    def earlier(self, person: str, soul: str, before: str) -> dict[str, Any]:
+        with self.db.tx():
+            self._validate(person, soul)
+            return earlier_moments(self.db, person, soul, before)
 
     def preview(self, person: str, soul: str, request: StylePreview) -> dict[str, Any]:
         with self.db.tx():

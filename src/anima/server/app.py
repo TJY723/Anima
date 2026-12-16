@@ -1088,6 +1088,10 @@ def create_app(
     def get_relationship(pid: str, sid: str):
         return jr.relationships.get(pid, sid)
 
+    @app.get("/api/people/{pid}/relationships/{sid}/moments")
+    def previous_moments(pid: str, sid: str, before: str = Query(min_length=1, max_length=100)):
+        return jr.relationships.earlier(pid, sid, before)
+
     @app.patch("/api/people/{pid}/relationships/{sid}")
     def edit_relationship(pid: str, sid: str, body: Correction):
         return jr.relationships.edit(pid, sid, body)

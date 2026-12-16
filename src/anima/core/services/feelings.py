@@ -185,6 +185,7 @@ class Thread:
         return {
             "kind": self.kind,
             "topic": self.topic,
+            "topic_label": TOPIC_LABELS.get(self.topic, "") if self.topic else "",
             "since": _iso(self.start),
             "due": _iso(self.due) if self.due is not None else None,
             "status": "overdue" if overdue else "open",
@@ -290,6 +291,107 @@ class Arc:
         return [t.public(now) for t in active]
 
 
+_LINKED = (
+    " FROM relationship_moments m JOIN relationship_sources r"
+    " ON r.event_id=m.event_id AND r.soul_id=m.soul_id AND r.person_id=m.person_id"
+)
+_PAIR = " WHERE m.person_id=? AND m.soul_id=?"
+_PAGE = 12
+
+
+def moment_page(db: Database, person: str, soul: str, clock: int, cursor: int, before: str = "") -> dict:
+    """Use a time and sequence cursor. New messages arriving above the page do not shift it."""
+    extra, params = "", [person, soul, clock]
+    if before:
+        anchor = db.query_one(
+            "SELECT m.spoken_ms,r.seq" + _LINKED + _PAIR + " AND m.event_id=? AND m.spoken_ms<=?",
+            (person, soul, before, clock),
+        )
+        if not anchor:
+            raise NotFound("找不到这条相处记录，请重新打开列表")
+        extra = " AND (m.spoken_ms,r.seq)<(?,?)"
+        params.extend(anchor)
+    rows = db.query(
+        "SELECT m.*,r.seq,r.excluded,substr(e.content,1,140) AS excerpt,e.session_id,e.platform"
+        + _LINKED
+        + " JOIN raw_events e ON e.id=r.event_id"
+        + _PAIR
+        + " AND m.spoken_ms<=?"
+        + extra
+        + " ORDER BY m.spoken_ms DESC,r.seq DESC LIMIT ?",
+        (*params, _PAGE + 1),
+    )
+    timeline = []
+    for event in rows[:_PAGE]:
+        original = event["kind"]
+        kind = event["correction"] or original
+        disabled = bool(event["excluded"] or kind == "ignore")
+        if kind == "ignore":
+            kind = original
+        if kind not in SIGNALS:
+            continue
+        timeline.append(
+            {
+                "id": event["event_id"],
+                "at": _iso(event["spoken_ms"]),
+                "session_id": event["session_id"],
+                "kind": kind,
+                "label": SIGNALS[kind].label,
+                "reason": SIGNALS[kind].reason,
+                "mood": SIGNALS[kind].mood,
+                "original": original,
+                "ignored": disabled,
+                "excluded": bool(event["excluded"]),
+                "calibrated": bool(event["seq"] <= cursor),
+                "excerpt": event["excerpt"],
+                "correction": event["correction"],
+                "origin": event["origin"],
+                "platform": event["platform"],
+                "topic_label": TOPIC_LABELS.get(event["topic"], "") if event["topic"] else "",
+            }
+        )
+    return {"timeline": timeline, "more": len(rows) > _PAGE}
+
+
+def earlier_moments(db: Database, person: str, soul: str, before: str) -> dict:
+    row = db.query_one(
+        "SELECT r.revision, s.affect_from_seq, m.value AS owner"
+        " FROM relationship_settings r LEFT JOIN soul_profiles s ON s.principal_id=r.soul_id"
+        " JOIN instance_meta m ON m.key='owner_id' JOIN principals p ON p.id=r.soul_id"
+        " WHERE r.person_id=? AND r.soul_id=? AND COALESCE(s.affect_enabled,p.kind='character')=1",
+        (person, soul),
+    )
+    if not row:
+        raise NotFound("找不到这条相处记录")
+    cursor = (row["affect_from_seq"] or 0) if row["owner"] == person else 0
+    return {
+        **moment_page(db, person, soul, _ms(datetime.now(timezone.utc)), cursor, before),
+        "revision": row["revision"],
+    }
+
+
+def _replay(db: Database, arc: Arc, person: str, soul: str, clock: int, cursor: int) -> None:
+    # Keep older evidence for durable changes, even if there have been thousands of greetings.
+    # The other kinds have no surviving effect after 21 days. Stream only the fields needed
+    # by the reducer and never scan a transcript to produce model context.
+    with db.tx() as c:
+        rows = c.execute(
+            "SELECT COALESCE(m.correction,m.kind) AS reading,m.spoken_ms,m.topic,m.due_ms,"
+            " m.origin='model' AND m.correction IS NULL AS inferred"
+            + _LINKED
+            + _PAIR
+            + " AND r.excluded=0 AND r.seq>? AND m.spoken_ms<=?"
+            " AND (m.spoken_ms>=? OR COALESCE(m.correction,m.kind) IN "
+            " ('warm','plan','miss','delay','kept','letdown','distance','boundary','repair'))"
+            " ORDER BY m.spoken_ms,r.seq",
+            (person, soul, cursor, clock, clock - 21 * DAY),
+        )
+        for event in rows:
+            kind = event["reading"]
+            if kind in SIGNALS:
+                arc.feed(kind, event["topic"], event["spoken_ms"], event["due_ms"], inferred=bool(event["inferred"]))
+
+
 def feelings(
     db: Database,
     person: str,
@@ -330,58 +432,11 @@ def feelings(
         warmth, trust = float(row["warmth"]), float(row["trust"])
     arc = Arc(warmth, trust, disposition)
     cursor = (row["affect_from_seq"] or 0) if baseline else 0
-    timeline = []
-    # Bound the work by meaningful events, not by every ordinary turn. The unique
-    # event key and the join to live sources make replay and exclusion reversible.
-    extra = ",substr(e.content,1,140) AS excerpt,e.session_id" if detail else ""
-    evidence = " JOIN raw_events e ON e.id=r.event_id" if detail else ""
-    rows = (
-        db.query(
-            f"SELECT m.*,r.seq,r.excluded{extra} FROM relationship_moments m"
-            " JOIN relationship_sources r ON r.event_id=m.event_id AND r.soul_id=m.soul_id AND r.person_id=m.person_id"
-            f"{evidence} WHERE m.person_id=? AND m.soul_id=? AND m.spoken_ms<=?"
-            " ORDER BY m.spoken_ms DESC,r.seq DESC LIMIT 512",
-            (person, soul, clock),
-        )
-        if enabled
-        else []
-    )
-    for event in reversed(rows):
-        original = event["kind"]
-        kind = event["correction"] or original
-        disabled = bool(event["excluded"] or kind == "ignore")
-        if kind == "ignore":
-            kind = original
-        if kind not in SIGNALS:
-            continue
-        calibrated = bool(event["seq"] <= cursor)
-        if not (locked or disabled or calibrated):
-            arc.feed(
-                kind,
-                event["topic"],
-                event["spoken_ms"],
-                event["due_ms"],
-                inferred=bool(event["origin"] == "model" and not event["correction"]),
-            )
-        if detail:
-            timeline.append(
-                {
-                    "id": event["event_id"],
-                    "at": _iso(event["spoken_ms"]),
-                    "session_id": event["session_id"],
-                    "kind": kind,
-                    "label": SIGNALS[kind].label,
-                    "reason": SIGNALS[kind].reason,
-                    "mood": SIGNALS[kind].mood,
-                    "original": original,
-                    "ignored": disabled,
-                    "excluded": bool(event["excluded"]),
-                    "calibrated": calibrated,
-                    "excerpt": event["excerpt"],
-                    "correction": event["correction"],
-                    "origin": event["origin"],
-                }
-            )
+    if enabled and not locked:
+        _replay(db, arc, person, soul, clock, cursor)
+    history = moment_page(db, person, soul, clock, cursor) if detail and enabled else {"timeline": [], "more": False}
+    if detail:
+        history["choices"] = {k: {"label": v.label, "mood": v.mood} for k, v in SIGNALS.items()}
     level = arc.level(clock)
     current = arc.current if level >= 0.12 else ""
     threads = arc.pending(clock)
@@ -412,5 +467,5 @@ def feelings(
         "pending": pending,
         "threads": threads,
         "last_at": _iso(arc.last) if arc.current else None,
-        "timeline": timeline[-12:][::-1] if detail else [],
+        **history,
     }

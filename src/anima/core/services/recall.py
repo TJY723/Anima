@@ -329,14 +329,14 @@ class RecallService:
         self_lore = [h for h in mem_hits if h.get("namespace_kind") == "character_self"]
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self")]
 
-        turn = read_turn(clean_q)
-        relationship = ""
+        hint = None
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
-            relationship = self.relationships.hint(person, principal_id, turn)
+            hint = self.relationships.for_turn(person, principal_id, clean_q)
         compiled = self._compile_context(
-            address=address,
-            relationship=relationship,
-            hold_style=turn.no_phrases,
+            address="" if hint and hint.neutral_address else address,
+            relationship=hint.text if hint else "",
+            hold_style=hint.hold_style if hint else read_turn(clean_q).no_phrases,
+            hold_mood=hint.hold_mood if hint else True,
             runtime_mode=runtime_mode,
             audience=audience,
             budget_tokens=budget_tokens,
@@ -414,6 +414,7 @@ class RecallService:
         address: str | None,
         relationship: str,
         hold_style: bool,
+        hold_mood: bool,
         runtime_mode: Literal["eco", "deep"],
         audience: Audience,
         budget_tokens: int,
@@ -462,10 +463,9 @@ class RecallService:
         if soul_info:
             aff = soul_info.get("affect") or {}
             lines: list[str] = []
-            if aff and mods.get("affect", soul_info.get("affect_enabled")):
+            if aff and not hold_mood and mods.get("affect", soul_info.get("affect_enabled")):
                 lines.append(
-                    f"当前心境：{aff.get('mood', '平静')}（亲近 {int(round(aff.get('warmth', 0.5) * 100))}% · "
-                    f"信任 {int(round(aff.get('trust', 0.5) * 100))}%）"
+                    f"当前心境：{aff.get('mood', '平静')}"
                     + (f" — {aff['mood_note']}" if aff.get("mood_note") else "")
                 )
             imp = aff.get("impression") or (summaries.get("own", {}) or {}).get("summary", "")

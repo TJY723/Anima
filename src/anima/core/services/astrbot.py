@@ -186,11 +186,11 @@ class AstrBotLinks:
         with self.a.db.tx() as c:
             soul, actor = self._authorize(token_id, key, body, "recall")
             person = actor["principal_id"]
-            name = self.a.people.address(person, soul, "dm")
+            hint = self.a.relationships.for_turn(person, soul, body.message)
+            name = None if hint.neutral_address else self.a.people.address(person, soul, "dm")
             lines = [f"私聊称呼：{name}" if name else "没有确认称呼，请勿猜测姓名或使用账号。"]
-            hint = self.a.relationships.hint(person, soul, body.message)
-            if hint:
-                lines.append(hint)
+            if hint.text:
+                lines.append(hint.text)
             if person == self.a.owner_id:
                 lines.extend("· " + text for text in personal_memories(self.a, soul, body.message, include_global=True))
             c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))

@@ -254,3 +254,23 @@ def test_plugin_pairing_code_is_one_use_expires_and_can_be_revoked_before_claim(
             assert c.get(ROUTE + "status", headers=auth(token)).is_success
             assert claim(token).status_code == 401
         assert claim(code).status_code == 401
+
+
+def test_two_people_receive_different_follow_ups_without_swapping_memories(scene):
+    _a, c, sid, users, _peer = scene
+    token = create_link(c, sid, users).raise_for_status().json()["token"]
+
+    def send(peer, text, save=False):
+        payload = request(token, sender=peer, message=text)
+        if save:
+            payload.update(reply="嗯。", conversation_id="shared-id", message_id="same-id")
+        result = c.post(ROUTE + ("capture" if save else "recall"), headers=auth(token), json=payload)
+        return result.raise_for_status().json()
+
+    send("001234", "考试终于通过了，座位代号晴空。", True)
+    send("055567", "这几天我又失眠了，秘密是红茶。", True)
+    owner = send("001234", "我回来了")["context"]
+    visitor = send("055567", "我回来了")["context"]
+    assert "高兴" in owner and "睡眠" not in owner and "晴空" not in owner
+    assert "睡眠" in visitor and not any(s in visitor for s in ["晴空", "红茶", "高兴", PRIVATE, "主理人"])
+    assert "小船" not in send("055567", "给我点空间")["context"]

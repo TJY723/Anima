@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -12,13 +12,22 @@ from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
 from anima.core.services.feelings import Disposition, Reading, correct, feelings, observe_moment
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
+from anima.core.services.response import plan
 from anima.core.services.voice import Voice
+
+
+class Hint(NamedTuple):
+    text: str
+    hold_style: bool
+    neutral_address: bool
+    hold_mood: bool
 
 
 class StylePreview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     query: str = Field(default="", max_length=500)
     voice: Voice
+    disposition: Disposition | None = None
 
 
 class Correction(BaseModel):
@@ -89,8 +98,29 @@ class RelationshipService:
         ):
             raise NotFound("未找到人物或伙伴")
 
+    def _recent_replies(self, person: str, soul: str) -> list[str]:
+        return [
+            r["content"]
+            for r in self.db.query(
+                "SELECT substr(a.content,1,1000) AS content FROM raw_events a"
+                " WHERE a.role='assistant' AND a.sender_principal_id=? AND a.session_id IN ("
+                " SELECT u.session_id FROM relationship_sources r JOIN raw_events u ON r.event_id=u.id"
+                " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=0"
+                " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 4)"
+                " ORDER BY a.rowid DESC LIMIT 3",
+                (soul, person, soul),
+            )
+        ]
+
     def _read(
-        self, person: str, soul: str, *, detail: bool, query: str | Turn = "", override: Voice | None = None
+        self,
+        person: str,
+        soul: str,
+        *,
+        detail: bool,
+        query: str | Turn = "",
+        override: Voice | None = None,
+        disposition: Disposition | None = None,
     ) -> dict[str, Any]:
         pair = (person, soul)
         row = self.db.query_one("SELECT * FROM relationship_settings" + _PAIR, pair)
@@ -98,6 +128,15 @@ class RelationshipService:
         voice = override or (Voice.model_validate_json(row["voice_json"]) if row else Voice())
         muted = set(json.loads(row["muted_json"])) if row else set()
         turn = read_turn(query) if isinstance(query, str) else query
+        direction = None
+        state = feelings(self.db, person, soul, detail=detail, setting=disposition, voice=voice.model_dump())
+        replies = []
+        if not detail:
+            if sources and (voice.phrases or state["threads"]):
+                replies = self._recent_replies(person, soul)
+            direction = plan(state, query if isinstance(query, str) else "", turn, replies)
+            if direction.restrained:
+                turn = turn._replace(serious=True, no_phrases=True)
         auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, turn=turn, detail=detail)
         evidence = auto.pop("evidence")
         signals = auto.pop("signals")
@@ -106,27 +145,28 @@ class RelationshipService:
         if not detail:
             # The host receives prose only. An explicitly empty field suppresses that observation.
             # A request to listen or step back takes priority over standing style notes for this turn.
+            assert direction is not None
             values = {k: auto[k] if v is None or turn.quiet else v for k, v in manual.items()}
-            replies = []
-            if voice.phrases and sources:
-                replies = [
-                    r["content"]
-                    for r in self.db.query(
-                        "SELECT substr(a.content,1,1000) AS content FROM raw_events a"
-                        " WHERE a.role='assistant' AND a.sender_principal_id=? AND a.session_id IN ("
-                        " SELECT u.session_id FROM relationship_sources r JOIN raw_events u ON r.event_id=u.id"
-                        " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=0"
-                        " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 4)"
-                        " ORDER BY a.rowid DESC LIMIT 3",
-                        (soul, person, soul),
-                    )
-                ]
+            if direction.restrained:
+                values.update(impression="", attitude="")
             turns = (
                 self.db.query_one("SELECT COUNT(*) FROM relationship_sources" + _PAIR + " AND excluded=0", pair)[0]
                 if voice.phrases
                 else 0
             )
+            if direction.restrained and voice.initiative != "auto":
+                voice = voice.model_copy(update={"initiative": "auto"})
             values["voice"] = voice.guidance(turn, turns=turns, recent_replies=replies)
+            values.update(
+                disposition=state["disposition"],
+                intent=direction.intent,
+                direction=direction.text,
+                why=direction.why,
+                example=direction.example,
+                hold_style=turn.no_phrases,
+                neutral_address=direction.neutral_address,
+                hold_mood=bool(direction.text or state["current"] or state["threads"] or turn.quiet),
+            )
             values["current"] = current
             return values
         labels: dict[str, list[str]] = {}
@@ -140,7 +180,7 @@ class RelationshipService:
                 "SELECT COUNT(*) FROM relationship_sources" + _PAIR + " AND excluded=0", pair
             )[0],
             "manual": manual,
-            "feelings": feelings(self.db, person, soul, detail=True),
+            "feelings": state,
             "voice": voice.model_dump(),
             "muted": sorted(muted),
             "signals": signals,
@@ -166,18 +206,24 @@ class RelationshipService:
             self._validate(person, soul)
             return self._read(person, soul, detail=True)
 
-    def preview(self, person: str, soul: str, request: StylePreview) -> dict[str, str]:
+    def preview(self, person: str, soul: str, request: StylePreview) -> dict[str, Any]:
         with self.db.tx():
             self._validate(person, soul)
-            return self._read(person, soul, detail=False, query=request.query, override=request.voice)
+            return self._read(
+                person, soul, detail=False, query=request.query, override=request.voice, disposition=request.disposition
+            )
 
     def hint(self, person: str, soul: str, query: str | Turn = "") -> str:
+        return self.for_turn(person, soul, query).text
+
+    def for_turn(self, person: str, soul: str, query: str | Turn = "") -> Hint:
         with self.db.tx():
             self._validate(person, soul)
             values = self._read(person, soul, detail=False, query=query)
-        return "\n".join(
+        text = "\n".join(
             f"{label}：{values[k]}"
             for k, label in (
+                ("direction", "这次怎么回应"),
                 ("impression", "相处印象"),
                 ("attitude", "回应倾向"),
                 ("voice", "说话方式"),
@@ -185,6 +231,7 @@ class RelationshipService:
             )
             if values[k]
         )
+        return Hint(text, values["hold_style"], values["neutral_address"], values["hold_mood"])
 
     def edit(self, person: str, soul: str, body: Correction) -> dict[str, Any]:
         pair = (person, soul)

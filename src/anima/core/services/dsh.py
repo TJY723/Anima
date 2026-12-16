@@ -180,19 +180,21 @@ class DshLinks:
             lines = []
             if link["mode"] == "soul":
                 modules = a.souls.get_soul(soul, include_history=False)["modules"]
+                hint = a.relationships.for_turn(a.owner_id, soul, body.message)
                 if modules.get("persona_facets"):
                     persona = a.characters.get(soul)["persona"]
-                    facets = [link["role"], persona.get("personality"), persona.get("speaking_style")]
+                    facets = [link["role"]]
+                    if not hint.hold_style:
+                        facets.extend([persona.get("personality"), persona.get("speaking_style")])
                     lines.append(
                         "角色与表达参考："
                         + " · ".join(str(v)[:140] for v in facets if isinstance(v, str) and v and not _private(v))
                     )
                 name = a.people.address(a.owner_id, soul, "dm")
-                if name and not _private(name):
+                if name and not hint.neutral_address and not _private(name):
                     lines.append("私聊称呼：" + name)
-                hint = a.relationships.hint(a.owner_id, soul, body.message)
-                if hint:
-                    lines.append(hint[:1100])
+                if hint.text:
+                    lines.append(hint.text[:1100])
             notes = personal_memories(a, soul, body.message, include_global=self._global(link))
             notes = [n for n in notes if not _private(n)]
             if notes:

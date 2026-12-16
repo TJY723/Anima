@@ -203,3 +203,27 @@ def test_invalid_expired_or_disabled_grants_fail_closed(scene):
         tx.execute("UPDATE principals SET archived_at='2000-01-01T00:00:00Z' WHERE id=?", (sid,))
     assert exchange(c, pending["token"]).status_code == 401
     assert not c.get(MANAGE).json()
+
+
+def test_emotional_carryover_is_private_opt_in_and_the_current_request_wins(scene):
+    a, c, sid = scene
+    a.characters.update_persona(sid, {"speaking_style": "每句都用调皮的玩笑开头"})
+    _, full = connect(c, sid, mode="soul", write=True)
+    _, facts = connect(c, sid, mode="memory")
+    line = "最近我又失眠了，数到了第三千只羊。"
+    assert c.post(API + "capture", json={**TURN, "message": line}, headers=auth(full)).is_success
+
+    def context(token, message):
+        return (
+            c.post(API + "recall", json={**QUERY, "message": message}, headers=auth(token))
+            .raise_for_status()
+            .json()["context"]
+        )
+
+    check = context(full, "我回来啦")
+    assert "睡眠" in check and "三千" not in check and "玩笑开头" not in check
+    assert all(x not in context(facts, "我回来啦") for x in ["睡眠", "三千", "直率", "探险家", "挂念"])
+    assert "睡眠" not in context(full, "请翻译这句话")
+    quiet = context(full, "给我点空间，让我自己来吧")
+    assert "空间" in quiet and "探险家" not in quiet and "玩笑开头" not in quiet
+    assert "睡眠" in context(full, "我又回来啦")

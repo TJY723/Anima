@@ -1,0 +1,239 @@
+"""Choose a response direction, never a prescribed reply.
+
+Only fixed, non-identifying text leaves this module. Examples belong exclusively
+to the owner preview. Neither a preview nor a recall changes the relationship.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from anima.core.services.appraisal import SIGNALS, appraise, first_hand
+from anima.core.services.feelings import TOPIC_LABELS, topic_of
+from anima.core.services.relationship_signals import Turn
+
+_RETURN = re.compile(
+    r"回来(?:了|啦)|我来啦|在吗|好久不见|早上好|晚上好|接着聊|继续聊|又见面|^你好[呀啊~。!！]*$|"
+    r"还记得.{0,6}(?:昨天|之前|约定|说好|上次)|\b(?:i'm back|hello|morning|let's catch up|long time no see)\b"
+)
+_PICK_UP = re.compile(r"还记得|之前的事|上次|那件事|昨晚|那天|接上次|不久前|说好的|do you remember|last time")
+_DROP = re.compile(
+    r"(?:别|不用|不要|不想|不再|先不)(?:再|继续|和你|跟我)?(?:提|追问|过问|聊|说|问)|换个话题|"
+    r"change the subject|drop it|don't (?:ask|bring it up)"
+)
+_TASK = re.compile(
+    r"翻译|报错|代码|单元测试|编译|修复|服务器|接口|重构|检查|算一下|帮我查|改.{0,5}(?:项目|页面|首页|文档)|"
+    r"写一(?:份|个|篇|段)|整理成|怎么(?:做|用|解)|\b(?:debug|translate|fix|compile|refactor|error|code)\b"
+)
+_PRESSURE = re.compile(
+    r"不管.{0,8}(?:赞同|同意|支持)|(?:你|只)(?:就|只|必须|只能|管)(?:要|管)?(?:同意我|附和我|夸我|说我.{0,12}(?:对|一定|完美|没错))|"
+    r"别管对错|无条件(?:支持|同意)|一味赞同|just agree with me|tell me i'm right"
+)
+_NEW_ANGLE = re.compile(
+    r"别的思路|来点创意|出个主意|换个(?:办法|角度)|另一个方向|有什么好主意|another (?:idea|angle)|brainstorm"
+)
+_INVITE = re.compile(r"现在(?:我)?(?:想|可以)(?:聊|说)|我准备好(?:说|聊)|愿意聊|可以问我|i'm ready to talk")
+_AGAIN = re.compile(
+    r"睡得|睡着|睡好|休息得|睡眠|失眠|还好吗|好些了|好点了|还好么|现在怎么样|还是很难|还难受|"
+    r"要聊聊|聊聊吗|睡了|怎么样了|did you sleep|feeling better|are you okay",
+    re.I,
+)
+_SENSITIVE = {
+    "listen",
+    "distance",
+    "care",
+    "loss",
+    "mixed",
+    "friction",
+    "miss",
+    "apology",
+    "uncertain",
+    "letdown",
+    "drop",
+}
+_TONE = {
+    "calm": "话少一点，把空白留给对方，不急着解释。",
+    "frank": "把在意的地方直说，区分观察和猜测。",
+    "gentle": "把在意放在细节里，给对方选择说多少的余地。",
+    "playful": "用熟悉的轻快节奏接话，别把对方的经历当笑料。",
+    "balanced": "顺着对方眼下的节奏回应。",
+}
+# These are illustrative openings for the offline preview, never input to a provider.
+_EXAMPLE = {
+    "listen": "嗯，我听着。你接着说。",
+    "distance": "好，先留点空间给你。",
+    "drop": "好，我们换个话题。",
+    "mixed": "这两件事放在一起，确实很难只顾着高兴。",
+    "care": "我在。能说多少，就说多少。",
+    "loss": "听到这个消息，我也有些说不出话。你可以慢慢讲。",
+    "friction": "我想先听清楚，刚才是哪一点让你不舒服了。",
+    "miss": "等着却没等到，确实不好受。我们把那次没接上的地方弄清楚吧。",
+    "apology": "嗯，我听到了。刚刚那件事，我还想慢慢说清楚。",
+    "repair": "那就好。刚才绷着的那口气，总算松了。",
+    "warm": "你这么一说，我也跟着高兴起来了。",
+    "joy": "哇，这下可以好好高兴一会儿了。",
+    "relief": "听你说好些了，我也松了口气。",
+    "plan": "那我们先说好，下一次一起从哪儿开始。",
+    "delay": "那就先缓一缓，时间可以再商量。",
+    "kept": "说好了的事，你还真做到了。",
+    "letdown": "我之前确实有点期待。现在能听你说说发生了什么吗？",
+    "boundary": "谢谢你还记得这件事，我安心多了。",
+    "uncertain": "你说没事，我有点拿不准，先听你说。",
+    "opinion": "我想先把有把握的和还拿不准的分开说。",
+    "idea": "我有个不同的切入点，先试一小部分看看？",
+}
+_CHECK_IN = {
+    "gentle": "回来啦。上次你说没睡好，后来有休息到吗？",
+    "calm": "嗯，回来就好。后来睡得怎么样？",
+    "frank": "回来了？我还惦记你上次没睡好，后来好点了吗？",
+    "playful": "回来啦。先小声问一句，最近睡得还好吗？",
+    "balanced": "回来啦，最近睡得怎么样？",
+}
+
+
+@dataclass(frozen=True)
+class Direction:
+    intent: str = ""
+    text: str = ""
+    why: str = ""
+    example: str = ""
+    restrained: bool = False
+    neutral_address: bool = False
+
+
+def _select(
+    kind: str, style: str, *, why: str = "", text: str = "", example: str = "", prior: bool = False
+) -> Direction:
+    cue = SIGNALS.get(kind)
+    restrained = kind in _SENSITIVE
+    tone = _TONE[style] if not (style == "playful" and restrained) else "保留熟悉的节奏，先把玩笑和口头禅放下。"
+    line = text or (cue.direction if cue else "")
+    reason = why or (cue.reason if cue else "")
+    sample = example or _EXAMPLE.get(kind, "")
+    # A resolved event changes the tone of the greeting. Do not replay it as fresh news.
+    if prior:
+        line = "这是之前的经历。" + line + "顺着这句接下去，别复述往事或把话题硬拉回去。"
+    return Direction(kind, line + tone, reason, sample, restrained, kind in {"distance", "drop"})
+
+
+def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Direction:
+    """Use an open concern only on a conversational opening or an explicit reference."""
+    style = state["disposition"]
+    opening = kind == "return" or bool(_RETURN.search(line))
+    subject = topic_of(line)
+    explicit = bool(_PICK_UP.search(line))
+    if not opening and not explicit:
+        return Direction()
+    active = state["current"]
+    for thread in state["threads"]:
+        reason, topic = thread["kind"], thread["topic"]
+        if subject and topic and subject != topic:
+            continue
+        if reason == "space":
+            if _INVITE.search(line):
+                continue
+            return _select(
+                "distance",
+                style,
+                text="对方之前想留点空间。欢迎回来，跟随对方的开口，不追问去向。",
+                example="回来啦。想从哪儿说都行。",
+            )
+        if reason == "repair":
+            if active == "apology":
+                return _select(
+                    "apology", style, text="听到过道歉，分歧还没确认解决。接住重新开口的善意，别要求立刻表态。"
+                )
+            return _select(thread["cause"], style, prior=True)
+        if reason == "care":
+            if active == "loss" or thread["cause"] == "loss":
+                return _select("loss", style, prior=True, example="嗯，我在。今天想安静待会儿也行。")
+            if not explicit and any(_AGAIN.search(reply) for reply in recent):
+                return _select(
+                    "care",
+                    style,
+                    text="刚关心过近况，这次不重复问候。让对方选话题，听眼前这句。",
+                    example="回来啦。今天想说什么，我听着。",
+                )
+            topic_label = TOPIC_LABELS[topic] if topic else "近况"
+            return _select(
+                "care",
+                style,
+                text=(
+                    f"之前有些挂念对方的{topic_label}。可以顺口问候一次，别假定现在仍然不好。"
+                    "不要盘问或给一串建议，对方换话题就跟着聊。"
+                ),
+                example=_CHECK_IN[style] if topic == "sleep" else "欢迎回来。上次说的事，最近好些了么？",
+            )
+        if reason == "plan":
+            subject_label = TOPIC_LABELS[topic] if topic else "一起做的事"
+            status = "之前说的时间已经过去，结果未确认。" if thread["status"] == "overdue" else "还不知道现在的安排。"
+            return _select(
+                "plan",
+                style,
+                text=(
+                    f"还记得先前约好的{subject_label}。{status}可以轻轻提一句，等对方决定是否继续。"
+                    "不能推断谁失约，不催促、不责怪，不承诺线下行动。"
+                ),
+                example="回来啦。之前说好一起做的事，今天还想接着来吗？",
+            )
+    if active in {
+        "warm",
+        "joy",
+        "mixed",
+        "apology",
+        "repair",
+        "relief",
+        "delay",
+        "kept",
+        "letdown",
+        "boundary",
+        "uncertain",
+    }:
+        return _select(active, style, prior=True)
+    return Direction()
+
+
+def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
+    """Explicit consent and the current intent outrank prior emotion and standing style."""
+    line = first_hand(query)
+    style = state["disposition"]
+    if turn.quiet:
+        if turn.prefers("distance"):
+            return _select("distance", style, why="这次明确要求留出空间。")
+        return _select("listen", style, text="先听完再回应，不抢着出主意。", why="这次只希望先被听见。")
+    if not line or not state["enabled"]:
+        return Direction()
+    if _DROP.search(line):
+        return _select("drop", style, text="尊重对方不想谈的部分，先换话题，不沿着旧事追问。", why="对方想换个话题。")
+    kind = appraise(line)
+    if kind == "distance":
+        return _select(kind, style)
+    if _PRESSURE.search(line) and "independent" not in turn.denied:
+        return _select(
+            "opinion",
+            style,
+            why="对方想听到肯定，仍要保留自己的看法。",
+            text="先说自己的判断和具体依据。可以认可努力，拿不准的部分留白，不盲目保证，也不为反对而反对。",
+        )
+    if kind in _SENSITIVE:
+        return _select(kind, style)
+    if "ideas" not in turn.denied and not turn.serious and (turn.prefers("ideas") or _NEW_ANGLE.search(line)):
+        return _select(
+            "idea",
+            style,
+            why="这次对话欢迎新思路。",
+            text="在原有做法之外，提一个真的不同的小尝试，说明怎么验证。已有方向合适时不强行换题。",
+        )
+    if kind and kind not in ("focus", "return"):
+        return _select(kind, style)
+    if turn.prefers("independent"):
+        return _select(
+            "opinion",
+            style,
+            why="这次想听到独立意见。",
+            text="说明判断的依据和一个可能改变看法的条件。遇到分歧，直接说出自己的理由。",
+        )
+    if kind == "focus" or _TASK.search(line) or state["locked"]:
+        return Direction()
+    return _follow_up(state, line, kind, recent)

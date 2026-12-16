@@ -278,7 +278,16 @@ class Arc:
         return [t.public(now) for t in active]
 
 
-def feelings(db: Database, person: str, soul: str, *, detail: bool = False, now: datetime | None = None) -> dict:
+def feelings(
+    db: Database,
+    person: str,
+    soul: str,
+    *,
+    detail: bool = False,
+    now: datetime | None = None,
+    setting: Disposition | None = None,
+    voice: dict | None = None,
+) -> dict:
     """A deterministic snapshot. Only the management view is allowed to see evidence."""
     clock = _ms(now or datetime.now(timezone.utc))
     row = db.query_one(
@@ -294,9 +303,13 @@ def feelings(db: Database, person: str, soul: str, *, detail: bool = False, now:
     enabled = bool(row["affect_enabled"]) if row["principal_id"] else row["actor_type"] == "character"
     locked = bool(row["affect_locked"] and owner)
     modules = json.loads(row["modules_json"] or "{}")
-    manual = row["disposition"] or "auto"
+    manual = setting or row["disposition"] or "auto"
     disposition = _disposition(
-        db, soul, manual, json.loads(row["voice_json"] or "{}"), modules.get("persona_facets", True)
+        db,
+        soul,
+        manual,
+        voice if voice is not None else json.loads(row["voice_json"] or "{}"),
+        modules.get("persona_facets", True),
     )
     baseline = bool(owner and row["principal_id"])
     character = row["actor_type"] == "character"

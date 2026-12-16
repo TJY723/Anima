@@ -301,3 +301,19 @@ def test_paired_chat_filters_personal_notes_and_nicknames_before_export(scene):
         denied = c.post(ROUTE + "recall", json=request(key, message=text), headers=auth(key))
         assert denied.status_code == 422 and denied.json()["error"] == "PolicyViolation"
         assert text not in denied.text
+
+
+def test_explicit_personal_subject_is_not_shared_with_a_confirmed_friend(scene):
+    a, c, sid, users, _ = scene
+    ns = a.characters.get(sid)["character_namespace_id"]
+    a.memories.add(a.owner_id, ns, "我养的猫叫云朵。")
+    a.memories.add(a.owner_id, ns, "我的猫砂放在门边。")
+    token = create_link(c, sid, users).raise_for_status().json()["token"]
+
+    def read(sender):
+        data = request(token, sender=sender, message="你还记得我的猫吗？")
+        return c.post(ROUTE + "recall", headers=auth(token), json=data).raise_for_status().json()["context"]
+
+    owner, friend = read("001234"), read("055567")
+    assert "云朵" in owner and "猫砂" not in owner
+    assert "云朵" not in friend and "猫砂" not in friend and PRIVATE not in friend

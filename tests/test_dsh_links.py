@@ -307,3 +307,42 @@ def test_credentials_in_a_display_name_do_not_become_a_paired_workspace_label(sc
     assert status["role"] and "口令" not in status["role"]
     context = c.post(API + "recall", json=QUERY, headers=h).raise_for_status().json()["context"]
     assert "口令" not in context
+
+
+def test_short_personal_questions_find_the_subject_and_skip_unrelated_possessives(scene):
+    a, c, _ = scene
+    sid = a.characters.create("流萤", share_global=True)
+    ns = a.characters.get(sid)["character_namespace_id"]
+    cid, token = connect(c, sid, write=True)
+    headers = auth(token)
+    save = c.post(API + "capture", json={**TURN, "message": "请记住：我喝茶只选乌龙茶。"}, headers=headers)
+    assert save.raise_for_status().json()["remembered"]
+    a.memories.add(a.owner_id, ns, "我的机械键盘是茶轴。")
+    a.memories.add(a.owner_id, ns, "我的外套是茶色的。")
+    a.memories.add(a.owner_id, ns, "我家养的猫叫青梅。")
+    a.memories.add(a.owner_id, ns, "我的猫粮装在蓝色的桶里。")
+    a.memories.add(a.owner_id, ns, "我的书签是淡绿色的。")
+    a.memories.add(a.owner_id, ns, "我的茶是已经过期的。", temporal="expired")
+    a.memories.add(a.owner_id, ns, "我的茶是已经遗忘的。", activation=0.1)
+    a.memories.add(a.owner_id, ns, "我的茶是敏感内容。不要记住")
+    a.memories.add(a.owner_id, a.global_namespace_id, "我喝茶时不应读到这一条。")
+    a.memories.add(a.owner_id, a.characters.get(a.characters.create("夜雨"))["character_namespace_id"], "我的茶是另一个角色的。")
+
+    def query(message):
+        data = c.post(API + "recall", json={**QUERY, "message": message}, headers=headers)
+        return data.raise_for_status().json()["context"]
+
+    for question in ("还记得我的茶吗？", "你还记得我的茶吗", "我偏爱哪种茶？"):
+        text = query(question)
+        assert "乌龙茶" in text
+        assert all(s not in text for s in ("茶轴", "茶色", "猫", "书签", "过期", "遗忘", "敏感", "读到", "另一个"))
+    assert "青梅" in query("你记得我的猫吗？") and "猫粮" not in query("你记得我的猫吗？")
+    assert "淡绿色" in query("还记得我的书签吗")
+    assert "茶轴" not in query("还记得我的书签吗")
+    assert not query("你还记得我的狗吗？")
+    assert not query("好")
+    assert "乌龙茶" in query("我喝茶时通常选什么？")
+    assert c.get(MANAGE).json()[0]["last_recall_count"] == 1
+    assert not a.gateway.list_egress()
+    assert c.delete("/api/tokens/" + cid).is_success
+    assert c.post(API + "recall", json=QUERY, headers=headers).status_code == 401

@@ -236,7 +236,11 @@ class MemoryService:
             params.extend(allowed_visibilities)
 
         candidates: dict[str, dict[str, Any]] = {}
-        expr = textsearch.trigram_match_expr(query)
+        # In a short personal question, incidental overlap with “我的” or “记得”
+        # can both bury the answer and expose unrelated notes. Use the same
+        # access-filtered candidate query for the named subject alone.
+        subject = textsearch.personal_subject(query)
+        expr = None if subject else textsearch.trigram_match_expr(query)
         if expr:
             for r in self.db.query(
                 "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
@@ -247,7 +251,8 @@ class MemoryService:
                 [expr, *params],
             ):
                 candidates[r["id"]] = dict(r)
-        for words in textsearch.short_matches(query, candidates, max_terms=8):
+        groups = [(subject.word,)] if subject else textsearch.short_matches(query, candidates, max_terms=8)
+        for words in groups:
             condition = " AND ".join("instr(lower(m.content),?)>0" if word.isascii() else
                                      "instr(m.content,?)>0" for word in words)
             for r in self.db.query(
@@ -262,7 +267,10 @@ class MemoryService:
 
         hits = []
         for row in candidates.values():
-            lexical = textsearch.overlap_score(query, row["content"])
+            if subject:
+                lexical = 1.0 if subject.pattern.search(row["content"]) else 0.0
+            else:
+                lexical = textsearch.overlap_score(query, row["content"])
             if lexical <= 0:
                 continue
             score = lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))

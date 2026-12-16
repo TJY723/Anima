@@ -54,7 +54,7 @@ from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
-from anima.server import dsh_package
+from anima.server import dsh_package, preferences
 from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
@@ -423,6 +423,7 @@ def create_app(
     restart_desktop: Callable[[], None] | None = None,
     owner_access: OwnerAccess | None = None,
     preview: bool = False,
+    tray: preferences.TrayBridge | None = None,
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
     restores = RestoreService(jr.archive)
@@ -553,6 +554,26 @@ def create_app(
     def lock_session(request: Request):
         app.state.access.lock(extract_bearer(request) or request.headers.get(OWNER_HEADER, ""))
         return {"locked": True}
+
+    # Only an installed local tray supplies the settings bridge. A session in a
+    # remote browser or a trial must never control the owner's Windows startup.
+    desktop = None if allow_remote or preview else tray
+
+    @app.get("/api/general")
+    def general_settings():
+        host = "preview" if preview else "server" if allow_remote else "windows" if desktop else "source"
+        return {
+            "host": host,
+            "version": anima.__version__,
+            "startup": desktop.read() if desktop else "unsupported",
+            "connections": preferences.connections(jr),
+        }
+
+    @app.patch("/api/general/startup")
+    def set_startup(body: preferences.StartupChange):
+        if not desktop:
+            raise PermissionDenied("只有 Windows 常用版能管理本机登录启动。")
+        return {"startup": desktop.change(body)}
 
     @app.get("/api/overview")
     def overview():

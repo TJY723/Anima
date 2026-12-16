@@ -116,6 +116,12 @@ def verify(directory: Path) -> None:
             assert health["version"].replace("rc", "-rc.") == expected
             h = pair(compose, client)
             assert h[SECRET]
+            general = client.get("/api/general", headers=h).raise_for_status().json()
+            assert general["host"] == "server" and general["startup"] == "unsupported"
+            result = client.patch("/api/general/startup", headers={**h, "X-Anima-Client": "local-smoke"},
+                                  json={"mode": "quiet", "expected": "off"})
+            assert result.status_code == 403
+            print("PASS server status, Windows startup settings unavailable")
             package = client.get("/api/dsh/package", headers=h).raise_for_status().json()
             assert package["local_path"] is None and package["version"] == expected
             artifact = client.get("/api/dsh/package/download", headers=h).raise_for_status()

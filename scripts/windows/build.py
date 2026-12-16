@@ -45,7 +45,7 @@ def compile_host(target: Path, archive: Path | None = None, *, preview: bool = F
         options = [defines, f"/resource:{archive},Anima.zip", f"/resource:{manifest},Anima.sha256"]
     run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001",
         "/reference:System.IO.Compression.dll", "/reference:Microsoft.CSharp.dll",
-        f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs")
+        f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs", HERE / "LoginShortcut.cs")
 
 
 def prepare(tmp: Path) -> tuple[Path, Path]:

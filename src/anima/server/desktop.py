@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import sqlite3
 import sys
 import threading
 
@@ -15,6 +16,7 @@ from anima.core.errors import InstanceLockedError, PolicyViolation
 from anima.core.instance import Anima
 from anima.core.secrets import MemorySecretStore
 from anima.server.app import create_app
+from anima.server.preferences import TrayBridge, connections
 from anima.server.security import OwnerAccess
 
 
@@ -25,7 +27,7 @@ class DesktopServer(uvicorn.Server):
             print("ANIMA_READY", flush=True)
 
 
-def main(port: int) -> int:
+def main(port: int, *, with_tray: bool = False) -> int:
     # Reserve the endpoint before touching the database, and keep it until the
     # desktop exits. Restoring a snapshot cannot release it to another process.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -39,10 +41,10 @@ def main(port: int) -> int:
         # Proactor tries to register each duplicate listener with IOCP again
         # on restore (WinError 87). The tray only needs socket-based I/O.
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-            return runner.run(_serve(port, listener))
+            return runner.run(_serve(port, listener, with_tray=with_tray))
 
 
-async def _serve(port: int, listener: socket.socket) -> int:
+async def _serve(port: int, listener: socket.socket, *, with_tray: bool = False) -> int:
     closed = threading.Event()
     restart = threading.Event()
     # Keep one tray pipe across the hand-off, but never carry over arbitrary browser sessions.
@@ -51,11 +53,32 @@ async def _serve(port: int, listener: socket.socket) -> int:
     preview = os.environ.get("ANIMA_ISOLATED_PREVIEW") == "1"
     server: DesktopServer | None = None
 
+    def send(line: str) -> None:
+        # Startup replies can race a menu click. Write each message as a single line.
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+
+    tray = TrayBridge(send) if with_tray and not preview else None
+
     def watch_parent():
         try:
-            for request in sys.stdin.buffer:
-                if request.strip() == b"open" and not restart.is_set():
-                    print("ANIMA_OPEN " + access.issue_ticket(), flush=True)
+            for raw in sys.stdin.buffer:
+                request = raw.strip()
+                if tray and request.startswith(b"startup "):
+                    tray.receive(request.decode("ascii", errors="replace"))
+                elif restart.is_set():
+                    continue
+                elif request == b"open":
+                    send("ANIMA_OPEN " + access.issue_ticket())
+                elif with_tray and request == b"settings":
+                    send("ANIMA_SETTINGS " + access.issue_ticket())
+                elif with_tray and request == b"status":
+                    try:
+                        counts = connections(instance)
+                    except sqlite3.Error:
+                        send("ANIMA_BUSY")
+                    else:
+                        send("ANIMA_LINKS {dsh} {astrbot} {managed}".format(**counts))
         finally:
             closed.set()
             if server:
@@ -78,7 +101,7 @@ async def _serve(port: int, listener: socket.socket) -> int:
             if watcher.ident is None:
                 watcher.start()
             app = create_app(instance, static_dir=WEBUI_DIR, background_worker=True, owner_token=owner,
-                             restart_desktop=request_restart, owner_access=access, preview=preview)
+                             restart_desktop=request_restart, owner_access=access, preview=preview, tray=tray)
             server = DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
                                                    access_log=False, server_header=False, proxy_headers=False))
             if closed.is_set():
@@ -93,4 +116,4 @@ async def _serve(port: int, listener: socket.socket) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(int(sys.argv[1])))
+    raise SystemExit(main(int(sys.argv[1]), with_tray=sys.argv[2:] == ["--tray"]))

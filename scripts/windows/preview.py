@@ -107,6 +107,10 @@ def run(setup: Path, preview_setup: Path, home: Path):
             assert primary["owner_id"] != preview["owner_id"] and data(trial) == []
             assert trial.get("/api/overview", headers={"X-Anima-Owner-Token": normal_token}).status_code == 401
             assert trial.get("/api/vessels/detect").json() == []
+            assert trial.get("/api/general").json()["startup"] == "unsupported"
+            assert trial.patch("/api/general/startup", json={"mode": "quiet", "expected": "off"}).status_code == 403
+            assert normal.get("/api/general").json()["startup"] == "off"
+            assert not (shortcut.parent / "Startup/Anima.lnk").exists()
             assert trial.post("/api/vessels/codex/infuse", json={"server_url": str(trial.base_url)}).status_code == 403
             assert trial.get("/api/models/config").json()["secret_backend"] == "memory"
             trial.post(

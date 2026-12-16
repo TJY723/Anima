@@ -125,3 +125,58 @@ def test_desktop_restores_twice_on_same_listener_and_expires_old_tabs(tmp_path):
         finally:
             process.stdin.close()
             assert process.wait(timeout=15) == 0
+
+
+def test_tray_settings_ticket_is_one_use_and_status_contains_only_counts(tmp_path):
+    from queue import Queue
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANIMA_")}
+    env.update(ANIMA_DATA=str(tmp_path / "tray"), ANIMA_SCAN_DRIVES="0")
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    with subprocess.Popen(
+        [sys.executable, "-u", "-m", "anima.server.desktop", str(port), "--tray"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+    ) as proc, httpx.Client(base_url=f"http://127.0.0.1:{port}/api", trust_env=False,
+                           headers={"X-Anima-Client": "tray-test"}, timeout=8) as client:
+        lines = Queue()
+
+        def reader():
+            for line in proc.stdout:
+                lines.put(line.strip().decode("ascii"))
+
+        def send(line):
+            proc.stdin.write((line + "\n").encode("ascii"))
+            proc.stdin.flush()
+
+        threading.Thread(target=reader, daemon=True).start()
+        try:
+            assert lines.get(timeout=15) == "ANIMA_READY"
+            send("settings")
+            tag, once = lines.get(timeout=5).split()
+            assert tag == "ANIMA_SETTINGS" and len(once) == 43
+            session = client.post("access/exchange", json={"ticket": once}).raise_for_status().json()["session"]
+            assert client.post("access/exchange", json={"ticket": once}).status_code == 401
+            client.headers["X-Anima-Owner-Token"] = session
+            send("status")
+            assert lines.get(timeout=5) == "ANIMA_LINKS 0 0 0"
+            char = client.post("characters", json={"name": "清晨"}).raise_for_status().json()
+            code = client.post("dsh/links", json={"soul_id": char["id"]}).raise_for_status().json()
+            client.post("access/dsh", headers={"X-Anima-Pairing": code["token"]},
+                        json={"workspace": "e" * 64}).raise_for_status()
+            send("status")
+            assert lines.get(timeout=5) == "ANIMA_LINKS 1 0 0"
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                general = executor.submit(client.get, "general")
+                label, key, expected, action = lines.get(timeout=6).split()
+                assert (label, expected, action) == ("ANIMA_STARTUP", "-", "read")
+                send(f"startup {key} window")
+                info = general.result(timeout=8).raise_for_status().json()
+                assert info["startup"] == "window" and info["connections"]["dsh"] == 1
+            client.delete("tokens/" + code["id"]).raise_for_status()
+            send("status")
+            assert lines.get(timeout=5) == "ANIMA_LINKS 0 0 0"
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=15) == 0

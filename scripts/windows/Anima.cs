@@ -1,5 +1,6 @@
 // Windows desktop host and self-contained, per-user installer. Compiled with .NET Framework.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -7,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -60,6 +62,10 @@ internal static class Anima {
             Preview = args.Length == 1;
 #endif
 #else
+            string option = args.Length == 1 ? args[0] : "";
+            if (args.Length > 1 || (option != "" && option != "--preview" && option != "--exit"
+                && option != "--login" && option != "--login-quiet"))
+                throw new IOException("无法识别启动参数。");
             // Keep direct launches of the trial host isolated as well.
             string trial = Path.Combine(PreviewRoot, "Programs", Version);
             Preview = (args.Length == 1 && args[0] == "--preview") ||
@@ -82,8 +88,10 @@ internal static class Anima {
             using (var open = new EventWaitHandle(false, EventResetMode.AutoReset, channel, out first))
             using (var quit = new EventWaitHandle(false, EventResetMode.AutoReset, channel + "-Exit")) {
                 if (args.Length == 1 && args[0] == "--exit") { if (!first) quit.Set(); return 0; }
-                if (!first) { open.Set(); return 0; }
-                return Run(port, open, quit);
+                bool login = option == "--login" || option == "--login-quiet";
+                if (login && Preview) return 1;
+                if (!first) { if (!login) open.Set(); return 0; }
+                return Run(port, open, quit, option == "--login-quiet");
             }
 #endif
         } catch (Exception e) {
@@ -292,6 +300,8 @@ internal static class Anima {
             } catch (Exception) {
                 Alert("无法创建开始菜单快捷方式。下次可直接打开 " + exe);
             }
+            string startup = LoginShortcut.Exchange(root, exe, Silent, "-", "upgrade");
+            if (startup == "stale") Alert("登录启动项已变化，请在通用设置里核对。");
             if (!reopened) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dest, UseShellExecute = false });
         }
         return 0;
@@ -303,9 +313,9 @@ internal static class Anima {
         catch (Exception) { Alert("无法启动默认浏览器。请检查浏览器设置，再双击托盘图标。"); }
     }
 
-    static int Run(int port, EventWaitHandle open, EventWaitHandle quit) {
+    static int Run(int port, EventWaitHandle open, EventWaitHandle quit, bool quietLogin) {
         var info = new ProcessStartInfo(Path.Combine(Base, @"runtime\python.exe"),
-            "-B -X utf8 -m anima.server.desktop " + port) {
+            "-B -X utf8 -m anima.server.desktop " + port + " --tray") {
             WorkingDirectory = Base, CreateNoWindow = true, UseShellExecute = false,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
@@ -326,28 +336,36 @@ internal static class Anima {
         using (var menu = new ContextMenuStrip())
         using (var service = new Process())
         using (var timer = new System.Windows.Forms.Timer())
-        using (var ready = new ManualResetEvent(false)) {
+        using (var ready = new AutoResetEvent(false)) {
             icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             icon.Text = Caption + " · 正在启动";
             icon.ContextMenuStrip = menu;
             icon.Visible = !Silent;
             bool opened = false;
-            Action requestOpen = () => {
-                if (Silent || !opened || service.HasExited) return;
-                try { service.StandardInput.WriteLine("open"); }
-                catch (IOException) { Alert("服务已停止，请重新打开 Anima。"); }
+            var events = new ConcurrentQueue<string>();
+            var serviceStatus = menu.Items.Add("正在启动服务");
+            var links = menu.Items.Add("正在读取连接");
+            serviceStatus.Enabled = links.Enabled = false;
+            menu.Items.Add(new ToolStripSeparator());
+            Action<string> request = line => {
+                if (!opened || service.HasExited) return;
+                try { service.StandardInput.WriteLine(line); }
+                catch (IOException) {
+                    if (line == "open" || line == "settings") Alert("服务已停止，请重新打开 Anima。");
+                }
             };
-            menu.Items.Add("打开 " + Caption, null, (s,e) => requestOpen());
+            var show = menu.Items.Add("打开 " + Caption, null, (s,e) => request("open"));
+            var settings = menu.Items.Add("通用设置", null, (s,e) => request("settings"));
+            show.Enabled = settings.Enabled = false;
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出 " + Caption, null, (s,e) => quit.Set());
-            icon.DoubleClick += (s,e) => requestOpen();
+            icon.DoubleClick += (s,e) => request("open");
+            menu.Opening += (s,e) => request("status");
             service.StartInfo = info;
             service.OutputDataReceived += (s,e) => {
                 if (e.Data == "ANIMA_READY") ready.Set();
-                else if (e.Data != null && e.Data.StartsWith("ANIMA_OPEN ", StringComparison.Ordinal)) {
-                    string ticket = e.Data.Substring("ANIMA_OPEN ".Length);
-                    if (System.Text.RegularExpressions.Regex.IsMatch(ticket, "^[a-zA-Z0-9_-]{43}$"))
-                        Browse(url + "#unlock=" + ticket);
-                }
+                else if (e.Data != null && e.Data.Length <= 110 && e.Data.StartsWith("ANIMA_", StringComparison.Ordinal))
+                    events.Enqueue(e.Data);
             };
             // Do not persist user data, prompts or provider errors in desktop logs.
             service.ErrorDataReceived += (s,e) => {};
@@ -356,6 +374,7 @@ internal static class Anima {
             service.BeginErrorReadLine();
             var clock = Stopwatch.StartNew();
             int exit = 0;
+            long lastStatus = 0, nextCheck = 0;
             timer.Interval = 180;
             timer.Tick += (s,e) => {
                 if (quit.WaitOne(0)) { Application.ExitThread(); return; }
@@ -370,11 +389,50 @@ internal static class Anima {
                     Application.ExitThread();
                     return;
                 }
-                if (!opened && ready.WaitOne(0)) {
-                    opened = true;
-                    icon.Text = Caption + " · 双击打开，右键退出";
-                    requestOpen();
-                } else if (opened && open.WaitOne(0)) requestOpen();
+                if (ready.WaitOne(0)) {
+                    bool firstStart = !opened;
+                    opened = show.Enabled = settings.Enabled = true;
+                    nextCheck = 0;
+                    if (firstStart && !quietLogin) request("open");
+                }
+                if (!opened) return;
+                if (open.WaitOne(0)) request("open");
+                long now = clock.ElapsedMilliseconds;
+                if (now >= nextCheck) {
+                    nextCheck = now + 30000;
+                    request("status");
+                }
+                string line;
+                while (events.TryDequeue(out line)) {
+                    Match page = Regex.Match(line, @"^ANIMA_(OPEN|SETTINGS) ([a-zA-Z0-9_-]{43})$");
+                    if (page.Success) {
+                        Browse(url + "#unlock=" + page.Groups[2].Value
+                            + (page.Groups[1].Value == "SETTINGS" ? "&view=general" : ""));
+                        continue;
+                    }
+                    Match summary = Regex.Match(line, @"^ANIMA_LINKS ([0-9]{1,8}) ([0-9]{1,8}) ([0-9]{1,8})$");
+                    if (summary.Success) {
+                        lastStatus = now;
+                        serviceStatus.Text = "本地服务运行中";
+                        links.Text = "已配对 DSH " + summary.Groups[1].Value + " · AstrBot " + summary.Groups[2].Value
+                            + " · 已配置应用 " + summary.Groups[3].Value;
+                        icon.Text = Caption + " · 运行中 · 双击打开";
+                    } else if (line == "ANIMA_BUSY") lastStatus = 0;
+                    else if (!Preview) {
+                        Match cmd = Regex.Match(line,
+                            @"^ANIMA_STARTUP ([0-9a-f]{32}) (-|off|quiet|window|old_quiet|old_window) (read|off|quiet|window)$");
+                        if (cmd.Success) {
+                            string answer = LoginShortcut.Exchange(Programs, Application.ExecutablePath, Silent,
+                                cmd.Groups[2].Value, cmd.Groups[3].Value);
+                            request("startup " + cmd.Groups[1].Value + " " + answer);
+                        }
+                    }
+                }
+                if (lastStatus == 0 || now - lastStatus > 45000) {
+                    serviceStatus.Text = "正在确认服务状态";
+                    links.Text = "等待连接信息";
+                    icon.Text = Caption + " · 检查服务中";
+                }
             };
             try { timer.Start(); Application.Run(); }
             finally {

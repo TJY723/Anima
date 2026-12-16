@@ -7,7 +7,7 @@ to the owner preview. Neither a preview nor a recall changes the relationship.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from anima.core.services.appraisal import SIGNALS, appraise, first_hand
 from anima.core.services.feelings import TOPIC_LABELS, topic_of
@@ -50,6 +50,7 @@ _SENSITIVE = {
     "apology",
     "tentative",
     "resume",
+    "pause",
     "uncertain",
     "letdown",
     "drop",
@@ -159,6 +160,29 @@ def _select(
     return Direction(kind, line + tone, reason, sample, restrained, kind in {"distance", "drop"})
 
 
+# Refer only to the shared fact that the speaker disclosed. Neither a raw excerpt nor a
+# guess about the event belongs in an adapter prompt. A greeting alone never asks for a recap.
+_SHARED = {
+    "miss": ("对方说有一次等候落了空，双方还没确认解决", "我记得有一次让你等了。你在说那次吗？"),
+    "friction": ("对方曾对一次交流表示不满，分歧还在", "我记得有一次聊得不太愉快。你是想接着聊那次吗？"),
+    "apology": ("对方后来道过歉，分歧还没确认解决", "我记得你后来道过歉。那件事我们还能慢慢聊。"),
+    "tentative": ("对方表达过想和好的愿望，没说已经解决", "我记得你说想和好。我们可以从那里聊起。"),
+    "repair": ("对方说上次的分歧已经和解", "记得我们把一件事说开了。你想聊那次吗？"),
+    "letdown": ("对方说有一次没能履约，原因不确定", "我记得有一次计划没能成行。你在说那次吗？"),
+}
+
+
+def _shared_fact(kind: str, style: str) -> Direction:
+    fact, opening = _SHARED[kind]
+    return _select(
+        kind,
+        style,
+        text=f"只记得一件事，{fact}。先说有把握的部分，拿不准时轻声确认是否指那次。"
+        "不编地点、时间或经过，不声称全都记得再让对方从头讲。",
+        example=opening,
+    )
+
+
 def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Direction:
     """Use an open concern only on a conversational opening or an explicit reference."""
     style = state["disposition"]
@@ -181,7 +205,18 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 text="对方之前想留点空间。欢迎回来，跟随对方的开口，不追问去向。",
                 example="回来啦。想从哪儿说都行。",
             )
+        if thread["recent_greeting"] and not explicit and reason in {"plan", "repair"}:
+            return _select(
+                "pause",
+                style,
+                why="先前已有重新开口的机会。",
+                text="自然接话，不重复追问分歧或约定。让对方决定什么时候继续。",
+                example="回来啦，今天想从哪儿聊起？",
+            )
         if reason == "repair":
+            if explicit:
+                kind = active if active in ("tentative", "apology") else thread["cause"]
+                return _shared_fact(kind, style)
             if active == "tentative":
                 return _select("tentative", style, prior=True)
             if active == "apology":
@@ -229,10 +264,13 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 ),
                 example="回来啦。之前说好一起做的事，今天还想接着来吗？",
             )
+    if explicit and active in {"letdown", "repair", "tentative"} and not state["inferred"]:
+        return _shared_fact(active, style)
     if active in {
         "warm",
         "joy",
         "mixed",
+        "tentative",
         "apology",
         "repair",
         "relief",
@@ -292,4 +330,11 @@ def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
         )
     if kind == "focus" or _TASK.search(line) or state["locked"]:
         return Direction()
-    return _follow_up(state, line, kind, recent)
+    result = _follow_up(state, line, kind, recent)
+    if result.text and not _PICK_UP.search(line) and (kind == "return" or _RETURN.search(line)):
+        # The memory can inform tone without making a claim about what happened between visits.
+        return replace(
+            result,
+            text=result.text + "回应当下，别断言对方现在的感受，不虚构自己的离线生活，不用想念或内疚索取回应。",
+        )
+    return result

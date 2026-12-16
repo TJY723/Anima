@@ -51,7 +51,7 @@ _CUES = (
         "需要倾听",
         r"听我(?:说|讲)|我想先说完|先陪我|陪我聊|只想倾诉|(?:先)?(?:别|不要|不用)(?:急着|再)?(?:给(?:我)?建议|讲道理)|让我说完",
         "几次提到希望我先听完，再一起想办法。",
-        "我会耐心听完，等对方想找办法时再一起想。",
+        "我会耐心听完。对方刚开口时简短接话，不抢着追问或出主意。",
     ),
     Cue(
         "independent",
@@ -370,12 +370,18 @@ def infer(
     habit = max(habits, key=lambda p: len(habits[p]), default=None)
     if habit and len(habits[habit]) >= 3 and len(habits[habit]) * 5 >= len(seen):
         phrase, position = habit
+        # Exact expressions are evidence for the owner, not dialogue for the character.
+        meaning = {
+            "收尾": "常在句尾确认彼此是否理解。用自己的话回应，不跟着反问。",
+            "开头": "习惯在开头先试探一种想法。用自己的话接住思路，给出看法。",
+            "停顿": "说话时常会停顿整理思路。用自己的话接话，给对方留白。",
+        }
         marker = Cue(
             "habit",
             "habit",
             "说话习惯",
             "",
-            f"说话常用「{phrase}」{position}。",
+            f"说话常用「{phrase}」{position}。" if detail else meaning[position],
             "我会认真给出自己的判断，留意对方是否还想补充。"
             if position == "收尾"
             else "我会给对方留出整理思路的时间，接着话题聊。",

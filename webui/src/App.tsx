@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { lockSession } from "./access";
 import { LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
 import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
@@ -266,7 +266,7 @@ export default function App() {
   const intro = route.page === "setup" || (showIntro && route.page === "overview" && !location.hash);
   const key = intro ? "setup" : route.page === "character" ? "c/" + route.id : route.page === "home"
     ? ["workbench", route.soulId, route.playground, route.create].join("/") : route.page;
-  const full = false;
+  const reduced = useReducedMotion();
   let body: ReactNode;
   if (!ready || showIntro === undefined) body = <Status />;
   else if (intro) body = <Setup onLeave={() => setIntro(false)} />;
@@ -303,18 +303,17 @@ export default function App() {
           {ready && error && <div className="bg-card p-2 text-center text-sm text-destructive" role="alert">
             数据未能刷新 · {error} <button onClick={() => void reload()} className="underline">重试</button>
           </div>}
-          <main className={cn("scroll-thin min-h-0 flex-1", full || !ready ? "overflow-hidden" : "overflow-y-auto")}>
-            {/* the loading screen sits outside the page transition, so data shows the moment it arrives */}
+          <main className={cn("scroll-thin min-h-0 flex-1", !ready ? "overflow-hidden" : "overflow-y-auto")}>
+            {/* Swap routes synchronously. An interrupted exit must never restore a stale page. */}
             {!ready ? body : (
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div key={key} className={full ? "h-full" : undefined} initial={{ opacity: 0, y: full ? 0 : 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}>
-                  <PageBoundary>
-                    <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>
-                      {body}
-                    </Suspense>
-                  </PageBoundary>
-                </motion.div>
-              </AnimatePresence>
+              <motion.div key={key} initial={reduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }}>
+                <PageBoundary>
+                  <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>
+                    {body}
+                  </Suspense>
+                </PageBoundary>
+              </motion.div>
             )}
           </main>
         </div>

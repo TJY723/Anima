@@ -79,14 +79,34 @@ async function run() {
     await page.getByRole("heading", {name:"模型与备份设置", exact:true}).waitFor()
     await button("通用设置").click()
     await check(auto, false)
-    await page.getByRole("button", {name:/DeepSeek Harness/}).click()
-    await page.waitForURL(origin + "/#/vessels/dsh")
-    await page.keyboard.press("Control+k")
-    await page.getByRole("combobox").fill("自启动")
-    await page.getByRole("option", {name:"通用设置"}).click()
-    await check(auto, false)
+    // Navigate back while the previous route is still entering. The URL,
+    // active navigation item and visible controls must always agree.
+    for (const motion of ["reduce", "no-preference"]) {
+      await page.emulateMedia({reducedMotion:motion})
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await page.getByRole("button", {name:/DeepSeek Harness/}).click()
+        await page.waitForURL(origin + "/#/vessels/dsh")
+        await page.keyboard.press("Control+k")
+        await page.getByRole("combobox").fill("自启动")
+        await page.getByRole("option", {name:"通用设置"}).click()
+        await page.waitForURL(origin + "/#/general")
+        await page.locator('.nav-general[aria-current="page"]').waitFor()
+        await page.getByRole("heading", {name:"通用设置", exact:true}).waitFor()
+        await check(auto, false)
+      }
+    }
+    // Re-enter on either side of the old 220 ms exit boundary.
+    for (const ms of [193, 206, 217, 222, 232]) {
+      await page.getByRole("button", {name:/DeepSeek Harness/}).click()
+      await page.waitForURL(origin + "/#/vessels/dsh")
+      await page.waitForTimeout(ms)
+      await button("通用设置").click()
+      await page.waitForURL(origin + "/#/general")
+      await page.getByRole("heading", {name:"通用设置", exact:true}).waitFor()
+      await check(auto, false)
+    }
     assert.deepEqual(errors, [])
-    console.log("PASS actual installed settings, quiet toggle, persistence, navigation, search, 18 layouts")
+    console.log("PASS actual installed settings, quiet toggle, persistence, 15 quick returns via search and settings, 18 layouts")
   } finally {
     await browser.close()
   }

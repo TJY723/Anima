@@ -1,6 +1,6 @@
 # 文档索引
 
-**1.0.0-rc.2** · [第一次使用](product/quick-start.md) · [部署到服务器](product/server.md) · [连接 AstrBot](adapters/astrbot.md) · [人物与项目](product/people-and-projects.md) · [当前架构](architecture/current.md) · [隐私与授权](security/principles.md) · [构建安装包](../scripts/windows/README.md) · [整合验收包](../scripts/release/README.md) · [验收记录](development/verification/1.0-rc2.md)
+**1.1.0** · [第一次使用](product/quick-start.md) · [部署到服务器](product/server.md) · [连接 DSH](adapters/dsh.md) · [连接 AstrBot](adapters/astrbot.md) · [人物与项目](product/people-and-projects.md) · [当前架构](architecture/current.md) · [隐私与授权](security/principles.md) · [构建安装包](../scripts/windows/README.md) · [整合验收包](../scripts/release/README.md) · [1.1.0 验收记录](development/verification/1.1.0.md) · [RC2 记录](development/verification/1.0-rc2.md)
 
 | 目录 | 内容 | 当前文件 |
 |---|---|---|
@@ -8,7 +8,7 @@
 | `research/` | 竞品、格式、社区调研（带日期与证据等级） | [Phase 0 报告](research/2026-12-01-phase0-research-report.md) · [ST 格式](research/sillytavern-formats.md) · [menglimi 生态](research/menglimi-ecosystem.md) |
 | `architecture/` | 架构与数据模型 | [运行架构](architecture/current.md) · [早期设计](architecture/overview.md) |
 | `decisions/` | 架构决策记录 | [索引](decisions/README.md) |
-| `adapters/` | 各平台接入研究与说明 | [AstrBot 安装](adapters/astrbot.md) |
+| `adapters/` | 各平台接入研究与说明 | [DSH 安装](adapters/dsh.md) · [AstrBot 安装](adapters/astrbot.md) |
 | `security/` | 隐私与安全原则 | [principles.md](security/principles.md) |
 | `branding/` | 名称、视觉、火焰标志使用规范 | — |
 | `development/` | 开发日志、实机验证记录 | [progress-log.md](development/progress-log.md) · [ST 验证](development/verification/2026-12-01-sillytavern.md) · [导入/API/WebUI 验证](development/verification/2026-12-02-p0-import-api-webui.md) |

@@ -1,5 +1,11 @@
 # 路线图
 
+## 1.1.0 · 本地候选版
+
+- 已实现[相处记录与纠正](docs/product/people-and-projects.md)、[DeepSeek Harness 接入](docs/adapters/dsh.md)和[桌面启动偏好](docs/product/quick-start.md#startup)。[验收记录](docs/development/verification/1.1.0.md)区分真实宿主、虚构消息和模型对照。
+- 公开分发前仍需核对正式下载地址、插件来源和实际目录收录状态。当前本地包没有自动更新或 Windows 发布者签名。
+- 后续重点是比较跨周对话中的分歧修复和约定延续，补充真实用户对误读、打扰频率和表达差异的反馈。未经同意不收集对话。
+
 ## 1.0.0-rc.2 · 预发布
 
 - [单人服务器](docs/product/server.md)已能从离线包或源码包启动，浏览器单次配对，支持备份、独立卷恢复和 HTTPS 反向代理。

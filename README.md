@@ -8,35 +8,38 @@
 
 把记忆留在自己的电脑或服务器里。换一个 AI，接着上次的事往下做。
 
-<a href="https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Setup-x64.exe"><img src="docs/design/download-windows.svg" width="300" alt="下载 Anima 1.0.0-rc.2 候选版 · Windows x64"></a>
+<a href="https://github.com/TJY723/Anima/releases"><img src="docs/design/download-windows.svg" width="300" alt="从发行页选择 Windows x64 安装或试用版"></a>
 
-[先试用，不改日常库](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Preview-x64.exe) · [本版与校验文件](https://github.com/TJY723/Anima/releases/tag/v1.0.0-rc.2) · [首次使用](docs/product/quick-start.md) · [从源码运行](#from-source) · [English](README.en.md)
+[接入 DeepSeek Harness](docs/adapters/dsh.md) · [首次使用](docs/product/quick-start.md) · [自托管](docs/product/server.md) · [从源码运行](#from-source) · [English](README.en.md)
 
 Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记忆无需模型密钥
 
 </div>
 
-> **1.0.0-rc.2 预发布版。** 此分支的按钮指向候选版。日常使用可选择[最新稳定版](https://github.com/TJY723/Anima/releases/latest)。升级前请先[备份旧库](docs/product/quick-start.md#upgrade)。
+> **1.1.0 本地验收版**　此分支包含尚未公开发布的功能。上方按钮打开[公开发行列表](https://github.com/TJY723/Anima/releases)。使用前请核对版本和对应校验值，升级前先[备份旧库](docs/product/quick-start.md#upgrade)。发行合集解压后可直接打开 `START.html`。
 
-**第一次来？** 下载 [Anima-Preview-x64.exe](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Preview-x64.exe)，双击即可打开[独立试用](docs/product/quick-start.md#preview)。保存一条偏好后，点「试试私聊」和「换到群聊」对照结果。试用不会连接日常应用。
-
-| 想怎么用 | 从这里开始 |
+| 想从哪里开始 | 选择这个入口 |
 | --- | --- |
-| 在 Windows 上给 Codex 或 Claude Code 接入记忆 | [安装与首次连接](docs/product/quick-start.md)。已有数据请先备份 |
-| 电脑关机后仍能访问 | [单人服务器部署](docs/product/server.md)。Linux x86-64 离线包和源码包任选一个，桌面库与服务器库各自独立 |
-| 让 AstrBot 认出本人和朋友 | [安装私聊插件](docs/adapters/astrbot.md)。需运行 Anima 普通版或服务器版，逐个确认 QQ 或微信账号，默认只读 |
-
-[下载带离线指南的合集](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-1.0.0-rc.2-Public.zip) · [Linux 离线镜像](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Server-linux-amd64-1.0.0-rc.2.zip) · [服务器源码包](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Server-source-1.0.0-rc.2.zip) · [AstrBot 私聊插件](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/astrbot_plugin_anima-v0.1.0.zip)
+| 不动日常库，先看它能记住什么 | 双击 `Anima-Preview-x64.exe`，保存偏好并[对照私聊和群聊](docs/product/quick-start.md#preview) |
+| 登录后自动连接本地记忆 | Windows 常用版点右上角「通用设置」，开启[登录自启与静默运行](docs/product/quick-start.md#startup)。默认关闭 |
+| 已经用 DeepSeek Harness | 在 DSH 的「添加插件」粘贴 `dsh-anima-memory-1.1.0.tgz` 的完整路径。[只用工作区小笔记，或接上一个角色](docs/adapters/dsh.md) |
+| 让不同助手接着上次的事往下做 | 双击 `Anima-Setup-x64.exe`。[连接 DSH、Codex 或 Claude Code](docs/product/quick-start.md)，安装版已经带有 DSH 插件 |
+| 关机后仍需要记忆服务 | [单人服务器部署](docs/product/server.md)，选 Linux x86-64 离线包或源码包。桌面库与服务器库各自独立 |
+| 让 AstrBot 认出本人和朋友 | [安装私聊插件](docs/adapters/astrbot.md)。需运行普通版或服务器版，逐个确认 QQ 或微信账号，默认只读 |
 
 ## 先让它记住一句话
 
-1. **安装并打开。** 运行 `Anima-Setup-x64.exe`，浏览器会自动打开。安装包尚未签名。请核对[同版校验值](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/Anima-Setup-x64.exe.sha256)，也可直接使用随包的 `.sha256`。
-2. **保留默认名字或取个新名字。** 在「带入记忆」选择「喜欢举例」，点「存入『关于我』并继续」。
-3. **选一个常用应用。** 在检测到的 Codex 或 Claude Code 旁选「连接并共享」。重新打开该应用，新建对话，发出下面这句验证问题。
+1. **安装并打开。** 核对安装程序与随包的 `.sha256`。安装包尚未签名。运行 `Anima-Setup-x64.exe`，浏览器会自动打开。
+2. **保存一条偏好。** 给灵魂取名，或保留默认名字。选择「喜欢举例」，点「存入『关于我』并继续」。
+3. **在常用应用里试试。** 保持 Anima 运行，按下面任选一个入口。
+
+**DeepSeek Harness**　展开「DeepSeek Harness」，复制插件路径，在 DSH 的「插件 → 添加插件」粘贴并启用。已有其他灵魂插件时可选「只补记忆」。要带入熟悉的说话方式，选「角色与记忆」。如果上一步存入了「关于我」，单独允许读取。把一次性连接码粘贴到插件面板，确认后新开对话问「我喜欢怎样学新知识？」。[查看图解](docs/adapters/dsh.md)
+
+**Codex 或 Claude Code**　在检测到的应用旁选「连接并共享」。重新打开应用，新建对话，发出下面这句验证问题。
 
 > 请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。
 
-回到引导页，检查应用有没有真正读到记忆。使用网页聊天可以选「在 ChatGPT 等网页使用」，逐条勾选、预览并复制。暂时只想记在本机也可以。整个流程无需写代码。
+回到「查看连接结果」核对实际读取情况。使用网页聊天可选「在 ChatGPT 等网页使用」，逐条勾选、预览并复制。也可以只保存在本机。
 
 [查看四步引导](docs/design/first-run.png) · [带入 ChatGPT、酒馆或文本记录](docs/product/quick-start.md#import) · [连接排错与撤销](docs/product/quick-start.md#access)
 
@@ -46,6 +49,7 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 
 **「先让我把话说完」和「我想听听你的反对意见」，适合不同的回应。** 每个灵魂分别观察自己和每个人的私聊。你可以看到它根据哪几句话形成了印象，忽略误会，修改态度，或暂停观察。语气、主动程度和口头禅会随当前话题调整。最终用词取决于接入的模型。
 
+- **相处记录**把一段经历和它的影响连起来。对方说「最近失眠」，下次见面可以轻声问候。说「已经好多了」，挂念会缓和。一次道歉不会自动消除分歧。点[查看相处记录](docs/design/1.1/journal.png)可追溯来源、修正或忽略，再用「试一句话」核对变化。模拟状态有误读的可能。
 - **灵魂**打开你和当前伙伴的首页。选「说话方式」可在本机[试几句不同的说法](docs/design/conversation-style.png)，预览不会保存对话。
 - **共同记忆**可以追溯原话、修改一条记忆或记录新约定。「更多 → 全部记忆管理」可以批量合并、锁定、标为过期或移入回收站。
 - **我的项目**把起点、当前位置和终点放在同一条线上。按实际完成度更新任务，按日期看倒计时。交接给另一个已授权的助手时，它能读到要求、最新改动和下一步。
@@ -62,6 +66,7 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 | 记录在当前灵魂的专属空间 | 留在这段关系中。其他角色不会因共享「关于我」而读到它 |
 | 连接并共享 | 此应用可读「关于我」。选「仅连接」会关闭这项读取权。项目与资料库分别授权 |
 | 绑定两个平台的账号 | 经你确认后，把来自接入端的两个稳定 ID 对应到同一人。不会登录平台或读取通讯录 |
+| 连接 DSH | 每个工作区单独配对。只读时短文本用于查找。允许写入的「角色与记忆」会记录完成回合的用户短消息。连接同一角色的工作区共享该角色的记忆 |
 | 连接 AstrBot 私聊插件 | 只为已选账号读取，友人仅有对应角色的相处提示。启用记录后保存符合条件的私聊文字与模型回复。先征得对方同意 |
 | 让外部应用查询、复制文字到网页 | 返回或粘贴的内容交给该应用处理。撤销授权能阻止后续读取，已经发出的内容需要在对方处管理 |
 | 开启云端整理、对话、向量或重排 | 相应服务商会收到处理所需的内容，可能收费。可在设置中查看用量和外发记录 |
@@ -100,7 +105,7 @@ uv run --locked --extra server python benchmarks/chat_quality.py
 uv run --locked --extra server python benchmarks/relationship_journey.py
 ```
 
-内置基准使用虚构样本，默认不调用付费模型。1 万条记录的本地关键词检索在 32 道自编题中首条命中 30 道。没有共同词的两道改写题未命中。对话基准默认回放标注答案，用于验证出处、纠错和重启后的连续性。详见[候选版验收记录](docs/development/verification/1.0-rc2.md)与[原始基准](docs/development/verification/1.0-rc1.md)。
+内置基准使用虚构样本，默认不调用付费模型。1 万条记录的本地关键词检索在 32 道自编题中首条命中 30 道。没有共同词的两道改写题未命中。对话基准默认回放标注答案，用于验证出处、纠错和重启后的连续性。见[1.1.0 验收范围与模型对照](docs/development/verification/1.1.0.md)、[RC2 验收记录](docs/development/verification/1.0-rc2.md)与[原始基准](docs/development/verification/1.0-rc1.md)。
 
 核心库仅依赖 `pydantic` 与 `httpx`。服务层提供本地管理界面、REST 和 MCP。参阅[当前架构和接口](docs/architecture/current.md)、[Windows 构建](scripts/windows/README.md)、[路线图](ROADMAP.md)、[更新日志](CHANGELOG.md)及[完整文档](docs/README.md)。
 

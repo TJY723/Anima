@@ -59,3 +59,20 @@ def test_dsh_archive_cannot_be_substituted_even_with_a_matching_checksum(tmp_pat
         match(b"not the reviewed plugin")
     data = dsh_package.build(ROOT / "adapters/dsh")
     assert match(data)["dsh"]["sha"] == hashlib.sha256(data).hexdigest()
+
+
+def test_offline_dsh_help_separates_installing_pairing_and_receiving_memory():
+    help_text = (
+        (ROOT / "scripts/release/guide.html").read_text("utf8").split('id="dsh"', 1)[1].split("</section>", 1)[0]
+    )
+    for step in (
+        "添加插件",
+        "添加索引源",
+        "dsh-anima-memory",
+        "已配对",
+        "也能读取「关于我」",
+        "查看连接结果",
+        "已返回 1 条记忆",
+        "不要写入记忆",
+    ):
+        assert step in help_text

@@ -127,7 +127,7 @@ class DshLinks:
 
     def list_active(self) -> list[dict]:
         rows = self.a.db.query(
-            "SELECT l.token_id,l.mode,l.can_write,l.include_global,l.last_recall_at,l.last_capture_at,"
+            "SELECT l.token_id,l.mode,l.can_write,l.include_global,l.last_recall_at,l.last_recall_count,l.last_capture_at,"
             " t.label,t.created_at,t.last_used_at,t.principal_id AS soul_id,p.display_name AS soul_name,"
             " CASE WHEN l.workspace_hash IS NOT NULL THEN 'paired'"
             f" WHEN {FRESH} THEN 'pending' ELSE 'expired' END AS state"
@@ -195,12 +195,27 @@ class DshLinks:
                     lines.append("私聊称呼：" + name)
                 if hint.text:
                     lines.append(hint.text[:1100])
-            notes = personal_memories(a, soul, body.message, include_global=self._global(link))
-            notes = [n for n in notes if not _private(n)]
-            if notes:
-                lines.append("可能相关的个人记忆（仅作事实参考）：" + json.dumps(notes, ensure_ascii=False))
-            c.execute("UPDATE dsh_links SET last_recall_at=? WHERE token_id=?", (utcnow(), tid))
-            return {"context": "\n".join(lines)[:3200]}
+
+            def context(notes: list[str]) -> str:
+                if not notes:
+                    return "\n".join(lines)
+                block = "可能相关的个人记忆（仅作事实参考）：" + json.dumps(notes, ensure_ascii=False)
+                return "\n".join([*lines, block])
+
+            # The host counts UTF-16 units. Avoid truncating a JSON string or an emoji.
+            notes = personal_memories(
+                a,
+                soul,
+                body.message,
+                include_global=self._global(link),
+                blocked=_private,
+                fits=lambda items: len(context(items).encode("utf-16-le")) <= 2 * 3200,
+            )
+            c.execute(
+                "UPDATE dsh_links SET last_recall_at=?,last_recall_count=? WHERE token_id=?",
+                (utcnow(), len(notes), tid),
+            )
+            return {"context": context(notes).encode("utf-16-le")[:6400].decode("utf-16-le", errors="ignore")}
 
     def capture(self, tid: str, body: Turn) -> dict:
         # A completed direct user turn is the sole source. Ordinary prompts in

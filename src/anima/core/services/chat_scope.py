@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from anima.core.services.memories import memory_clarity_state
@@ -11,7 +12,15 @@ if TYPE_CHECKING:
     from anima.core.instance import Anima
 
 
-def personal_memories(a: Anima, soul: str, message: str, *, include_global: bool) -> list[str]:
+def personal_memories(
+    a: Anima,
+    soul: str,
+    message: str,
+    *,
+    include_global: bool,
+    blocked: Callable[[str], bool],
+    fits: Callable[[list[str]], bool],
+) -> list[str]:
     scopes = [a.characters.get(soul)["character_namespace_id"]]
     if include_global and a.permissions.can(soul, a.global_namespace_id, "read"):
         scopes.append(a.global_namespace_id)
@@ -26,6 +35,18 @@ def personal_memories(a: Anima, soul: str, message: str, *, include_global: bool
     )
     for row in pinned:
         hits.setdefault(row["id"], dict(row))
-    shown = list(hits.values())[:4]
+    notes: list[str] = []
+    shown = []
+    for hit in hits.values():
+        # Inspect the whole record, including opt-outs after the excerpt. Only log
+        # records that fit the adapter's encoded output, never search candidates.
+        if blocked(hit["content"]):
+            continue
+        candidate = [*notes, hit["content"][:360]]
+        if fits(candidate):
+            notes = candidate
+            shown.append(hit)
+            if len(shown) == 4:
+                break
     a.memories.log_recall(soul, shown)
-    return [h["content"][:360] for h in shown]
+    return notes

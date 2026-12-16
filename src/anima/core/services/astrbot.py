@@ -192,7 +192,16 @@ class AstrBotLinks:
             if hint.text:
                 lines.append(hint.text)
             if person == self.a.owner_id:
-                lines.extend("· " + text for text in personal_memories(self.a, soul, body.message, include_global=True))
+                budget = 3000 - len("\n".join(lines))
+                notes = personal_memories(
+                    self.a,
+                    soul,
+                    body.message,
+                    include_global=True,
+                    blocked=lambda text: bool(SKIP.search(text)),
+                    fits=lambda items: sum(3 + len(t) for t in items) <= budget,
+                )
+                lines.extend("· " + text for text in notes)
             c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))
             return {"context": "\n".join(lines)[:3000]}
 

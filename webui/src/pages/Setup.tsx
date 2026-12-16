@@ -132,7 +132,7 @@ function WorkspaceStatus({ dsh, manage }: { dsh: DshStatus; manage: () => void }
       </div>)}
     </div>
     {hidden && <p className="text-xs leading-relaxed text-muted-foreground">如需调整，撤销对应连接后重新配对。也可以保留当前权限。</p>}
-    <p className="text-sm leading-relaxed">保持 Anima 运行，在已配对的 DSH 工作区新开对话，直接问一条已授权的偏好。这里会更新请求状态，实际取回的内容请在 DSH 核对。</p>
+    <p className="text-sm leading-relaxed">保持 Anima 运行，在已配对的 DSH 工作区新开对话，直接问一条已授权的偏好。条数只统计 Anima 返回的个人记忆，角色提示单独提供。</p>
   </section>;
 }
 
@@ -147,10 +147,10 @@ function Result({ apps, change, data, error, savedId, dsh, dshError }: {
   }
   const prompt = "请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。";
   return <>
-    <MemoryProgress data={data} error={error} compact/>
     {data && data.memories === 0 && <button className="start-link" onClick={() => change(1)}>先写一条能立即使用的偏好 <ArrowRight size={14}/></button>}
     {dshError && <p className="start-tip" role="alert">无法刷新 DSH 状态，正在重试。{dshError}</p>}
     {!dshError && dsh.paired.length > 0 && <WorkspaceStatus dsh={dsh} manage={() => go("vessels/dsh")}/>}
+    <MemoryProgress data={data} error={error} compact/>
     {apps.length > 0 ? <>
       {apps.map(id => <div className="start-inline" key={id}><strong>{appLabels[id] ?? id}</strong><span>{connectionState(data?.clients[id])}</span></div>)}
       {data && !data.shared && data.memories > 0 &&

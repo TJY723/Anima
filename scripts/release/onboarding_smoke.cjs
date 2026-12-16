@@ -100,7 +100,7 @@ async function run() {
     })
     assert.equal(read.status(), 200)
     assert((await read.json()).context.includes("具体的例子"))
-    await page.getByText("已请求记忆", {exact:true}).waitFor()
+    await page.getByText("已返回 1 条记忆", {exact:true}).waitFor()
     await layout(page, "receipt")
     await button("管理连接").click()
     await button("撤销授权").waitFor()

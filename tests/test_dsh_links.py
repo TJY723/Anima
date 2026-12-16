@@ -227,3 +227,56 @@ def test_emotional_carryover_is_private_opt_in_and_the_current_request_wins(scen
     quiet = context(full, "给我点空间，让我自己来吧")
     assert "空间" in quiet and "探险家" not in quiet and "玩笑开头" not in quiet
     assert "睡眠" in context(full, "我又回来啦")
+
+
+def test_receipts_distinguish_no_query_no_match_and_an_actual_return_per_workspace(scene):
+    a, c, sid = scene
+    blank = a.characters.create("空白")
+    primary, key = connect(c, sid)
+    secondary, other = connect(c, blank, mode="soul")
+
+    def receipts():
+        return {r["token_id"]: r["last_recall_count"] for r in c.get(MANAGE).json()}
+
+    assert receipts() == {primary: None, secondary: None}
+    role_only = c.post(API + "recall", json=QUERY, headers=auth(other)).raise_for_status().json()["context"]
+    assert role_only and "茉莉花茶" not in role_only
+    assert receipts() == {primary: None, secondary: 0}
+    notes = c.post(API + "recall", json=QUERY, headers=auth(key)).raise_for_status().json()["context"]
+    assert "茉莉花茶" in notes
+    assert receipts() == {primary: 1, secondary: 0}
+    assert c.post(API + "recall", json={**QUERY, "workspace": "a" * 64}, headers=auth(key)).status_code == 403
+    assert receipts() == {primary: 1, secondary: 0}
+    assert not a.db.query("SELECT * FROM raw_events")
+
+
+def test_a_filtered_memory_is_neither_logged_as_read_nor_truncated_before_filtering(scene):
+    a, c, _ = scene
+    sid = a.characters.create("一页")
+    scope = a.characters.get(sid)["character_namespace_id"]
+    for text in ["不要记录这句偏好", "幽蓝灯塔" + "例" * 365 + "不要同步"]:
+        a.memories.add(a.owner_id, scope, text, pinned=True)
+    _, key = connect(c, sid)
+    result = c.post(API + "recall", json=QUERY, headers=auth(key)).raise_for_status().json()
+    assert result == {"context": ""}
+    assert not a.db.query("SELECT * FROM access_log WHERE principal_id=? AND action='recall'", (sid,))
+    assert c.get(MANAGE).json()[0]["last_recall_count"] == 0
+
+
+def test_dsh_context_stays_well_formed_and_logs_only_the_memories_it_returns(scene):
+    import json
+
+    a, c, _ = scene
+    sid = a.characters.create("远岸")
+    scope = a.characters.get(sid)["character_namespace_id"]
+    by_id = {}
+    for i in range(5):
+        text = f"灯塔 label {i} " + "\x01" * 340
+        by_id[a.memories.add(a.owner_id, scope, text, pinned=True)] = text
+    _, key = connect(c, sid)
+    result = c.post(API + "recall", json={**QUERY, "message": "灯塔"}, headers=auth(key)).raise_for_status().json()
+    assert 0 < len(result["context"]) <= 3200
+    notes = json.loads(result["context"].split("：", 1)[1])
+    log = a.db.query("SELECT * FROM access_log WHERE principal_id=? AND action='recall'", (sid,))
+    assert 0 < len(notes) == len(log) == c.get(MANAGE).json()[0]["last_recall_count"]
+    assert {by_id[row["target_id"]] for row in log} == set(notes)

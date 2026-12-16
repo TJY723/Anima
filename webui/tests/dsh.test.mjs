@@ -81,3 +81,15 @@ test("a new preference outside the DSH scope is called out without widening any 
   assert.match(stale.paired[0].notice, /权限/);
   assert.equal(dshSetup([{ ...link, include_global: true }], [role], saved).paired[0].notice, "");
 });
+
+
+test("an invitation, a request, a role hint and a returned note are different receipts", () => {
+  const row = { state: "paired", last_recall_at: "now", last_recall_count: null };
+  assert.equal(dshReceipt(row), "已请求记忆");
+  row.last_recall_count = 0;
+  assert.equal(dshReceipt(row), "本次未返回记忆");
+  row.last_recall_count = 2;
+  assert.equal(dshReceipt(row), "已返回 2 条记忆");
+  row.last_capture_at = "later";
+  assert.equal(dshReceipt(row), "已返回 2 条记忆 · 已写入");
+});

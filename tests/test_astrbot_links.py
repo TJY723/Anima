@@ -274,3 +274,13 @@ def test_two_people_receive_different_follow_ups_without_swapping_memories(scene
     assert "高兴" in owner and "睡眠" not in owner and "晴空" not in owner
     assert "睡眠" in visitor and not any(s in visitor for s in ["晴空", "红茶", "高兴", PRIVATE, "主理人"])
     assert "小船" not in send("055567", "给我点空间")["context"]
+
+
+def test_omitted_notes_never_count_as_returned_in_private_chat(scene):
+    a, c, sid, users, _ = scene
+    denied = a.memories.add(a.owner_id, a.global_namespace_id, "绝密灯塔" + "甲" * 380 + "是密码", pinned=True)
+    token = create_link(c, sid, users).raise_for_status().json()["token"]
+    body = request(token, message="绝密灯塔")
+    context = c.post(ROUTE + "recall", headers=auth(token), json=body).raise_for_status().json()["context"]
+    assert "绝密灯塔" not in context and PRIVATE in context
+    assert not a.db.query("SELECT 1 FROM access_log WHERE target_id=? AND action='recall'", (denied,))

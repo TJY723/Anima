@@ -2,7 +2,7 @@ export type DshMode = "memory" | "soul";
 export type DshLink = {
   token_id: string; soul_id: string; soul_name: string; label: string; state: "pending" | "paired" | "expired";
   mode: DshMode; can_write: boolean; include_global: boolean; created_at: string;
-  last_recall_at: string | null; last_capture_at: string | null;
+  last_recall_at: string | null; last_recall_count?: number | null; last_capture_at: string | null;
 };
 export type Plugin = { filename: string; sha256: string; version: string; local_path: string | null };
 export const dshModes = { memory: "只补记忆", soul: "角色与记忆" } as const;
@@ -30,6 +30,10 @@ export function invitation(origin: string, token: string) {
 export function dshReceipt(link: DshLink) {
   if (link.state === "expired") return "连接码已过期";
   if (link.state === "pending") return "等待配对";
+  if (link.last_recall_at && link.last_recall_count != null) {
+    const read = link.last_recall_count ? "已返回 " + link.last_recall_count + " 条记忆" : "本次未返回记忆";
+    return read + (link.last_capture_at ? " · 已写入" : "");
+  }
   if (link.last_recall_at && link.last_capture_at) return "已请求记忆并写入";
   if (link.last_recall_at) return "已请求记忆";
   if (link.last_capture_at) return "已写入";

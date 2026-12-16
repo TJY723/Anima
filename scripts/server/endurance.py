@@ -59,6 +59,47 @@ async def exercise(args, compose, c, report):
         )
         return row.raise_for_status().json()
 
+    # Use the real DSH routes alongside the two AstrBot senders. A linked
+    # workspace must survive session rotation without widening its scope.
+    def invitation(shared: bool):
+        return (
+            c.post(
+                "/api/dsh/links",
+                headers=h,
+                json={"soul_id": soul, "include_global": shared},
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    def exchange_dsh(grant, workspace):
+        return c.post(
+            "/api/access/dsh",
+            headers={"X-Anima-Client": "smoke", "X-Anima-Pairing": grant["token"]},
+            json={"workspace": workspace},
+        )
+
+    workspaces = [secrets.token_hex(32) for _ in people]
+    grants = [invitation(shared) for shared in (True, False)]
+    tokens = [exchange_dsh(g, ws).raise_for_status().json()["token"] for g, ws in zip(grants, workspaces, strict=True)]
+    pending = invitation(True)
+
+    def recall_dsh(index, workspace):
+        return c.post(
+            "/api/v1/dsh/recall",
+            headers={"Authorization": "Bearer " + tokens[index]},
+            json={"workspace": workspace, "message": "本轮偏好"},
+        )
+
+    def check_dsh():
+        for i, workspace in enumerate(workspaces):
+            text = recall_dsh(i, workspace).raise_for_status().json()["context"]
+            assert (private in text) == (i == 0)
+            assert recall_dsh(i, workspaces[1 - i]).status_code == 403
+        links = c.get("/api/dsh/links", headers=h).raise_for_status().json()
+        counts = {link["token_id"]: link["last_recall_count"] for link in links if link["state"] == "paired"}
+        assert counts == {grants[0]["id"]: 1, grants[1]["id"]: 0}
+
     current = issue("demo")
     unused = issue("unused")
     browser_code = compose("exec", "-T", "anima", "pair").decode().strip()
@@ -70,6 +111,8 @@ async def exercise(args, compose, c, report):
         max_gap_s=0,
         max_turn_ms=0,
         duplicates=0,
+        dsh_workspace_checks=0,
+        dsh_revoked=False,
         codes_expired=False,
         session_expired=False,
         restart_verified=False,
@@ -104,6 +147,7 @@ async def exercise(args, compose, c, report):
                     ).status_code
                     == 401
                 )
+                assert exchange_dsh(pending, workspaces[0]).status_code == 401
                 summary["codes_expired"] = True
             if not summary["session_expired"]:
                 status = c.get("/api/overview", headers=h).status_code
@@ -134,6 +178,8 @@ async def exercise(args, compose, c, report):
             summary["duplicates"] += 2
             summary["elapsed_s"] = round(elapsed, 2)
             verify_counts()
+            check_dsh()
+            summary["dsh_workspace_checks"] += len(workspaces)
             report("running", **summary)
             if tick >= deadline:
                 break
@@ -147,7 +193,12 @@ async def exercise(args, compose, c, report):
         assert await again.connect(key) == key
         tag = again.accept("qq", "demo", "0010")
         assert private in await again.recall(tag, "偏好")
+        check_dsh()
         summary["restart_verified"] = True
+        c.delete("/api/tokens/" + grants[0]["id"], headers=h).raise_for_status()
+        assert recall_dsh(0, workspaces[0]).status_code == 401
+        assert recall_dsh(1, workspaces[1]).raise_for_status().json()["context"] == ""
+        summary["dsh_revoked"] = True
         c.delete("/api/tokens/" + current["id"], headers=h).raise_for_status()
         try:
             await again.connect()
@@ -158,7 +209,9 @@ async def exercise(args, compose, c, report):
         assert args.seconds < 310 or summary["codes_expired"]
         assert args.seconds < 16 * 3600 + 5 or summary["session_expired"]
         logs = compose("logs", "--no-color")
-        assert all(x.encode() not in logs for x in (key, private, browser_code, current["token"], h[SECRET]))
+        protected = [key, private, browser_code, current["token"], h[SECRET], pending["token"], *workspaces, *tokens]
+        protected.extend(g["token"] for g in grants)
+        assert all(x.encode() not in logs for x in protected)
         summary["events"] = 4 * summary["cycles"]
         return summary
 

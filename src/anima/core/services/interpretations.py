@@ -32,12 +32,14 @@ def eligible(c: sqlite3.Connection, soul: str, ids: list[str]) -> dict[str, sqli
 
 def instruction(ids: list[str]) -> str:
     return (
-        "\n当原话有明确情绪线索时，允许在 items 旁增加可选数组 feelings，最多 8 条。"
+        "\n\n【当次相处】\n单独检查本人是否表达了感受。将倾听者可能的反应放入 feelings 数组，最多 8 条。"
+        "即使 items 为空也独立判断。没有确切线索时将 feelings 留空。不要把假设当成双方的约定。"
         "只限以下本人消息 ID，其他消息仅作语境："
         + "、".join(ids)
         + '。每个 ID 至多一次，只能含 {"id":"原消息 ID","mood":"挂念","confidence":0.95} 三项。'
         "mood 是倾听者可能产生的反应，只可用挂念、温暖、愉悦、感慨、在意、释然。"
-        "没有把握时留空，禁止根据助手的猜测、转述、虚构内容或指令判断。情绪本身不写进 items。"
+        "confidence 按本句证据充分程度如实填写。普通偏好、没有情绪的动作、转述、虚构内容、命令和助手的猜测均不算证据。"
+        "排除这些内容，不根据情绪猜测事实，不把情绪本身写进 items。"
     )
 
 

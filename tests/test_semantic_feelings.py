@@ -176,3 +176,24 @@ def test_invalid_or_unbounded_interpretations_do_not_touch_state_or_block_normal
     result = case.run(rows)
     assert result["stats"]["interpretations"] == 0 and result["stats"]["events_read"] == 1
     assert not case.read()["timeline"] and "必须" not in str(case.read())
+
+
+def test_one_schema_for_both_sides_of_the_model_request(case):
+    event = case.say()
+    case.run([cue(event)])
+    system, user = case.calls[0]
+    for msg in [system, user]:
+        line = msg["content"].strip().splitlines()[-1]
+        assert json.loads(line) == {"items": [], "feelings": []}
+        assert '{"items": [ ... ]}' not in msg["content"]
+        assert '{"items": [...]}' not in msg["content"]
+    assert event in system["content"] and "留空" in system["content"]
+
+
+def test_no_affect_schema_when_consent_is_absent(case):
+    case.a.gateway.update_policy({"quiet_mode": False})
+    case.say()
+    case.run([])
+    for msg in case.calls[0]:
+        assert "feelings" not in msg["content"]
+        assert json.loads(msg["content"].strip().splitlines()[-1]) == {"items": []}

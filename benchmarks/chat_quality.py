@@ -146,7 +146,8 @@ def continuity(transport: httpx.BaseTransport | None = None) -> dict:
                     events=[EventIn("user", phrase, f"2026-02-{i+1:02d}T12:00:00Z", sender_principal_id=app.owner_id)],
                 )
             state = app.relationships.get(app.owner_id, soul)
-            if "结论" not in state["automatic"]["impression"] or state["messages"] != 4:
+            observed = state["automatic"]["impression"]
+            if "结论" not in observed or "对不对" not in observed or state["messages"] != 4:
                 raise AssertionError("The direct conversation fixture did not create the intended preference.")
             app.relationships.edit(app.owner_id, soul, Correction(
                 revision=state["revision"], voice=Voice(tone="playful", initiative="opinion",
@@ -174,7 +175,7 @@ def continuity(transport: httpx.BaseTransport | None = None) -> dict:
                 if "难过" in text:
                     ok &= "听完" in relation and "有点意思" not in relation and "结论" not in relation
                 elif voice:
-                    ok &= "结论" in relation and "对不对" in relation
+                    ok &= "结论" in relation and "确认彼此是否理解" in relation and "对不对" not in relation
                 else:
                     ok &= not relation
                 if transport:
@@ -190,4 +191,6 @@ def continuity(transport: httpx.BaseTransport | None = None) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps({"extraction": evaluate(), "interaction": continuity()}, indent=2, ensure_ascii=False))
+    report = {"extraction": evaluate(), "interaction": continuity()}
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    raise SystemExit(int(any(item["passed"] != item["cases"] for item in report.values())))

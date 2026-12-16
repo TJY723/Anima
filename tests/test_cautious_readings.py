@@ -83,3 +83,43 @@ def test_a_concrete_creative_invitation_is_not_filtered_out(a):
     sid = a.characters.create("沙洲")
     hint = a.relationships.hint(a.owner_id, sid, "我准备做一本四季手账，能给个不同的思路吗？")
     assert "小尝试" in hint
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "我失去了最亲的伙伴。",
+        "我昨天刚失去了陪我很久的小狗。",
+        "今天，我的妈妈去世了。",
+        "我爸昨晚过世了。",
+        "我爸爸过世了。你能陪我说说话吗？",
+        "昨天我参加了奶奶的葬礼。",
+        "我的好朋友离世了。",
+        "My dad passed away yesterday.",
+        "I lost my cat.",
+    ],
+)
+def test_allow_direct_disclosures_of_a_personal_loss_even_when_the_subject_is_a_relative(message):
+    assert appraise(message) == "loss"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "我刚失去了网络连接。",
+        "我刚失去了管理员权限。",
+        "我刚失去了一次测试机会。",
+        "我没有失去最好的朋友。",
+        "我担心自己会失去最好的朋友。",
+        "我朋友的爸爸去世了。",
+        "我妈妈没有去世。",
+        "我妈去世了吗？",
+        "我妈去世了？",
+        "我在看一个关于葬礼的纪录片。",
+        "My mom didn't pass away.",
+        "I lost my cat-shaped keychain.",
+        "I lost my dog photos.",
+    ],
+)
+def test_a_reference_to_loss_does_not_always_mean_bereavement(message):
+    assert appraise(message) != "loss"

@@ -179,8 +179,16 @@ _DISTANCE = re.compile(
 _FRICTION = re.compile(
     r"我(?:对你|真的|很|非常|现在|有点|已经|太)*(?:讨厌你|失望透了)|我对你.{0,4}失望|你(?:总是|又|根本|真的|从来都)?(?:不听我|没听我|没听懂|不尊重我|伤到我|伤了我|不在乎我|无视我)|别烦我|i hate you|you hurt me|i'm disappointed in you"
 )
+# "Lost" alone can refer to permissions or a connection. Require a personal
+# subject and an actual loss before making an exception to the third-party rule.
+_RELATIVE = r"(?:亲人|家人|爸(?:爸)?|妈(?:妈)?|父亲|母亲|爷爷|奶奶|外公|外婆|姥姥|姥爷|哥哥|姐姐|弟弟|妹妹|孩子|儿子|女儿|爱人|伴侣|好友|朋友|伙伴|宠物|小?猫咪?|小?狗狗?)"
+_WHEN = r"(?:今天|昨晚|昨天|这周|上周|上个月|前几天|最近|刚才|前天|今年|去年)?"
+_EN_FAMILY = r"(?:dad|father|mom|mum|mother|brother|sister|grandma|grandpa|child|partner|(?:best )?friend|cat|dog)"
 _LOSS = re.compile(
-    r"(?:去世|离世|过世|永远离开|刚失去|再也见不到|葬礼|走了再也|passed away|lost my (?:dad|mom|friend|cat|dog))"
+    rf"{_WHEN}(?:我(?:的)?)?(?:好|最好的|最亲的)?{_RELATIVE}{_WHEN}(?:刚刚?|已经)?(?:去世|离世|过世|永远离开了我)了?"
+    rf"|{_WHEN}我{_WHEN}(?:刚刚?)?(?:失去了|再也见不到)(?:我(?:的)?)?(?:最亲(?:近)?的|最好(?:的)?|好|陪了?我.{{1,8}}的|一位|一个)?{_RELATIVE}了?"
+    rf"|{_WHEN}我{_WHEN}(?:刚|刚刚)?参加了(?:我(?:的)?)?{_RELATIVE}的葬礼"
+    rf"|(?:my {_EN_FAMILY} (?:just )?passed away|i (?:just )?lost my {_EN_FAMILY})(?: yesterday| today| last (?:night|week|month))?"
 )
 _AMBIGUOUS = re.compile(
     r"(?:没事|挺好|都行|真棒|真好|无所谓).{0,40}(?:算了|只是|就是|呵呵|而已|一整夜|一个多小时|一个晚上|哭|盯着|白等|等了|笑不出来)|算了.{0,12}(?:当我|随便|不说了)|fine.{0,25}(?:whatever|i guess|just stared)"
@@ -245,7 +253,11 @@ def appraise(text: str) -> str:
     # Pronouns and negation are scoped to clauses. Explicit events take precedence over
     # adjectives, e.g. praise used ironically to describe a broken promise.
     parts = [part.strip() for part in _CLAUSE.split(text) if part.strip()]
-    first = [part for part in parts if not _THIRD.match(part)]
+    # A question about the event is uncertain. A separate request for support
+    # ("... passed away. Can we talk?") does not cancel the disclosure.
+    punctuated = re.sub(r"\s+\?", "?", text)
+    losses = {part for part in parts if _LOSS.fullmatch(part) and part + "?" not in punctuated}
+    first = [part for part in parts if part in losses or not _THIRD.match(part)]
     if not first:
         return ""
     line = "，".join(first)
@@ -260,7 +272,7 @@ def appraise(text: str) -> str:
             return "repair"
     if _affirmed(_OVERLOOKED, line):
         return "miss"
-    if _affirmed(_LOSS, line):
+    if losses:
         return "loss"
     if _affirmed(_FRICTION, line):
         return "friction"

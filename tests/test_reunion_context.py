@@ -70,3 +70,76 @@ def test_repeated_greeting_does_not_demand_repeated_repair_or_progress(a, messag
     say(a, sid, "我回来了")
     assert "重复" in a.relationships.hint(a.owner_id, sid, "我回来了")
     assert "重复" not in a.relationships.hint(a.owner_id, sid, "还记得上次的事吗？")
+
+
+@pytest.mark.parametrize(
+    ("task", "detail"),
+    [
+        ("把小说结尾改一改", "小说结尾"),
+        ("给小说《雪的另一面》换个开头", "小说开头"),
+        ("把视频分镜排出来", "分镜"),
+        ("复习期末考试", "考试"),
+        ("改论文草稿", "论文"),
+        ("看看项目接口", "接口"),
+        ("改一改编曲", "编曲"),
+    ],
+)
+def test_explicit_handoff_names_the_safe_subject_without_exporting_a_transcript(a, task, detail):
+    sid = a.characters.create("北岸")
+    say(a, sid, "下次一起" + task + "，代号是小熊月饼。")
+    question = "上次说好的事，我们接着来？"
+    hint = a.relationships.hint(a.owner_id, sid, question)
+    assert detail in hint and "先点明" in hint and "进度" in hint
+    assert "小熊月饼" not in hint and "雪的另一面" not in hint
+    sample = a.relationships.preview(a.owner_id, sid, StylePreview(query=question, voice={}))
+    assert detail in sample["example"] and sample["example"] not in hint
+    assert detail not in a.relationships.hint(a.owner_id, sid, "今天换个话题吧。")
+
+
+def test_similar_commitments_need_clarification_before_any_one_is_assumed_or_closed(a):
+    sid = a.characters.create("河畔")
+    say(a, sid, "下次一起改小说开头。")
+    say(a, sid, "下次一起改小说结尾。")
+
+    def view():
+        return a.relationships.get(a.owner_id, sid)["feelings"]
+
+    threads = view()["threads"]
+    assert {t["topic_label"] for t in threads} == {"小说开头", "小说结尾"}
+    question = "上次说好的小说，继续吗？"
+    hint = a.relationships.hint(a.owner_id, sid, question)
+    assert "小说开头" in hint and "小说结尾" in hint and "确认" in hint
+    assert "小说开头" not in a.relationships.hint(a.owner_id, sid, "接上次的小说结尾？")
+    say(a, sid, "我按约定把小说写好了。")
+    assert len(view()["threads"]) == 2
+    say(a, sid, "我按约定把小说结尾写好了。")
+    assert [t["topic_label"] for t in view()["threads"]] == ["小说开头"]
+
+
+def test_a_vague_promise_has_no_invented_specifics_or_date(a):
+    sid = a.characters.create("原野")
+    say(a, sid, "下次一起做点什么吧。")
+    hint = a.relationships.hint(a.owner_id, sid, "那件事还记得吗？")
+    assert "具体内容" in hint and "不确定" in hint and "小说" not in hint
+    assert "只问" in hint
+
+
+def test_explicit_plan_beats_unrelated_checkin_but_not_a_request_to_pause(a):
+    sid = a.characters.create("北岸")
+    say(a, sid, "下次一起写一首歌。")
+    say(a, sid, "我今天失眠了。")
+    question = "我们说好的事还记得吗？"
+    hint = a.relationships.hint(a.owner_id, sid, question)
+    assert "写歌" in hint and "睡眠" not in hint
+    say(a, sid, "先别问我，让我静一静。")
+    assert "写歌" not in a.relationships.hint(a.owner_id, sid, question)
+
+
+def test_vague_greeting_does_not_choose_one_of_several_plans_or_invent_a_finer_topic(a):
+    sid = a.characters.create("北岸")
+    say(a, sid, "下次一起研究小说，不聊开头和结尾。")
+    assert a.relationships.get(a.owner_id, sid)["feelings"]["pending"]["topic_label"] == "小说"
+    say(a, sid, "下次一起复习考试。")
+    greeting = a.relationships.hint(a.owner_id, sid, "好久不见。")
+    assert "考试" not in greeting and "小说" not in greeting
+    assert "连续" in greeting

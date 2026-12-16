@@ -27,12 +27,40 @@ TOPICS = {
     "health": ("身体状况", r"感冒|头疼|身体|过敏|发烧|手术|生病|难受|医院|康复|\bsick\b"),
     "study": ("学习", r"考试|学习|复习|学校|考研|备考|论文|期末|成绩|答辩|申请|\bexam|school"),
     "project": ("项目", r"项目|代码|开发|测试|上线|文档|程序|作业|修复|服务器|接口|project|\bcode\b"),
-    "creative": ("创作", r"稿子|创作|画画|分镜|写作|写歌|录音|编曲|画稿|视频|小说|作品|song|drawing"),
+    "creative": (
+        "创作",
+        r"稿子|创作|画画|分镜|写作|写歌|录音|编曲|画稿|视频|小说|作品|写(?:一首|首)歌|song|drawing|novel|storyboard|arrangement",
+    ),
     "work": ("工作", r"工作|面试|加班|入职|离职|同事|上班|公司|job|office"),
     "meeting": ("见面", r"等你|演出|电影|约会|散场|见面|餐厅|咖啡|吃饭|日出|旅行|meet|cinema"),
 }
 TOPIC_LABELS = {k: v[0] for k, v in TOPICS.items()} | {"": "这件事"}
 _PATTERNS = [(k, re.compile(v[1], re.I)) for k, v in TOPICS.items()]
+
+# A plan may use a finer, closed vocabulary. Free-form titles, names and instructions
+# never become emotional cues. Parent scopes remain compatible with earlier events.
+_PLAN_SUBJECTS = {
+    "creative.novel": ("小说", r"小说|\bnovel\b"),
+    "creative.novel.opening": ("小说开头", r"开头|开篇|序章|\bopening\b"),
+    "creative.novel.ending": ("小说结尾", r"结尾|结局|收尾|\bending\b"),
+    "creative.storyboard": ("分镜", r"分镜|storyboard"),
+    "creative.arrangement": ("编曲", r"编曲|\barrangement\b"),
+    "creative.song": ("写歌", r"写(?:一首|首)?歌|写(?:一首|首)?曲|write (?:a )?song"),
+    "creative.drawing": ("绘画", r"画画|画稿|drawing"),
+    "study.exam": ("考试", r"考试|备考|\bexam\b"),
+    "study.thesis": ("论文", r"论文|thesis"),
+    "study.application": ("申请", r"申请"),
+    "project.api": ("接口", r"接口|\bapi\b"),
+    "project.docs": ("文档", r"文档|documentation"),
+    "project.tests": ("测试", r"测试|\btests?\b"),
+    "project.launch": ("上线", r"上线|发布"),
+    "meeting.movie": ("电影", r"电影|cinema"),
+    "meeting.meal": ("吃饭", r"吃饭"),
+    "meeting.travel": ("旅行", r"旅行"),
+}
+TOPIC_LABELS.update({k: v[0] for k, v in _PLAN_SUBJECTS.items()})
+_PLAN_PATTERNS = [(k, re.compile(v[1], re.I)) for k, v in _PLAN_SUBJECTS.items()]
+_NEGATIVE_SUBJECT = re.compile(r"(?:不|别|没|无需|跳过|排除|without|except|\bnot\b)[^，。！？,!?]{0,8}$", re.I)
 
 
 class Reading(BaseModel):
@@ -48,8 +76,22 @@ class Reading(BaseModel):
         return value
 
 
-def topic_of(text: str) -> str:
-    return next((key for key, pattern in _PATTERNS if pattern.search(text)), "")
+def topic_of(text: str, *, specific: bool = False) -> str:
+    topic = next((key for key, pattern in _PATTERNS if pattern.search(text)), "")
+    if not specific or not topic:
+        return topic
+    # Stop at the common parent if several subjects are equally plausible.
+    while True:
+        children = [
+            key
+            for key, pattern in _PLAN_PATTERNS
+            if key.rpartition(".")[0] == topic
+            and (hit := pattern.search(text))
+            and not _NEGATIVE_SUBJECT.search(text[: hit.start()])
+        ]
+        if len(children) != 1:
+            return topic
+        topic = children[0]
 
 
 def _date(value: str) -> datetime:
@@ -127,10 +169,11 @@ def observe_moment(c: sqlite3.Connection, person: str, soul: str, event_id: str)
             )
         return
     due = _due(text, spoken) if kind == "plan" else None
+    topic = topic_of(text, specific=kind in {"plan", "miss", "delay", "letdown", "kept"})
     c.execute(
         "INSERT INTO relationship_moments(event_id,person_id,soul_id,spoken_ms,kind,topic,due_ms,origin)"
         " VALUES(?,?,?,?,?,?,?,'local')",
-        (event_id, person, soul, min(_ms(spoken), _ms(captured)), kind, topic_of(text), due),
+        (event_id, person, soul, min(_ms(spoken), _ms(captured)), kind, topic, due),
     )
 
 
@@ -167,8 +210,10 @@ def _disposition(db: Database, soul: str, setting: str, voice: dict, persona_ena
     return "balanced"
 
 
-def _related(left: str, right: str) -> bool:
-    return not left or not right or left == right
+def related_topics(left: str, right: str) -> bool:
+    if not left or not right:
+        return True
+    return left == right or left.startswith(right + ".") or right.startswith(left + ".")
 
 
 @dataclass
@@ -220,9 +265,9 @@ class Arc:
         matches = [
             (key, thread)
             for key, thread in self.open.items()
-            if thread.kind == name and _related(thread.topic, topic) and thread.live(when)
+            if thread.kind == name and related_topics(thread.topic, topic) and thread.live(when)
         ]
-        if not matches or (not topic and len(matches) > 1):
+        if not matches or (len(matches) > 1 and not (topic and (name, topic) in self.open)):
             return False
         key, _ = max(matches, key=lambda x: (x[1].topic == topic, x[1].start))
         del self.open[key]

@@ -10,14 +10,17 @@ import re
 from dataclasses import dataclass, replace
 
 from anima.core.services.appraisal import SIGNALS, appraise, first_hand
-from anima.core.services.feelings import TOPIC_LABELS, topic_of
+from anima.core.services.feelings import TOPIC_LABELS, related_topics, topic_of
 from anima.core.services.relationship_signals import Turn
 
 _RETURN = re.compile(
     r"回来(?:了|啦)|我来啦|在吗|好久不见|早上好|晚上好|接着聊|继续聊|又见面|^你好[呀啊~。!！]*$|"
     r"还记得.{0,6}(?:昨天|之前|约定|说好|上次)|\b(?:i'm back|hello|morning|let's catch up|long time no see)\b"
 )
-_PICK_UP = re.compile(r"还记得|之前的事|上次|那件事|昨晚|那天|接上次|不久前|说好的|do you remember|last time")
+_PICK_UP = re.compile(
+    r"还记得|之前的事|上次|那件事|昨晚|那天|接上次|不久前|说好的|约好的|约定|do you remember|last time"
+)
+_PROMISE = re.compile(r"说好的|约好|约定|承诺|答应|we agreed|promise")
 _DROP = re.compile(
     r"(?:别|不用|不要|不想|不再|先不)(?:再|继续|和你|跟我)?(?:提|追问|过问|聊|说|问)|换个话题|"
     r"change the subject|drop it|don't (?:ask|bring it up)"
@@ -183,19 +186,52 @@ def _shared_fact(kind: str, style: str) -> Direction:
     )
 
 
+def _pick_plan(plans: list[dict], style: str, explicit: bool) -> Direction:
+    if len(plans) > 1:
+        if not explicit:
+            return _select("pause", style, text="有几件事还没定，先自然打招呼，让对方选话题。")
+        labels = [TOPIC_LABELS[t["topic"]] for t in plans if t["topic"]][:2]
+        choices = "、".join(labels)
+        return _select(
+            "plan",
+            style,
+            text=f"之前有几项约定，涉及{choices}。用一个简短的问题确认指哪项，别替对方选，也别猜进度。",
+            example=f"之前提过{choices}，你想先接哪一件？",
+        )
+    thread = plans[0]
+    label = TOPIC_LABELS[thread["topic"]] if thread["topic"] else ""
+    status = "之前说的时间已经过去，结果未确认。" if thread["status"] == "overdue" else ""
+    if explicit and label:
+        cue = f"先点明上次约好的是「{label}」，别只说记得。进度未知，顺着这个话题往下接，必要时只问一个具体问题。"
+        sample = f"之前说好的{label}，我们接着来。你现在做到哪儿了？"
+    elif explicit:
+        cue = "只知道之前约过一起做一件事，具体内容不确定。坦白缺了哪部分，只问一句线索，别假装记得细节。"
+        sample = "我记得我们约好了一起做件事，细节有点模糊了。给我个关键词好吗？"
+    else:
+        subject = f"和{label}有关" if label else "内容不详"
+        cue = f"之前有个约定，{subject}。可以轻轻提一句，等对方决定是否继续。"
+        sample = f"回来啦。之前说的{label or '那件事'}，今天还想接着来吗？"
+    return _select(
+        "plan", style, text=cue + status + "不能推断谁失约，不催促、不责怪，不承诺线下行动。", example=sample
+    )
+
+
 def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Direction:
     """Use an open concern only on a conversational opening or an explicit reference."""
     style = state["disposition"]
     opening = kind == "return" or bool(_RETURN.search(line))
-    subject = topic_of(line)
+    subject = topic_of(line, specific=True)
     explicit = bool(_PICK_UP.search(line))
     if not opening and not explicit:
         return Direction()
     active = state["current"]
-    for thread in state["threads"]:
+    threads = [t for t in state["threads"] if related_topics(t["topic"], subject)]
+    plans = [t for t in threads if t["kind"] == "plan"]
+    if explicit and plans and (_PROMISE.search(line) or (subject and any(t["topic"] == subject for t in plans))):
+        # A request to resume a particular commitment outranks an unrelated check-in.
+        threads = [t for t in threads if t["kind"] == "space"] + plans
+    for thread in threads:
         reason, topic = thread["kind"], thread["topic"]
-        if subject and topic and subject != topic:
-            continue
         if reason == "space":
             if _INVITE.search(line):
                 continue
@@ -253,17 +289,7 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 example=_CHECK_IN[style] if topic == "sleep" else "欢迎回来。上次说的事，最近好些了么？",
             )
         if reason == "plan":
-            subject_label = TOPIC_LABELS[topic] if topic else "一起做的事"
-            status = "之前说的时间已经过去，结果未确认。" if thread["status"] == "overdue" else "还不知道现在的安排。"
-            return _select(
-                "plan",
-                style,
-                text=(
-                    f"还记得先前约好的{subject_label}。{status}可以轻轻提一句，等对方决定是否继续。"
-                    "不能推断谁失约，不催促、不责怪，不承诺线下行动。"
-                ),
-                example="回来啦。之前说好一起做的事，今天还想接着来吗？",
-            )
+            return _pick_plan(plans, style, explicit)
     if explicit and active in {"letdown", "repair", "tentative"} and not state["inferred"]:
         return _shared_fact(active, style)
     if active in {
@@ -335,6 +361,7 @@ def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
         # The memory can inform tone without making a claim about what happened between visits.
         return replace(
             result,
-            text=result.text + "回应当下，别断言对方现在的感受，不虚构自己的离线生活，不用想念或内疚索取回应。",
+            text=result.text
+            + "回应当下，不连续提问，别断言对方现在的感受，不虚构自己的离线生活，不用想念或内疚索取回应。",
         )
     return result

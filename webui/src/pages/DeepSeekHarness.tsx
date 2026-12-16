@@ -170,13 +170,14 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
         {focus && selectedLink?.state !== "paired" && <p className={help} role="status">上次的连接码已失效。需要时可重新选择角色并生成连接码。</p>}
         <h3 className="text-sm font-medium">在 DSH 安装「Anima 记忆」<span className="ml-1 inline-block font-mono text-xs text-muted-foreground">dsh-anima-memory</span></h3>
         <p className={help}>{plugin?.local_path ?
-          "点「复制插件路径」，回到 DSH → 插件 → 添加插件，粘贴路径并安装。已安装可以直接下一步。" :
-          "下载插件包，把文件的完整路径粘贴到 DSH → 插件 → 添加插件。已从市场或发行包安装可以直接下一步。"}</p>
+          "点「复制插件路径」，回到 DSH → 插件 → 添加插件，粘贴路径后点「安装 → 立即启用」。如已安装可跳过。" :
+          "下载插件包，把文件的完整路径粘贴到 DSH → 插件 → 添加插件，点「安装 → 立即启用」。已从市场或发行包安装可跳过。"}</p>
         <div className="flex flex-wrap gap-2">
           {plugin && <Button type="button" variant="outline" size="sm" disabled={act.busy} onClick={() => void getPlugin()}>
             {plugin.local_path ? <><Copy/>复制插件路径</> : <><Download/>下载 DSH 插件</>}</Button>}
           <Button type="button" size="sm" onClick={begin}>{connected.length ? "配对另一个工作区" : "已安装，选择角色"}<ArrowRight/></Button>
         </div>
+        <p className={help}>首次启用时，按插件提示刷新 DSH，再打开「插件 → Anima 记忆」。</p>
         {pathVisible && plugin?.local_path && <Input aria-label="插件路径" readOnly value={plugin.local_path} onFocus={e => e.target.select()}/>}
         {plugin ? <details className={help}>
           <summary className="cursor-pointer">核对包名和版本 · v{plugin.version}</summary>

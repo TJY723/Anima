@@ -305,3 +305,27 @@ test("connecting preserves the prior local note without injecting two conflictin
   await s.bridge.manage({ action: "disconnect", id: A.id });
   assert.equal(s.records.size, 0);
 });
+
+test("hot installation offers a single voluntary reload, never auto-reloads drafts or asks for a code", async () => {
+  const [fs, vm] = await Promise.all([import("node:fs/promises"), import("node:vm")]);
+  let reloads = 0, render;
+  const React = {
+    useState: value => [value, () => {}], useEffect() {},
+    createElement: (tag, attrs, ...children) => ({ tag, attrs, children }),
+  };
+  const window = { location: { reload: () => reloads++ }, __ModuleLoader__: { load(m) {
+    m.factory(() => React).apply({ slots: {
+      inject: (_, fn) => fn(), register: (_, fn) => { render = fn; },
+    } });
+  } } };
+  vm.runInNewContext(await fs.readFile(new URL("../client.js", import.meta.url), "utf8"), { window });
+  const tree = render();
+  const all = node => node?.children ? [node, ...node.children.flatMap(all)] : [];
+  const button = all(tree).find(n => n.tag === "button" && n.children.includes("刷新并继续"));
+  assert.ok(button);
+  assert.match(JSON.stringify(tree), /插件 → Anima 记忆/);
+  assert.doesNotMatch(JSON.stringify(tree), /一次性连接码/);
+  assert.equal(reloads, 0);
+  button.attrs.onClick();
+  assert.equal(reloads, 1);
+});

@@ -99,7 +99,8 @@ window.__ModuleLoader__.load({
           setNotice(messages[error.message] || messages.offline);
         } finally { setBusy(false); }
       }
-      React.useEffect(() => { void act("list"); }, []);
+      const firstUse = !window.__ANIMA_DSH_VIEW__;
+      React.useEffect(() => { if (!firstUse) void act("list"); }, [firstUse]);
       const forget = h("div", { className: "row" },
         confirm && paragraph((local || draft) ? "清除此工作区的本地记忆？" : "停止使用这份授权？已进入历史的内容仍会留在 DSH。"),
         confirm && btn("取消", () => setConfirm(false)),
@@ -109,7 +110,12 @@ window.__ModuleLoader__.load({
         h("style", null, css),
         h("div", { className: "hero" }, mark(), h("div", { style: { flex: 1 } },
           h("h2", null, "Anima 记忆"), h("div", { className: "dim" }, "每个工作区，都可以有不同的默契。")),
-          btn(loaded ? "刷新" : "重新加载", () => loaded ? act("list") : window.location.reload())),
+          !firstUse && btn(loaded ? "刷新" : "重新加载", () => loaded ? act("list") : window.location.reload())),
+        firstUse && h("div", { className: "pane" },
+          h("h3", null, "再刷新一次，就能选择工作区"),
+          paragraph("刚启用插件时，需要刷新 DSH 才能确认本机身份。请先保存工作，再点下方按钮。"),
+          btn("刷新并继续", () => window.location.reload(), "primary"),
+          paragraph("刷新后重新打开「插件 → Anima 记忆」。如果仍看到这里，请使用运行 DSH 的电脑和本人账号。")),
         notice && h("div", { role: "status", className: "notice" }, notice),
         loaded && !current && h("div", { className: "pane" }, h("h3", null, "先在 DSH 打开一个工作区"),
           paragraph("在侧栏添加文件夹，然后回到这里点「刷新」。未选择的工作区不使用 Anima。")),

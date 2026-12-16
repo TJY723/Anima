@@ -6,7 +6,7 @@
 - 已有 Anima 1.1.0 时，在 Anima 的「连接应用 → DeepSeek Harness」选角色和权限。复制 5 分钟内有效的一次性连接码，回到 DSH 选择「连接 Anima」，核对服务地址，点「确认连接」。连接码只粘贴在插件中，不要发给模型。
 - 已有其他灵魂插件时选「只补记忆」。想让 Anima 的角色、称呼和相处经历影响表达时，改选「角色与记忆」。写入和公用记忆另外授权。
 
-安装包名为 `dsh-anima-memory`。在 DSH 的「插件 → 添加插件」填入下载的 `.tgz` 绝对路径。首次安装后如看不到标签，刷新 DSH 窗口。也可在命令行运行 `dsh plugin --profile web add ./dsh-anima-memory-1.1.0.tgz`。安装时不需要运行构建脚本。
+安装包名为 `dsh-anima-memory`。在 DSH 的「插件 → 添加插件」填入下载的 `.tgz` 绝对路径。点「安装 → 立即启用」。首次启用时，在「Anima 记忆」点「刷新并继续」，回到「插件 → Anima 记忆」选择工作区。也可在命令行运行 `dsh plugin --profile web add ./dsh-anima-memory-1.1.0.tgz`。安装时不需要运行构建脚本。
 
 ## 数据范围
 

@@ -143,3 +143,28 @@ def test_vague_greeting_does_not_choose_one_of_several_plans_or_invent_a_finer_t
     greeting = a.relationships.hint(a.owner_id, sid, "好久不见。")
     assert "考试" not in greeting and "小说" not in greeting
     assert "连续" in greeting
+
+
+def test_asking_about_a_technical_commitment_is_different_from_starting_unrelated_work(a):
+    sid = a.characters.create("日晷")
+    say(a, sid, "下次一起看看项目接口。")
+    say(a, sid, "我昨晚没有睡好，最近又失眠了。")
+    for query in ["还记得上次说好的项目接口吗？", "上次约好的那个接口呢？"]:
+        hint = a.relationships.hint(a.owner_id, sid, query)
+        assert "先点明" in hint and "接口" in hint and "睡眠" not in hint
+    for query in ["帮我检查上次的接口报错", "先把上次约好的项目接口重构了。", "我回来了，帮我改代码。"]:
+        response = a.relationships.preview(a.owner_id, sid, StylePreview(query=query, voice={}))
+        assert not response["example"] and not response["direction"]
+    say(a, sid, "我想静静。")
+    assert "接口" not in a.relationships.hint(a.owner_id, sid, "还记得上次说好的接口吗？")
+
+
+def test_a_question_about_an_unrecorded_promise_does_not_retrieve_a_different_subject(a):
+    sid = a.characters.create("书签")
+    say(a, sid, "下次一起写小说结尾。")
+    say(a, sid, "我昨晚又失眠了。")
+    query = "还记得约好的那场电影吗？"
+    hint = a.relationships.hint(a.owner_id, sid, query)
+    assert "小说结尾" not in hint and "睡眠" not in hint and "不确定" in hint
+    assert "电影" not in hint
+    assert "睡眠" in a.relationships.hint(a.owner_id, sid, "我回来啦。")

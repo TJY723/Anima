@@ -18,9 +18,10 @@ _RETURN = re.compile(
     r"还记得.{0,6}(?:昨天|之前|约定|说好|上次)|\b(?:i'm back|hello|morning|let's catch up|long time no see)\b"
 )
 _PICK_UP = re.compile(
-    r"还记得|之前的事|上次|那件事|昨晚|那天|接上次|不久前|说好的|约好的|约定|do you remember|last time"
+    r"还记得|记不记得|之前的事|上次|那件事|昨晚|那天|接上次|不久前|说好的|约好的|约定|do you remember|last time"
 )
 _PROMISE = re.compile(r"说好的|约好|约定|承诺|答应|we agreed|promise")
+_ASK_ABOUT_PLAN = re.compile(r"还记得|记不记得|do you remember|(?:说好|约好|约定).{0,30}(?:呢|吗|还算数)[?。!]*$")
 _DROP = re.compile(
     r"(?:别|不用|不要|不想|不再|先不)(?:再|继续|和你|跟我)?(?:提|追问|过问|聊|说|问)|换个话题|"
     r"change the subject|drop it|don't (?:ask|bring it up)"
@@ -57,6 +58,7 @@ _SENSITIVE = {
     "uncertain",
     "letdown",
     "drop",
+    "unconfirmed",
 }
 _TONE = {
     "calm": "话少一点，把空白留给对方，不急着解释。",
@@ -178,6 +180,20 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
     active = state["current"]
     threads = [t for t in state["threads"] if related_topics(t["topic"], subject)]
     plans = [t for t in threads if t["kind"] == "plan"]
+    if (
+        explicit
+        and not plans
+        and _PROMISE.search(line)
+        and _ASK_ABOUT_PLAN.search(line)
+        and not any(t["kind"] in {"space", "repair"} for t in threads)
+        and active not in {"letdown", "kept", "delay"}
+    ):
+        return _select(
+            "unconfirmed",
+            style,
+            why="相处记录里没有能对应上的约定。",
+            text="这里没有能确认的安排。如果其他获准的记忆也没有线索，直说不确定。别编进度，也别用另一件事代替。",
+        )
     if explicit and plans and (_PROMISE.search(line) or (subject and any(t["topic"] == subject for t in plans))):
         # A request to resume a particular commitment outranks an unrelated check-in.
         threads = [t for t in threads if t["kind"] == "space"] + plans
@@ -312,7 +328,11 @@ def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
             why="这次想听到独立意见。",
             text="说明判断的依据和一个可能改变看法的条件。遇到分歧，直接说出自己的理由。",
         )
-    if kind == "focus" or _TASK.search(line) or state["locked"]:
+    if state["locked"]:
+        return Direction()
+    # A technical noun can also name a shared plan. Only a direct memory
+    # question should interrupt task mode, never a request to do the work.
+    if (kind == "focus" or _TASK.search(line)) and not (_PROMISE.search(line) and _ASK_ABOUT_PLAN.search(line)):
         return Direction()
     result = _follow_up(state, line, kind, recent)
     if result.text and not _PICK_UP.search(line) and (kind == "return" or _RETURN.search(line)):

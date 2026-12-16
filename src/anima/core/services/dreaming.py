@@ -458,25 +458,8 @@ class DreamingService:
                 self.souls.apply_decay()
             except Exception:
                 pass
-            if touched_sessions:
-                evolved_souls: set[str] = set()
-                for sid in touched_sessions:
-                    srow = self.db.query_one("SELECT character_id, soul_id FROM sessions WHERE id=?", (sid,))
-                    target_soul = (srow["soul_id"] or srow["character_id"]) if srow else None
-                    if not target_soul or target_soul in evolved_souls:
-                        continue
-                    evolved_souls.add(target_soul)
-                    evts = [dict(r) for r in self.db.query(
-                        "SELECT id, role, content, occurred_at FROM raw_events WHERE session_id=?"
-                        " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=raw_events.session_id AND s.separate_senders=0)"
-                        " ORDER BY occurred_at DESC LIMIT 12",
-                        (sid,),
-                    )]
-                    if evts:
-                        try:
-                            self.souls.evolve_affect_from_events(target_soul, list(reversed(evts)), use_llm=False)
-                        except Exception:
-                            pass
+        # Attributed private messages are appraised once, at ingestion. Replaying the
+        # last dozen raw events here used to count old feelings on every extraction.
         return {"change_set_id": chg_id, "summary": summary, "stats": stats,
                 "change_set": self.get_change_set(chg_id)}
 

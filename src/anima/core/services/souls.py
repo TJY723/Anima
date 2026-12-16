@@ -29,6 +29,7 @@ from anima.core.services.appraisal import MODEL_CUES, SIGNALS, appraise, first_h
 from anima.core.services.appraisal import MOOD_PRESETS as MOOD_PRESETS
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
+from anima.core.services.feelings import feelings
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.memories import (
     DORMANT_THRESHOLD,
@@ -258,6 +259,13 @@ class SoulService:
             "digest": digest,
             **extra,
         }
+        if modules.get("affect") and "affect_from_seq" in prof:
+            state = feelings(self.db, self.owner_id, soul_id)
+            if state["last_at"]:
+                out["affect"].update(
+                    mood=state["mood"], mood_note=state["reason"], warmth=state["warmth"],
+                    trust=state["trust"], updated_at=state["last_at"],
+                )
         if include_history:
             out["affect_history"] = self.list_affect_history(soul_id, limit=12)
         return out
@@ -594,6 +602,11 @@ class SoulService:
         if author != "user" and prof["affect_locked"]:
             return self.get_soul(soul_id)
 
+        calibrate = any(v is not None for v in (mood, mood_note, warmth, trust)) or locked is True
+        if calibrate and "affect_from_seq" in prof:
+            state = feelings(self.db, self.owner_id, soul_id)
+            if state["last_at"]:
+                prof.update(mood=state["mood"], mood_note=state["reason"], warmth=state["warmth"], trust=state["trust"])
         new_mood = (mood.strip()[:24] if mood is not None and mood.strip() else prof["mood"])
         new_note = mood_note.strip()[:160] if mood_note is not None else prof["mood_note"]
         new_warmth = _clamp01(warmth) if warmth is not None else float(prof["warmth"])
@@ -616,6 +629,12 @@ class SoulService:
                 " affect_locked=?, updated_at=? WHERE principal_id=?",
                 (new_mood, new_note, new_warmth, new_trust, new_imp, new_locked, now, soul_id),
             )
+            if calibrate and "affect_from_seq" in prof:
+                c.execute(
+                    "UPDATE soul_profiles SET affect_from_seq=(SELECT COALESCE(MAX(seq),0)"
+                    " FROM relationship_sources WHERE person_id=? AND soul_id=?) WHERE principal_id=?",
+                    (self.owner_id, soul_id, soul_id),
+                )
             if changed:
                 c.execute(
                     "INSERT INTO soul_affect_history"

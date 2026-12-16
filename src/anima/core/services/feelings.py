@@ -1,0 +1,390 @@
+"""A private, replayable interpretation of relationship events.
+
+A row refers to exactly one attributed primary-source message. Time and corrections
+are applied at read time, so viewing and reindexing cannot award trust.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from anima.core.db import Database
+from anima.core.errors import NotFound
+from anima.core.services.appraisal import SIGNALS, appraise
+
+Disposition = Literal["auto", "balanced", "gentle", "frank", "calm", "playful"]
+HOUR = 3_600_000
+DAY = 24 * HOUR
+TOPICS = {
+    "sleep": ("睡眠", r"睡|熬夜|失眠|梦魇|\bsleep|insomnia"),
+    "health": ("身体状况", r"感冒|头疼|身体|过敏|发烧|手术|生病|难受|医院|康复|\bsick\b"),
+    "study": ("学习", r"考试|学习|复习|学校|考研|备考|论文|期末|成绩|答辩|申请|\bexam|school"),
+    "project": ("项目", r"项目|代码|开发|测试|上线|文档|程序|作业|修复|服务器|接口|project|\bcode\b"),
+    "creative": ("创作", r"稿子|创作|画画|分镜|写作|写歌|录音|编曲|画稿|视频|小说|作品|song|drawing"),
+    "work": ("工作", r"工作|面试|加班|入职|离职|同事|上班|公司|job|office"),
+    "meeting": ("见面", r"等你|演出|电影|约会|散场|见面|餐厅|咖啡|吃饭|日出|旅行|meet|cinema"),
+}
+TOPIC_LABELS = {k: v[0] for k, v in TOPICS.items()} | {"": "这件事"}
+_PATTERNS = [(k, re.compile(v[1], re.I)) for k, v in TOPICS.items()]
+
+
+class Reading(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    id: str = Field(min_length=1, max_length=100)
+    kind: str = Field(min_length=1, max_length=24)
+
+    @field_validator("kind")
+    @classmethod
+    def known(cls, value: str) -> str:
+        if value not in SIGNALS and value not in ("ignore", "auto"):
+            raise ValueError("请选择可用的事件解读")
+        return value
+
+
+def topic_of(text: str) -> str:
+    return next((key for key, pattern in _PATTERNS if pattern.search(text)), "")
+
+
+def _date(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _ms(dt: datetime) -> int:
+    return int(dt.timestamp() * 1000)
+
+
+def _iso(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _due(text: str, start: datetime) -> int | None:
+    """Only infer a window when time is explicit. An expired window proves no fault."""
+    clean = text.casefold()
+    days = None
+    if "后天" in clean:
+        days = 2
+    elif "明天" in clean or "明晚" in clean or "tomorrow" in clean:
+        days = 1
+    elif "下周" in clean or "next week" in clean:
+        days = 7
+    elif "今晚" in clean or "今天" in clean or "tonight" in clean:
+        days = 0
+    else:
+        rel = re.search(r"([1-9]\d?)天后", clean)
+        if rel:
+            days = int(rel[1])
+    end = start.replace(hour=23, minute=59, second=59, microsecond=0)
+    if days is not None:
+        return _ms(end + timedelta(days=days))
+    absolute = re.search(r"(?<!\d)(?:(\d{4})[年/-])?(\d{1,2})月(\d{1,2})[号日]", text)
+    if absolute:
+        try:
+            d = end.replace(year=int(absolute[1] or start.year), month=int(absolute[2]), day=int(absolute[3]))
+            if not absolute[1] and d < start:
+                d = d.replace(year=start.year + 1)
+            if start <= d <= start + timedelta(days=366):
+                return _ms(d)
+        except ValueError:
+            return None
+    return None
+
+
+def observe_moment(c: sqlite3.Connection, person: str, soul: str, event_id: str) -> None:
+    """Called inside ingest only after the relationship consent and audience checks."""
+    src = c.execute(
+        "SELECT e.content,e.occurred_at,e.ingested_at,COALESCE(s.affect_enabled,p.kind='character') AS enabled,"
+        " COALESCE(s.affect_locked,0) AS locked, m.value AS owner"
+        " FROM relationship_sources r JOIN raw_events e ON r.event_id=e.id JOIN principals p ON p.id=r.soul_id"
+        " LEFT JOIN soul_profiles s ON s.principal_id=p.id JOIN instance_meta m ON m.key='owner_id'"
+        " WHERE r.person_id=? AND r.soul_id=? AND r.event_id=? AND r.excluded=0"
+        " AND e.sender_principal_id=r.person_id AND e.role='user' AND e.import_batch_id IS NULL",
+        (person, soul, event_id),
+    ).fetchone()
+    if not src or not src["enabled"] or (src["locked"] and src["owner"] == person):
+        return
+    text = src["content"]
+    kind = appraise(text)
+    if not kind:
+        return
+    captured = _date(src["ingested_at"])
+    try:
+        spoken = _date(src["occurred_at"])
+        if abs(spoken.year - captured.year) > 100 or spoken > captured + timedelta(minutes=5):
+            return
+    except (TypeError, ValueError, OverflowError):
+        return
+    due = _due(text, spoken) if kind == "plan" else None
+    c.execute(
+        "INSERT INTO relationship_moments(event_id,person_id,soul_id,spoken_ms,kind,topic,due_ms,origin)"
+        " VALUES(?,?,?,?,?,?,?,'local')",
+        (event_id, person, soul, min(_ms(spoken), _ms(captured)), kind, topic_of(text), due),
+    )
+
+
+def correct(c: sqlite3.Connection, person: str, soul: str, reading: Reading) -> None:
+    if not c.execute(
+        "UPDATE relationship_moments SET correction=? WHERE event_id=? AND person_id=? AND soul_id=?",
+        (None if reading.kind == "auto" else reading.kind, reading.id, person, soul),
+    ).rowcount:
+        raise NotFound("这条相处记录不属于当前人物和角色")
+
+
+def _disposition(db: Database, soul: str, setting: str, voice: dict, persona_enabled: bool) -> str:
+    if setting != "auto":
+        return setting
+    if voice.get("tone", "auto") != "auto":
+        return voice["tone"]
+    if persona_enabled:
+        row = db.query_one(
+            "SELECT v.fields_json FROM characters c JOIN persona_versions v"
+            " ON v.character_id=c.id AND v.version=c.current_persona_version WHERE c.id=?",
+            (soul,),
+        )
+        if row:
+            fields = json.loads(row[0])
+            description = " ".join(str(fields.get(k) or "")[:500] for k in ("personality", "speaking_style")).casefold()
+            for style, pattern in [
+                ("calm", r"内敛|安静|沉静|克制|寡言|慢热|冷静|含蓄|reserved|quiet|calm"),
+                ("frank", r"直率|坦率|直爽|直接|直白|坦诚|独立|直言|frank|blunt|direct"),
+                ("gentle", r"温柔|温和|体贴|细腻|善解人意|耐心|gentle|tender"),
+                ("playful", r"俏皮|活泼|调皮|活力|幽默|开朗|playful|cheerful"),
+            ]:
+                if re.search(pattern, description):
+                    return style
+    return "balanced"
+
+
+def _related(left: str, right: str) -> bool:
+    return not left or not right or left == right
+
+
+@dataclass
+class Thread:
+    kind: str
+    topic: str
+    start: int
+    due: int | None = None
+    cause: str = ""
+
+    def public(self, now: int) -> dict[str, Any]:
+        overdue = self.kind == "plan" and self.due is not None and self.due < now
+        return {
+            "kind": self.kind,
+            "topic": self.topic,
+            "since": _iso(self.start),
+            "due": _iso(self.due) if self.due is not None else None,
+            "status": "overdue" if overdue else "open",
+            "cause": self.cause,
+        }
+
+    def live(self, now: int) -> bool:
+        days = {"space": 2, "repair": 14, "plan": 21, "care": 5}[self.kind]
+        return now - (self.due or self.start) < days * DAY
+
+
+@dataclass
+class Arc:
+    """Reduce verified events in spoken order; a new topic cannot close an unrelated one."""
+
+    warmth: float
+    trust: float
+    disposition: str
+    open: dict[tuple[str, str], Thread] = field(default_factory=dict)
+    gains: dict[str, int] = field(default_factory=dict)
+    current: str = ""
+    last: int = 0
+    topic: str = ""
+    strength: float = 0
+    changes: int = 0
+
+    def _close(self, name: str, topic: str, when: int) -> bool:
+        matches = [
+            (key, thread)
+            for key, thread in self.open.items()
+            if thread.kind == name and _related(thread.topic, topic) and thread.live(when)
+        ]
+        if not matches or (not topic and len(matches) > 1):
+            return False
+        key, _ = max(matches, key=lambda x: (x[1].topic == topic, x[1].start))
+        del self.open[key]
+        return True
+
+    def _gain(self, axis: str, amount: float, at: int) -> None:
+        # Repetition is not corroboration. Even separate events are bounded per day.
+        last = self.gains.get(axis)
+        if last is not None and at - last < DAY:
+            return
+        self.gains[axis] = at
+        value = getattr(self, axis)
+        setattr(self, axis, round(value + min(1.0 - value, amount * min(1.0, (1.0 - value) * 3)), 4))
+
+    def feed(self, kind: str, topic: str, at: int, due: int | None, *, inferred: bool) -> None:
+        def remember(name: str, scope: str, deadline: int | None = None) -> None:
+            self.open[name, scope] = Thread(name, scope, at, deadline, kind)
+
+        if kind == "plan":
+            remember("plan", topic, due)
+        elif kind in ("delay", "letdown", "kept"):
+            existed = self._close("plan", topic, at)
+            if existed and kind == "kept" and not inferred:
+                self._gain("trust", 0.025, at)
+                self._gain("warmth", 0.012, at)
+        elif kind in ("miss", "friction"):
+            remember("repair", "")
+            if kind == "miss":
+                self._close("plan", topic, at)
+        elif kind == "repair":
+            self._close("repair", "", at)
+            self._close("space", "", at)
+        elif kind == "distance":
+            remember("space", "")
+        elif kind in ("loss", "care"):
+            remember("care", topic)
+        elif kind == "relief" and not inferred:
+            self._close("care", topic, at)
+        elif kind == "warm" and not inferred:
+            self._gain("warmth", 0.018, at)
+        elif kind == "boundary" and not inferred:
+            if self._close("space", "", at):
+                self._gain("trust", 0.012, at)
+
+        # A small contextual aside doesn't instantly undo a strong earlier feeling.
+        strength = {"return": 0.18, "focus": 0.45, "uncertain": 0.42, "plan": 0.75}.get(kind, 1.0)
+        if inferred:
+            strength *= 0.6
+        if self.current and strength < self.level(at) * 0.75:
+            return
+        self.changes += 1
+        self.current, self.last, self.topic, self.strength = kind, at, topic, strength
+
+    def level(self, now: int) -> float:
+        if not self.current:
+            return 0.0
+        pace = {"calm": 0.85, "gentle": 1.25, "playful": 0.8, "frank": 0.95}.get(self.disposition, 1.0)
+        return self.strength * 2 ** (-max(0, now - self.last) / (HOUR * SIGNALS[self.current].hours * pace))
+
+    def pending(self, now: int) -> list[dict]:
+        order = {"space": 0, "repair": 1, "care": 2, "plan": 3}
+        active = [t for t in self.open.values() if t.live(now)]
+        active.sort(key=lambda t: (order[t.kind], -t.start))
+        return [t.public(now) for t in active]
+
+
+def feelings(db: Database, person: str, soul: str, *, detail: bool = False, now: datetime | None = None) -> dict:
+    """A deterministic snapshot. Only the management view is allowed to see evidence."""
+    clock = _ms(now or datetime.now(timezone.utc))
+    row = db.query_one(
+        "SELECT s.*,p.kind AS actor_type,m.value AS owner,r.disposition,r.voice_json,r.paused"
+        " FROM principals p JOIN instance_meta m ON m.key='owner_id'"
+        " LEFT JOIN soul_profiles s ON s.principal_id=p.id"
+        " LEFT JOIN relationship_settings r ON r.soul_id=p.id AND r.person_id=? WHERE p.id=?",
+        (person, soul),
+    )
+    if not row:
+        raise NotFound("未找到这位伙伴")
+    owner = row["owner"] == person
+    enabled = bool(row["affect_enabled"]) if row["principal_id"] else row["actor_type"] == "character"
+    locked = bool(row["affect_locked"] and owner)
+    modules = json.loads(row["modules_json"] or "{}")
+    manual = row["disposition"] or "auto"
+    disposition = _disposition(
+        db, soul, manual, json.loads(row["voice_json"] or "{}"), modules.get("persona_facets", True)
+    )
+    baseline = bool(owner and row["principal_id"])
+    character = row["actor_type"] == "character"
+    warmth, trust = ((0.60, 0.62) if character else (0.45, 0.65)) if owner else (0.34, 0.44)
+    if baseline:
+        warmth, trust = float(row["warmth"]), float(row["trust"])
+    arc = Arc(warmth, trust, disposition)
+    cursor = (row["affect_from_seq"] or 0) if baseline else 0
+    timeline = []
+    # Bound the work by meaningful events, not by every ordinary turn. The unique
+    # event key and the join to live sources make replay and exclusion reversible.
+    extra = ",substr(e.content,1,140) AS excerpt,e.session_id" if detail else ""
+    evidence = " JOIN raw_events e ON e.id=r.event_id" if detail else ""
+    rows = (
+        db.query(
+            f"SELECT m.*,r.seq,r.excluded{extra} FROM relationship_moments m"
+            " JOIN relationship_sources r ON r.event_id=m.event_id AND r.soul_id=m.soul_id AND r.person_id=m.person_id"
+            f"{evidence} WHERE m.person_id=? AND m.soul_id=? AND m.spoken_ms<=?"
+            " ORDER BY m.spoken_ms DESC,r.seq DESC LIMIT 512",
+            (person, soul, clock),
+        )
+        if enabled
+        else []
+    )
+    for event in reversed(rows):
+        original = event["kind"]
+        kind = event["correction"] or original
+        disabled = bool(event["excluded"] or kind == "ignore")
+        if kind == "ignore":
+            kind = original
+        if kind not in SIGNALS:
+            continue
+        calibrated = bool(event["seq"] <= cursor)
+        if not (locked or disabled or calibrated):
+            arc.feed(
+                kind,
+                event["topic"],
+                event["spoken_ms"],
+                event["due_ms"],
+                inferred=bool(event["origin"] == "model" and not event["correction"]),
+            )
+        if detail:
+            timeline.append(
+                {
+                    "id": event["event_id"],
+                    "at": _iso(event["spoken_ms"]),
+                    "session_id": event["session_id"],
+                    "kind": kind,
+                    "label": SIGNALS[kind].label,
+                    "reason": SIGNALS[kind].reason,
+                    "mood": SIGNALS[kind].mood,
+                    "original": original,
+                    "ignored": disabled,
+                    "excluded": bool(event["excluded"]),
+                    "calibrated": calibrated,
+                    "excerpt": event["excerpt"],
+                    "correction": event["correction"],
+                    "origin": event["origin"],
+                }
+            )
+    level = arc.level(clock)
+    current = arc.current if level >= 0.12 else ""
+    threads = arc.pending(clock)
+    pending = threads[0] if threads else None
+    # A clock alone neither breaks a promise nor changes trust.
+    mood = row["mood"] if baseline else ("专注" if owner and not character else "平静")
+    reason = row["mood_note"] if baseline else ""
+    if owner and not baseline:
+        reason = "静静等待下一次对话。" if character else "随时待命，按你的习惯协同工作。"
+    if current:
+        mood, reason = SIGNALS[current].mood, SIGNALS[current].reason
+    elif arc.current:
+        mood, reason = "平静", "时间过去，先前的感受已经缓和。"
+    return {
+        "enabled": enabled,
+        "locked": locked,
+        "paused": bool(row["paused"]),
+        "setting": manual,
+        "disposition": disposition,
+        "mood": mood,
+        "reason": reason,
+        "warmth": arc.warmth,
+        "trust": arc.trust,
+        "current": current,
+        "topic": arc.topic if current else "",
+        "strength": round(level, 3) if current else 0,
+        "pending": pending,
+        "threads": threads,
+        "last_at": _iso(arc.last) if arc.current else None,
+        "timeline": timeline[-12:][::-1] if detail else [],
+    }

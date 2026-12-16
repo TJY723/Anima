@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
+from anima.core.services.feelings import Disposition, Reading, correct, feelings, observe_moment
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.voice import Voice
 
@@ -26,6 +27,8 @@ class Correction(BaseModel):
     impression: str | None = Field(None, max_length=280)
     attitude: str | None = Field(None, max_length=280)
     paused: bool | None = None
+    disposition: Disposition | None = None
+    reading: Reading | None = None
     voice: Voice | None = None
     muted: list[str] | None = Field(None, max_length=64)
     source_id: str | None = Field(None, min_length=1, max_length=100)
@@ -33,6 +36,8 @@ class Correction(BaseModel):
 
     @model_validator(mode="after")
     def validate_change(self) -> Correction:
+        if any(k in self.model_fields_set and getattr(self, k) is None for k in ("reading", "disposition")):
+            raise ValueError("请选择有效的事件解读或表达气质")
         if "voice" in self.model_fields_set and self.voice is None:
             raise ValueError("请选择说话方式，恢复默认时请传入空对象")
         if "muted" in self.model_fields_set and (self.muted is None or not all(known_key(k) for k in self.muted)):
@@ -60,6 +65,8 @@ def observe(c: sqlite3.Connection, person: str, soul: str, source_id: str, *, ba
         " AND e.role='user' AND e.sender_principal_id=r.person_id ORDER BY e.rowid",
         (source_id, person, soul),
     )
+    if not batch:
+        observe_moment(c, person, soul, source_id)
 
 
 _PAIR = " WHERE person_id=? AND soul_id=?"
@@ -133,6 +140,7 @@ class RelationshipService:
                 "SELECT COUNT(*) FROM relationship_sources" + _PAIR + " AND excluded=0", pair
             )[0],
             "manual": manual,
+            "feelings": feelings(self.db, person, soul, detail=True),
             "voice": voice.model_dump(),
             "muted": sorted(muted),
             "signals": signals,
@@ -194,14 +202,17 @@ class RelationshipService:
                 ).rowcount
             ):
                 raise NotFound("这条消息不属于当前人物和伙伴")
+            if body.reading:
+                correct(c, person, soul, body.reading)
             patch = body.model_dump(exclude_unset=True)
             c.execute(
                 "UPDATE relationship_settings SET impression=?,attitude=?,paused=?,voice_json=?,muted_json=?,"
-                " revision=revision+1" + _PAIR,
+                " disposition=?,revision=revision+1" + _PAIR,
                 (
                     *[patch.get(k, old[k]) for k in ("impression", "attitude", "paused")],
                     body.voice.model_dump_json() if body.voice else old["voice_json"],
                     json.dumps(sorted(set(body.muted))) if body.muted is not None else old["muted_json"],
+                    body.disposition or old["disposition"],
                     *pair,
                 ),
             )

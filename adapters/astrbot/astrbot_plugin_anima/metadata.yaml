@@ -1,7 +1,7 @@
 name: astrbot_plugin_anima
 display_name: Anima · 私聊记忆
 author: Anima Contributors
-version: v0.1.0
+version: v0.1.1
 desc: 按角色和已确认的账号找回私聊偏好。可选记录对话、追溯原话并纠正印象。需要独立运行的 Anima 服务。
 short_desc: 只把授权的记忆带进对应的私聊
 astrbot_version: ">=4.29.4,<5"

@@ -89,13 +89,14 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
     programs = local / "Programs/Anima"
     exe = programs / version.replace("rc", "-rc.") / "Anima.exe"
     old_exe = programs / "0.1.1/Anima.exe"
+    previous_schemas = {"0.1.1": 9, "1.0.0rc1": 14, "1.0.0rc2": 15}
     earlier = ""
     try:
         if previous:
             install(previous)
             old = wait_up()
             earlier = api("/api/health")["version"]
-            assert earlier in ("0.1.1", "1.0.0rc1") and earlier != version
+            assert earlier in previous_schemas and earlier != version
             old_exe = programs / earlier.replace("rc", "-rc.") / "Anima.exe"
             assert old_exe.is_file()
             remember(old)
@@ -126,7 +127,7 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
             assert len(points) == 1 and points[0]["kind"] == "upgrade"
             upload = api("/api/uploads?filename=previous.zip", backup)
             plan = api("/api/archive/restore/preview", {"upload_id": upload["upload_id"]})
-            assert plan["schema_version"] == (9 if earlier == "0.1.1" else 14)
+            assert plan["schema_version"] == previous_schemas[earlier]
             assert plan["counts"]["projects"] == 1
             api("/api/archive/restore/cancel", {"preview_id": plan["preview_id"]})
             print(f"PASS - running {earlier} upgrade, backup, upgrade point, client state", flush=True)
@@ -134,8 +135,15 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
             assert overview["stats"]["memories"] == 0
             remember(overview)
             assert client()["connection"] == "missing"
-        # An existing scoped RC1 credential must work across a schema-only upgrade.
-        if earlier != "1.0.0rc1":
+        metadata = api("/api/dsh/package")
+        installed_plugin = exe.parent / "runtime/anima/server" / metadata["filename"]
+        assert Path(metadata["local_path"]).samefile(installed_plugin)
+        data = api("/api/dsh/package/download", binary=True)
+        assert metadata["version"] == version and data == installed_plugin.read_bytes()
+        assert metadata["sha256"] == hashlib.sha256(data).hexdigest()
+        print("PASS - bundled DSH path, download and SHA-256", flush=True)
+        # Existing scoped credentials must keep working across a schema-only upgrade.
+        if earlier in ("", "0.1.1"):
             api("/api/vessels/codex/infuse", {"server_url": root, "share_global": True})
         entry = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]["anima"]
         url = entry["url"]

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -14,10 +15,16 @@ import httpx
 CODE = re.compile(r"abp_[A-Za-z0-9_-]{32}")
 CREDENTIAL = re.compile(r"anb_[A-Za-z0-9_-]{32}")
 HASH = re.compile("[a-f0-9]{64}")
-SKIP = re.compile(
-    r"^\s*[/!！]|(?:别|不要|不用|不必)(?:再|给我)?(?:记|保存|存下|存储)|"
-    r"(?:do not|don't|don’t) (?:remember|save|store|record)|"
-    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|abp_|sk-)[a-z0-9_-]{12,}",
+# Standalone package. Keep in sync with the paired chat policy in Anima.
+_PRIVATE = re.compile(
+    r"\x00|\x60{3}|~~~|-----BEGIN |(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|"
+    r"(?:^|[\s'\"=:])(?:[a-z]:[\\/]|/(?:home|Users|root)/)|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|"
+    r"\.env\b|ssh-(?:ed25519|rsa)|密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|"
+    r"(?:anm_|anb_|abp_|adp_|adh_|sk-)[a-z0-9_-]{12,}|"
+    r"(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条段](?:话|内容)?)?"
+    r"(?:记|留|保存|存下|存档|存储|记录|回忆|同步|(?:存|写|放)(?:进|入|到)(?:长期|你的)?记忆)|"
+    r"(?:don't|do not|don’t) (?:remember|save|store|record|log|retain|sync|recall)|"
+    r"\b(?:incognito|off the record)\b|临时对话|无痕模式",
     re.I,
 )
 
@@ -27,7 +34,8 @@ class Refused(Exception):
 
 
 def skip_text(text: str) -> bool:
-    return not text.strip() or bool(SKIP.search(text))
+    value = unicodedata.normalize("NFKC", text).lstrip()
+    return not value or value.startswith(("/", "!")) or bool(_PRIVATE.search(value))
 
 
 def _digest(value: str) -> str:

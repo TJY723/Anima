@@ -329,3 +329,12 @@ test("hot installation offers a single voluntary reload, never auto-reloads draf
   button.attrs.onClick();
   assert.equal(reloads, 1);
 });
+
+test("common Chinese privacy requests, full-width labels and local paths stay local", () => {
+  for (const text of [
+    "这条不要写入记忆。", "别把这句话存档。", "请不要把这段话存进记忆。",
+    "路径：Z:\\Demo\\draft.txt", "路径：/home/guest/draft.txt", "令牌值 token：example-only",
+  ]) assert.equal(eligible(msg(text)), "");
+  const work = "测试这个项目时不要写入文件。";
+  assert.equal(eligible(msg(work)), work);
+});

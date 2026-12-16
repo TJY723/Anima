@@ -155,3 +155,32 @@ def test_concurrent_turns_do_not_hide_each_other_during_membership_refresh():
             assert channel.accept("qq", "demo", "one") is None
 
     asyncio.run(run())
+
+
+def test_privacy_requests_and_other_adapter_credentials_stay_out_of_transport():
+    for text in [
+        "这条不要写入记忆。",
+        "别把这句话存档。",
+        "路径：Z:\\Demo\\draft.txt",
+        "令牌值 token：example-only",
+        "这是测试连接码 adp_" + "x" * 32,
+        "这是测试连接码 adh_" + "x" * 32,
+    ]:
+        assert skip_text(text)
+    assert not skip_text("测试这个项目时不要写入文件。")
+
+
+def test_packaged_privacy_rules_agree_with_both_paired_chat_routes():
+    from anima.core.services.chat_scope import private_chat_text
+
+    for text in [
+        "不要再保存这条内容",
+        "今天不要写入记忆",
+        "请不要把这段话存进记忆。",
+        "do not log today's schedule",
+        "路径：/home/guest/draft.txt",
+        "临时对话",
+        "接口变更后先运行测试。",
+        "我又失眠了。",
+    ]:
+        assert skip_text(text) == private_chat_text(text)

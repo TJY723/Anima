@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -224,7 +225,9 @@ class RelationshipService:
     def hint(self, person: str, soul: str, query: str | Turn = "") -> str:
         return self.for_turn(person, soul, query).text
 
-    def for_turn(self, person: str, soul: str, query: str | Turn = "") -> Hint:
+    def for_turn(
+        self, person: str, soul: str, query: str | Turn = "", *, blocked: Callable[[str], bool] | None = None
+    ) -> Hint:
         with self.db.tx():
             self._validate(person, soul)
             values = self._read(person, soul, detail=False, query=query)
@@ -237,7 +240,7 @@ class RelationshipService:
                 ("voice", "说话方式"),
                 ("current", "这一次优先"),
             )
-            if values[k]
+            if values[k] and not (blocked and blocked(values[k]))
         )
         return Hint(text, values["hold_style"], values["neutral_address"], values["hold_mood"])
 

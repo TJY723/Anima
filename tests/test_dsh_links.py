@@ -280,3 +280,30 @@ def test_dsh_context_stays_well_formed_and_logs_only_the_memories_it_returns(sce
     log = a.db.query("SELECT * FROM access_log WHERE principal_id=? AND action='recall'", (sid,))
     assert 0 < len(notes) == len(log) == c.get(MANAGE).json()[0]["last_recall_count"]
     assert {by_id[row["target_id"]] for row in log} == set(notes)
+
+
+def test_consent_and_sensitive_fields_are_checked_before_rendering_relationship_notes(scene):
+    a, c, sid = scene
+    a.relationships.edit(a.owner_id, sid, Correction(revision=1, impression="口令仅限本机可见", attitude="先说结论"))
+    _, token = connect(c, sid, mode="soul", write=True)
+    h = auth(token)
+    context = c.post(API + "recall", json=QUERY, headers=h).raise_for_status().json()["context"]
+    assert "仅限本机" not in context and "先说结论" in context and "茉莉花茶" in context
+    assert "仅限本机" in a.relationships.get(a.owner_id, sid)["manual"]["impression"]
+    for text in ["这条不要写入记忆。", "别把这句话存档。", "路径：Z:\\Demo\\draft.txt", "令牌值 token：example-only"]:
+        for endpoint, base in (("capture", TURN), ("recall", QUERY)):
+            denied = c.post(API + endpoint, json={**base, "message": text}, headers=h)
+            assert denied.status_code == 422 and denied.json()["error"] == "PolicyViolation"
+            assert text not in denied.text
+    assert not a.db.query("SELECT * FROM raw_events")
+
+
+def test_credentials_in_a_display_name_do_not_become_a_paired_workspace_label(scene):
+    a, c, _ = scene
+    sid = a.characters.create("口令不外发")
+    _, token = connect(c, sid, mode="soul")
+    h = auth(token)
+    status = c.post(API + "status", json={"workspace": WORKSPACE}, headers=h).raise_for_status().json()
+    assert status["role"] and "口令" not in status["role"]
+    context = c.post(API + "recall", json=QUERY, headers=h).raise_for_status().json()["context"]
+    assert "口令" not in context

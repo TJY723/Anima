@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -12,13 +14,30 @@ if TYPE_CHECKING:
     from anima.core.instance import Anima
 
 
+_PRIVATE = re.compile(
+    r"\x00|\x60{3}|~~~|-----BEGIN |(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|"
+    r"(?:^|[\s'\"=:])(?:[a-z]:[\\/]|/(?:home|Users|root)/)|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|"
+    r"\.env\b|ssh-(?:ed25519|rsa)|密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|"
+    r"(?:anm_|anb_|abp_|adp_|adh_|sk-)[a-z0-9_-]{12,}|"
+    r"(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条段](?:话|内容)?)?"
+    r"(?:记|留|保存|存下|存档|存储|记录|回忆|同步|(?:存|写|放)(?:进|入|到)(?:长期|你的)?记忆)|"
+    r"(?:don't|do not|don’t) (?:remember|save|store|record|log|retain|sync|recall)|"
+    r"\b(?:incognito|off the record)\b|临时对话|无痕模式",
+    re.I,
+)
+
+
+def private_chat_text(text: str) -> bool:
+    """Apply the same exclusions to whole fields before truncation or joining."""
+    return bool(_PRIVATE.search(unicodedata.normalize("NFKC", text)))
+
+
 def personal_memories(
     a: Anima,
     soul: str,
     message: str,
     *,
     include_global: bool,
-    blocked: Callable[[str], bool],
     fits: Callable[[list[str]], bool],
 ) -> list[str]:
     scopes = [a.characters.get(soul)["character_namespace_id"]]
@@ -40,7 +59,7 @@ def personal_memories(
     for hit in hits.values():
         # Inspect the whole record, including opt-outs after the excerpt. Only log
         # records that fit the adapter's encoded output, never search candidates.
-        if blocked(hit["content"]):
+        if private_chat_text(hit["content"]):
             continue
         candidate = [*notes, hit["content"][:360]]
         if fits(candidate):

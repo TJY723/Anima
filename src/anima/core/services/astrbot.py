@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from anima.core.db import utcnow
 from anima.core.errors import PermissionDenied, PolicyViolation
-from anima.core.services.chat_scope import personal_memories
+from anima.core.services.chat_scope import personal_memories, private_chat_text
 from anima.core.services.events import EventIn
 
 if TYPE_CHECKING:
@@ -22,11 +22,6 @@ if TYPE_CHECKING:
 PAIR_SECONDS = 300
 FRESH = f"(julianday('now') - julianday(t.created_at)) * 86400 BETWEEN 0 AND {PAIR_SECONDS}"
 SINGLE_LINE = r"^[^\x00-\x1f\x7f]+$"
-SKIP = re.compile(
-    r"(?:别|不要|不用|不必)(?:再|给我)?(?:记|保存|存下|存储)|(?:do not|don't|don’t) (?:remember|save|store|record)|"
-    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|abp_|adp_|adh_|sk-)[a-z0-9_-]{12,}",
-    re.I,
-)
 
 
 class BridgeInput(BaseModel):
@@ -178,7 +173,7 @@ class AstrBotLinks:
         ):
             raise PermissionDenied("此账号、机器人或操作未获授权")
         self._require(link["soul_id"], action)
-        if SKIP.search(body.message):
+        if private_chat_text(body.message):
             raise PolicyViolation("这次对话不参与记忆")
         return link["soul_id"], actor
 
@@ -186,9 +181,13 @@ class AstrBotLinks:
         with self.a.db.tx() as c:
             soul, actor = self._authorize(token_id, key, body, "recall")
             person = actor["principal_id"]
-            hint = self.a.relationships.for_turn(person, soul, body.message)
+            hint = self.a.relationships.for_turn(person, soul, body.message, blocked=private_chat_text)
             name = None if hint.neutral_address else self.a.people.address(person, soul, "dm")
-            lines = [f"私聊称呼：{name}" if name else "没有确认称呼，请勿猜测姓名或使用账号。"]
+            lines = [
+                f"私聊称呼：{name}"
+                if name and not private_chat_text(name)
+                else "没有确认称呼，请勿猜测姓名或使用账号。"
+            ]
             if hint.text:
                 lines.append(hint.text)
             if person == self.a.owner_id:
@@ -198,7 +197,6 @@ class AstrBotLinks:
                     soul,
                     body.message,
                     include_global=True,
-                    blocked=lambda text: bool(SKIP.search(text)),
                     fits=lambda items: sum(3 + len(t) for t in items) <= budget,
                 )
                 lines.extend("· " + text for text in notes)
@@ -208,7 +206,7 @@ class AstrBotLinks:
     def capture(self, token_id: str, key: str, body: CompletedTurn) -> dict:
         with self.a.db.tx() as c:
             soul, actor = self._authorize(token_id, key, body, "capture")
-            if SKIP.search(body.reply):
+            if private_chat_text(body.reply):
                 raise PolicyViolation("这次回复不参与记忆")
             person = actor["principal_id"]
             # A token rotation shouldn't duplicate a retried event. A different bot,

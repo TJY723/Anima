@@ -18,21 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from anima.core.db import utcnow
 from anima.core.errors import PermissionDenied, PolicyViolation
-from anima.core.services.astrbot import FRESH, PAIR_SECONDS, SINGLE_LINE, SKIP
-from anima.core.services.chat_scope import personal_memories
+from anima.core.services.astrbot import FRESH, PAIR_SECONDS, SINGLE_LINE
+from anima.core.services.chat_scope import personal_memories, private_chat_text
 from anima.core.services.events import EventIn
 
 if TYPE_CHECKING:
     from anima.core.instance import Anima
 
 TAG = "^[a-f0-9]{64}$"
-SENSITIVE = re.compile(
-    r"\x60{3}|~~~|-----BEGIN |(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|"
-    r"(?:^|[\s'\"=])(?:[a-z]:[\\/]|/(?:home|Users|root)/)|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|"
-    r"\.env\b|ssh-(?:ed25519|rsa)|(?:别|不要|不用|请勿|禁止|不许)(?:再|给我|把这[句条]话?)?(?:记|留|保存|存储|记录|回忆|同步)|"
-    r"(?:don't|do not|don’t) (?:log|retain|sync|recall)|\b(?:incognito|off the record)\b|临时对话|无痕模式",
-    re.I,
-)
 EXPLICIT = re.compile(
     r"^(?:(?:请|帮我|请帮我)?(?:记住|记下)(?:这[句条]话?)?|(?:please )?remember\b(?: that\b)?)"
     r"\s*[:：，,]?\s*([^\r\n]{1,360})$",
@@ -69,10 +62,6 @@ def _digest(*items: str) -> str:
     return hashlib.sha256("\0".join(items).encode()).hexdigest()
 
 
-def _private(message: str) -> bool:
-    return bool(SKIP.search(message) or SENSITIVE.search(message) or "\x00" in message)
-
-
 def _fact(message: str) -> str:
     match = EXPLICIT.fullmatch(message)
     if not match or message.endswith(("?", "？")):
@@ -95,7 +84,7 @@ class DshLinks:
             self._require(body.soul_id, body.write)
             if body.include_global:
                 self.a.permissions.require(body.soul_id, self.a.global_namespace_id, "read")
-            if _private(body.label):
+            if private_chat_text(body.label):
                 raise PolicyViolation("请使用普通工作区别名，不要填写令牌或路径")
             issued = self.a.agents.issue_token(body.soul_id, label="DSH · " + body.label, purpose="dsh_pair")
             c.execute(
@@ -150,7 +139,7 @@ class DshLinks:
             if isinstance(body, Turn) and not row["can_write"]:
                 raise PermissionDenied("当前连接仅可回忆")
             self._require(row["soul"], isinstance(body, Turn))
-            if isinstance(body, Query) and _private(body.message):
+            if isinstance(body, Query) and private_chat_text(body.message):
                 raise PolicyViolation("这次对话不参与记忆")
         return row
 
@@ -161,7 +150,7 @@ class DshLinks:
         with self.a.db.tx():
             link = self._route(tid, body)
             return {
-                "role": link["role"],
+                "role": "已配对角色" if private_chat_text(link["role"]) else link["role"],
                 "mode": link["mode"],
                 "write": bool(link["can_write"]),
                 "include_global": self._global(link),
@@ -180,7 +169,7 @@ class DshLinks:
             lines = []
             if link["mode"] == "soul":
                 modules = a.souls.get_soul(soul, include_history=False)["modules"]
-                hint = a.relationships.for_turn(a.owner_id, soul, body.message)
+                hint = a.relationships.for_turn(a.owner_id, soul, body.message, blocked=private_chat_text)
                 if modules.get("persona_facets"):
                     persona = a.characters.get(soul)["persona"]
                     facets = [link["role"]]
@@ -188,10 +177,12 @@ class DshLinks:
                         facets.extend([persona.get("personality"), persona.get("speaking_style")])
                     lines.append(
                         "角色与表达参考："
-                        + " · ".join(str(v)[:140] for v in facets if isinstance(v, str) and v and not _private(v))
+                        + " · ".join(
+                            str(v)[:140] for v in facets if isinstance(v, str) and v and not private_chat_text(v)
+                        )
                     )
                 name = a.people.address(a.owner_id, soul, "dm")
-                if name and not hint.neutral_address and not _private(name):
+                if name and not hint.neutral_address and not private_chat_text(name):
                     lines.append("私聊称呼：" + name)
                 if hint.text:
                     lines.append(hint.text[:1100])
@@ -208,7 +199,6 @@ class DshLinks:
                 soul,
                 body.message,
                 include_global=self._global(link),
-                blocked=_private,
                 fits=lambda items: len(context(items).encode("utf-16-le")) <= 2 * 3200,
             )
             c.execute(

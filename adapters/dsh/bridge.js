@@ -6,8 +6,8 @@ export const name = "dsh-anima-memory";
 const digest = (...parts) => createHash("sha256").update(parts.join("\0")).digest("hex");
 const identifier = () => randomBytes(32).toString("hex");
 const noteLimit = 1400;
-const secret = /(?:anm_|anb_|abp_|adh_|adp_|sk-)[\w-]{12,}|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|api[ _-]?key|password|bearer\s+\S+|密码|验证码|密钥|口令|-----BEGIN |ssh-(?:ed25519|rsa)|\.env\b|(?:^|[\s'"=])(?:[a-z]:[\\/]|\/(?:Users|home|root)\/)|\x60{3}|~~~|\x00/iu;
-const optedOut = /(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条]话?)?(?:记|留|保存|存储|记录|回忆|同步)|(?:don't|do not|don’t) (?:remember|save|record|store|retain|log|sync|recall)|\b(?:incognito|off the record)\b|临时对话|无痕模式/iu;
+const secret = /(?:anm_|anb_|abp_|adh_|adp_|sk-)[\w-]{12,}|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|api[ _-]?key|password|bearer\s+\S+|密码|验证码|密钥|口令|-----BEGIN |ssh-(?:ed25519|rsa)|\.env\b|(?:^|[\s'"=:])(?:[a-z]:[\\/]|\/(?:Users|home|root)\/)|\x60{3}|~~~|\x00/iu;
+const optedOut = /(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条段](?:话|内容)?)?(?:记|留|保存|存下|存档|存储|记录|回忆|同步|(?:存|写|放)(?:进|入|到)(?:长期|你的)?记忆)|(?:don't|do not|don’t) (?:remember|save|record|store|retain|log|sync|recall)|\b(?:incognito|off the record)\b|临时对话|无痕模式/iu;
 function explicit(text) {
   if (/[?？]$/.test(text)) return "";
   const found = text.match(/^(?:(?:请|帮我|请帮我)?(?:记住|记下)(?:这[句条]话?)?|(?:please )?remember\b(?: that\b)?)\s*[:：，,]?\s*([^\r\n]{1,360})$/iu);
@@ -24,7 +24,9 @@ export function eligible(message) {
   if (!Array.isArray(blocks) || blocks.length !== 1 || blocks[0]?.type !== "text" ||
       typeof blocks[0].text !== "string") return "";
   const text = blocks[0].text.trim();
-  return text.length > 2000 || text.startsWith("/") || secret.test(text) || optedOut.test(text) ? "" : text;
+  if (text.length > 2000) return "";
+  const normalized = text.normalize("NFKC");
+  return normalized.startsWith("/") || secret.test(normalized) || optedOut.test(normalized) ? "" : text;
 }
 
 function validOrigin(origin) {
@@ -189,7 +191,7 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
       if (current?.token) throw new Error("connected");
       if (body.action === "local") {
         if (typeof body.note !== "string" || typeof body.write !== "boolean" ||
-            body.note.length > noteLimit || secret.test(body.note)) throw new Error("note");
+            body.note.length > noteLimit || secret.test(body.note.normalize("NFKC"))) throw new Error("note");
         const local = { mode: "local", note: body.note.trim(), write: body.write, workspace: identifier() };
         await update(w, () => local);
         changed(w.id);

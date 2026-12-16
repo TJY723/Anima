@@ -284,3 +284,20 @@ def test_omitted_notes_never_count_as_returned_in_private_chat(scene):
     context = c.post(ROUTE + "recall", headers=auth(token), json=body).raise_for_status().json()["context"]
     assert "绝密灯塔" not in context and PRIVATE in context
     assert not a.db.query("SELECT 1 FROM access_log WHERE target_id=? AND action='recall'", (denied,))
+
+
+def test_paired_chat_filters_personal_notes_and_nicknames_before_export(scene):
+    from anima.core.services.relationships import Correction
+
+    a, c, sid, users, _ = scene
+    a.relationships.edit(a.owner_id, sid, Correction(revision=0, impression="口令仅限本机可见", attitude="先说结论"))
+    a.people.set_address(a.owner_id, sid, {"dm": "测试密钥", "group": "", "public": ""})
+    a.memories.add(a.owner_id, a.global_namespace_id, "草稿路径：Z:\\Demo\\draft.txt", pinned=True)
+    key = create_link(c, sid, users[:1]).raise_for_status().json()["token"]
+    context = c.post(ROUTE + "recall", json=request(key), headers=auth(key)).raise_for_status().json()["context"]
+    assert "先说结论" in context and PRIVATE in context
+    assert all(term not in context for term in ["测试密钥", "仅限本机", "draft.txt"])
+    for text in ["别把这句话存档。", "这条不要写入记忆。", "令牌值 token：example-only", "路径：Z:\\Demo\\draft.txt"]:
+        denied = c.post(ROUTE + "recall", json=request(key, message=text), headers=auth(key))
+        assert denied.status_code == 422 and denied.json()["error"] == "PolicyViolation"
+        assert text not in denied.text

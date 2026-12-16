@@ -1,8 +1,8 @@
 # 在 AstrBot 里用 Anima
 
-适用于 Anima 1.0.0-rc.2 和独立插件 `astrbot_plugin_anima` v0.1.0。插件已在隔离的 AstrBot 4.29.4 中从 ZIP 安装。当前没有提交插件市场。下文使用数字示例，实际操作只填自己核对过的账号。
+适用于 Anima 1.1.0 与独立插件 `astrbot_plugin_anima` v0.1.1。插件已在隔离的 AstrBot 4.29.4 中从 ZIP 安装。当前尚未提交插件市场。下文使用示例，实际操作只填自己核对过的账号。
 
-下载 [AstrBot 插件 ZIP](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/astrbot_plugin_anima-v0.1.0.zip) · [插件校验文件](https://github.com/TJY723/Anima/releases/download/v1.0.0-rc.2/astrbot_plugin_anima-v0.1.0.zip.sha256)
+从同版验收包或[对应发行页](https://github.com/TJY723/Anima/releases)取得插件 ZIP 和同名校验文件。已使用 v0.1.0 的用户可以沿用原插件，新增相处记忆功能需要升级 Anima 核心。
 
 ## 准备两个程序
 
@@ -13,7 +13,7 @@
 
 ## 安装与配对
 
-1. 在 AstrBot「扩展 → 插件」从文件安装，上传完整的 **`astrbot_plugin_anima-v0.1.0.zip`**。不要上传 Anima 服务器包或合集。保持插件启用。
+1. 在 AstrBot「扩展 → 插件」从文件安装，上传完整的 **`astrbot_plugin_anima-v0.1.1.zip`**。不要上传 Anima 服务器包或合集。保持插件启用。
 2. 在 Anima「更多 → 连接应用」点 **连接 AstrBot**。已有连接时点「管理 AstrBot → 添加机器人」。也可以从「人物与友人档案 → 平台账号」进入。
 3. **选择机器人。** 选一个灵魂和平台。粘贴 AstrBot 机器人配置里的唯一 ID，例如 `study-qq`。每台机器人保留一条连接。展开「插件访问地址」，确认从机器人进程所在位置能访问它。
 4. **核对账号。** 选中已绑定的本人账号。首次使用可在这里核对发送者 ID，勾选本人确认，点「绑定并选中」。如果是友人，先在「人物与友人档案」为其建立独立档案并绑定账号。请勿把机器人、昵称、群号或友人的 ID 绑定到本人。
@@ -75,7 +75,7 @@
 ```sh
 python scripts/astrbot/package.py dist/plugin-check
 uv run --locked --extra server python -m pytest -q tests/test_astrbot_links.py tests/test_astrbot_adapter.py
-uv run --locked --extra server python scripts/astrbot/host_smoke.py dist/plugin-check/astrbot_plugin_anima-v0.1.0.zip --astrbot "/path/to/AstrBot" --python "/path/to/AstrBot/venv/bin/python"
+uv run --locked --extra server python scripts/astrbot/host_smoke.py dist/plugin-check/astrbot_plugin_anima-v0.1.1.zip --astrbot "/path/to/AstrBot" --python "/path/to/AstrBot/venv/bin/python"
 ```
 
 最后一条需要已装好的 AstrBot 源码及其 Python 环境。脚本核对 ZIP 与本地插件源码一致，在临时根目录使用真实插件管理器、存储和钩子。输入为虚构消息，插件主机只可连接回环测试服务。没有平台登录、线上机器人或云端对话。详见[验证记录](../development/verification/1.0-rc2.md)和[源码](../../adapters/astrbot/astrbot_plugin_anima)。

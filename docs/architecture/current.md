@@ -1,4 +1,4 @@
-# Anima 1.0 候选版架构
+# Anima 1.1.0 架构
 
 Anima 把记忆、账号归属、人物关系、资料库和项目保存在一个自主管理的实例中。桌面和服务器各有独立的库，整库迁移通过备份完成。外部应用通过令牌访问授权范围，浏览器负责管理。旧版设计背景见[早期架构](overview.md)和[决策记录](../decisions/README.md)。
 
@@ -28,6 +28,11 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 0013 | `memory_feed` 记录每条记忆的最近变更位置。彻底清除或标签变化时重置读取端缓存 |
 | 0014 | 原始消息按导入批次及发言时间建部分索引，避免按批次重复扫描整个聊天库 |
 | 0015 | `astrbot_links` 按应用令牌记录机器人实例、平台、已确认的账号引用、读写模式与两种回执时间 |
+| 0016 | `soul_affect_seen` 按角色和事件去重，兼容旧客户端直接提交的批次 |
+| 0017 | `relationship_moments` 关联原话与感受，`relationship_settings.disposition` 记录表达方式，`soul_profiles.affect_from_seq` 区分启用前后的事件 |
+| 0018 | `dsh_links` 保存工作区配对和读写范围，`dsh_receipts` 防止重复写入 |
+| 0019 | `relationship_sources.interpretation_ms` 保留解读时间，`relationship_moments.change_set_id` 关联整理变更 |
+| 0020 | `dsh_links.last_recall_count` 区分无回执、没有匹配和实际返回的 1 至 4 条记忆 |
 
 ## 管理入口与应用接口
 
@@ -40,6 +45,7 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 独立管理程序 | 管理令牌由运行环境的 `ANIMA_OWNER_TOKEN` 提供。避免将管理令牌发给一般应用 |
 | 已授权应用 | `Authorization: Bearer <应用令牌>` 可访问 `POST /mcp` 和限定的 `/api/v1/*`。每次调用都检查令牌。`agent`、`platform` 和 MCP 会话 ID 不能替代身份 |
 | 服务器管理页 | `docker compose exec anima pair` 在容器内用管理凭据调用 `POST /api/access/pair`。浏览器用 5 分钟有效的一次性码调用 `POST /api/access/login` 获取短期会话。外部访问使用 SSH 隧道或受信任的 HTTPS 反向代理。独立运行 `anima serve --allow-remote` 时自行管理 `ANIMA_OWNER_TOKEN` |
+| DeepSeek Harness | 工作区用一次性凭据配对。专用应用令牌仅可请求 `/api/v1/dsh/` 下的状态、回忆、写入与断开接口 |
 | AstrBot | 仅可兑换专属配对串、请求 `/api/v1/astrbot/` 下的状态、读取和记录接口。不能访问 MCP、整库或管理接口 |
 
 [HTTP 路由](../../src/anima/server/app.py)和 [MCP 工具定义](../../src/anima/mcp_server.py)给出请求字段。HTTP MCP 使用 JSON-RPC POST。需要标准输入输出时，由宿主为子进程提供 `ANIMA_TOKEN`，启动 `anima mcp --url http://127.0.0.1:8730`。
@@ -50,7 +56,22 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - MCP 的 `recall_memory`、`get_profile_summary`、`remember`、`log_conversation` 等工具按调用方权限处理。项目交接依次调用 `list_projects`、`get_project` 和 `update_project_task`。更新携带最新的 `revision`，冲突时重新读取、合并后再提交。
 - 自动连接通过 `/api/vessels/detect` 和 `/api/vessels/{id}/infuse`、`uninfuse` 管理。仅对可识别的托管条目操作。原文件先备份，再检查并发变化。写入失败时回滚本次授权。停用的应用由 `GET /api/agents?archived=true` 查询，`POST /api/agents/{id}/reactivate` 仅恢复原身份和专属空间。
 
+### 桌面通用设置
+
+管理页通过 `GET /api/general` 读取宿主类型、版本、登录启动方式和三类有效授权数量。数量不代表客户端在线。只有 Windows 常用版的管理者能用 `PATCH /api/general/startup` 提交预期状态 `expected` 与新状态 `mode`，可选关闭、静默或打开网页。并发修改时需先刷新。
+
+[托盘进程](../../scripts/windows/LoginShortcut.cs)只管理当前用户启动文件夹内属于本安装的快捷方式。请求不接受文件路径、脚本或额外启动参数。试用、服务器和源码服务均没有这项控制权。
+
 ## 私聊接入
+
+### DeepSeek Harness
+
+1. [插件](../../adapters/dsh)可以独立使用，仅在 DSH 保存工作区笔记。配对模式下，管理页用 `GET /api/dsh/package` 获取包信息，`GET /api/dsh/package/download` 下载。Windows 和服务器打包使用同一份白名单。
+2. `POST /api/dsh/links` 选择角色、模式、写入和全局记忆范围。`POST /api/access/dsh` 在五分钟内一次性兑换。工作区标识与令牌绑定，每次请求重新核对角色、权限和工作区。`GET /api/dsh/links` 显示回执，`DELETE /api/tokens/{token_id}` 撤销。
+3. [连接服务](../../src/anima/core/services/dsh.py)提供 `POST /api/v1/dsh/{status,recall,capture,disconnect}`。读取仅返回符合权限、隐私过滤和长度预算的提示。仅已交付的个人记忆进入条数和访问记录。`NULL` 表示尚无计数，可能是旧版回执。角色和语气提示不占条数。
+4. 默认只读。开启写入后，「只补记忆」仅接受明确记忆请求。「角色与记忆」还会将正常完成的工作区用户发言归入本人的私聊。单次输入至多 2,000 字符，重复事件不再写入。记录按 `separate_senders=1` 隔离，跳过普通整理队列。详情见[接入指南](../adapters/dsh.md)。
+
+### AstrBot
 
 1. 管理页用 `POST /api/astrbot/links?pair=true` 提交角色、机器人配置 ID、已核对的账号引用和读写模式。每条连接限定同一平台。插件用 `POST /api/access/astrbot` 兑换一次性串，持久凭据留在 AstrBot 的插件存储。列表 `GET /api/astrbot/links` 不返回明文密钥。撤销沿用 `DELETE /api/tokens/{token_id}`。
 2. [插件](../../adapters/astrbot/astrbot_plugin_anima/main.py)按宿主事件判断私聊、平台、机器人和稳定发送者 ID。先在客户端匹配，再核实 `status` 的账号范围。每次读取或记录由[服务端](../../src/anima/core/services/astrbot.py)重新校验令牌、角色、授权账号和操作。账号解除后重新绑定会产生新引用。
@@ -59,11 +80,19 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 
 ## 从原话到下一次回应
 
-1. 导入或接收事件时按外部标识去重。已归属的私聊用户消息可成为[相处依据](../../src/anima/core/services/relationships.py)。按角色和人物分别计算，最近 60 条内的有效表达去重。已忽略的消息、停用的结论和手动修正分别保留。
+1. 导入或接收事件时按外部标识去重。已归属的私聊用户消息可成为[相处依据](../../src/anima/core/services/relationships.py)。按角色和人物分别计算，说话习惯对最近 60 条内的有效表达去重。已忽略的消息、停用的结论和手动修正分别保留。
 2. 当前对话请求优先于历史习惯。[语气引导](../../src/anima/core/services/voice.py)按当前用语和最近回应生成简短提示。`POST /api/people/{pid}/relationships/{sid}/preview` 提供本地试写，保存使用相应关系的 `PATCH` 和版本号。
 3. [自动整理](../../src/anima/core/services/dreaming.py)按会话分段。候选记忆需要可验证的出处，冲突或缺少用户依据的内容需要复核。每段处理和进度一起提交，失败的段落保留待处理状态。
 4. [召回](../../src/anima/core/services/recall.py)先检查权限和场合，再构建允许使用的记忆、知识和历史片段。节能模式使用本地检索。深度模式能使用已配置的向量模型和重排接口。返回给应用的上下文不会自动变成最终回答。
 5. [模型网关](../../src/anima/core/services/gateway.py)统一选择接口、模型用途和预算，记录外发元数据。密钥与数据库分开保存。更换目标地址或协议需要重新指定密钥或显式清空。
+
+### 感受、修正与表达
+
+[相处记录](../../src/anima/core/services/feelings.py)只处理启用后符合条件的新私聊。它按角色、人物和来源关联事件，按发言时间推算短期感受、未完成的约定与关系变化。群聊、助手发言和旧记录导入不会追溯改变心境。[可选模型解读](../../src/anima/core/services/interpretations.py)复用已获准的整理过程，低置信度或没有有效来源的候选不会采用。
+
+管理页先读 `GET /api/people/{pid}/relationships/{sid}`，再用相对路径 `/moments?before=…` 翻阅更早的记录。向原关系地址提交 `PATCH` 时附带 `revision`。`reading` 内的 `id` 指向依据，`kind` 可指定允许的感受类别、`ignore` 或 `auto`。修正会重新计算后续影响，保留原话。`disposition` 只改变这段关系的表达选择。
+
+[回应提示](../../src/anima/core/services/response.py)结合当前意愿、已知习惯与尚未解决的经历。自动引导不要求复述对方口头禅。明确追问短主题时，[本地检索](../../src/anima/core/textsearch.py)对主题检查词边界，沿用原有权限与可见性过滤。它无法保证识别同义改写。
 
 管理接口 `POST /api/souls/{sid}/simulate` 默认使用 `use_llm=false` 和 `commit_turn=false`。本地预演允许在本机查找沉睡记忆，跳过对话、向量、重排调用和会话写入。显式要求保存时，原始发言仍按自动整理设置处理。只有 `generated_by=llm` 表示模型生成了回复，`dry_run` 提供本地检查结果。
 
@@ -75,4 +104,4 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - [切换数据](../../src/anima/core/services/recovery.py)前保存恢复点。替换中断时根据本地阶段记录继续或恢复原库。恢复后的数据库更换实例和接口标识，吊销应用令牌、清除模型用途并暂停整理。恢复点与备份内含私人数据。
 - 单灵魂 `.anima` 和网页文本胶囊各自独立。公开模板导出会重新核对预览摘要。网页复制会重新核对勾选内容。手工导入的正文仍需由使用者判断。
 
-[隐私边界](../security/principles.md) · [构建和验证](../../scripts/windows/README.md) · [当前验证记录](../development/verification/1.0-rc2.md)
+[隐私边界](../security/principles.md) · [构建和验证](../../scripts/windows/README.md) · [当前验证记录](../development/verification/1.1.0.md)

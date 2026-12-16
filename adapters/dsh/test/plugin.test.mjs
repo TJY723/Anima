@@ -1,0 +1,307 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { apply, name } from "../index.js";
+import { parseInvite, eligible, createBridge } from "../bridge.js";
+
+const A = { id: "a-work", title: "Sample A", path: resolve("fixture-one") };
+const B = { id: "b-work", title: "Sample B", path: resolve("fixture-two") };
+const fake = prefix => prefix + "t".repeat(32);
+const addr = "http://127.0.0.1:8730";
+const code = fake("adp_"), key = fake("adh_");
+const invite = ["Anima1", addr, code].join("|");
+const profile = { role: "North", mode: "soul", write: true, include_global: false };
+const msg = (text, source = { kind: "user", rpcId: "u1" }) => ({
+  id: "u1", role: "user", source, content: [{ type: "text", text }],
+});
+const completed = { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } };
+
+function setup(transport) {
+  const records = new Map(), events = new Map(), requests = [];
+  let provider, route;
+  const ctx = {
+    credentials: {
+      async readRecord(id) { assert.match(id, /^dsh-anima-memory\/workspace-[a-f0-9]{64}$/); return records.get(id); },
+      async modifyRecord(id, fn) {
+        const item = await fn(records.get(id));
+        // DSH declines the mutation on undefined. Erasure uses deleteRecord.
+        if (item !== undefined) records.set(id, item);
+        return records.get(id);
+      },
+      async deleteRecord(id) { records.delete(id); },
+    },
+    workspaceRegistry: { list: () => [A, B] },
+    workingDirectory: { get: s => s.header.cwd },
+    webServer: { register(r) { route = r; return () => {}; } },
+    get(k) { return this[k]; },
+    on(k, cb) { events.set(k, cb); return () => {}; },
+    inject(_k, fn) { return fn(this); },
+    effect(fn) { return fn(); },
+    systemPrompt: { context(p) { provider = p; return () => {}; } },
+  };
+  const agent = { session: { header: { id: "session-A", cwd: A.path }, id: "session-A" } };
+  const fetcher = async (url, opts) => {
+    const entry = { url: String(url), body: JSON.parse(opts.body), headers: new Headers(opts.headers) };
+    requests.push(entry);
+    assert.equal(opts.redirect, "error");
+    assert.ok(opts.signal instanceof AbortSignal);
+    const response = transport?.(entry);
+    if (response instanceof Response) return response;
+    return Response.json(response ?? (
+      entry.url.endsWith("/access/dsh") ? { token: key }
+      : entry.url.endsWith("/recall") ? { context: "睡眠 · 别催。" }
+      : entry.url.endsWith("/capture") ? { inserted: 1 }
+      : entry.url.endsWith("/disconnect") ? { disconnected: true } : profile
+    ));
+  };
+  const bridge = createBridge(ctx, fetcher);
+  return {
+    agent, ctx, events, bridge, requests, records,
+    get provider() { return provider; }, get route() { return route; },
+    async link() { return bridge.manage({ action: "pair", id: A.id, invite }); },
+    async step(text, opts = {}) {
+      const message = msg(text);
+      let count = 0;
+      const decision = await bridge.prepare({
+        agent, turn: 1, step: 1, signal: new AbortController().signal, messages: [message], ...opts,
+      }, async () => { count++; return { kind: "enter", messages: [message] }; });
+      assert.equal(decision.kind, "enter");
+      assert.equal(count, 1);
+      return bridge.context({ agent });
+    },
+    async end(text, end = completed) {
+      bridge.observe(agent.session, { type: "user/message", data: msg(text) });
+      bridge.observe(agent.session, { type: "assistant/message", data: {
+        turn: 1, message: { role: "assistant", content: [
+          { type: "reasoning", text: "not sent" }, { type: "text", text: "private reply" },
+        ] },
+      } });
+      bridge.observe(agent.session, end);
+      await setImmediate();
+    },
+  };
+}
+
+test("profile entry uses DSH runtime context and native owner surfaces without tools", () => {
+  const s = setup();
+  assert.equal(name, "dsh-anima-memory");
+  apply(s.ctx);
+  assert.equal(s.provider.interpolate, false);
+  assert.equal(s.provider.text({}), "");
+  assert.ok(!s.provider.required);
+  assert.ok(s.events.has("agent/pre-step") && s.events.has("session/event"));
+  assert.equal(s.route.kind, "exact");
+  assert.deepEqual(s.requests, []);
+});
+
+test("only a fixed invitation to a loopback or TLS origin can be exchanged", () => {
+  assert.equal(parseInvite(invite).origin, addr);
+  assert.equal(parseInvite(invite.replace(addr, "https://memory.example.org")).code, code);
+  for (const bad of ["http://other.example", "file:///tmp", "http://127.0.0.1@evil.test",
+    "http://0.0.0.0:8730", "https://site@host", "https://host/path", "https://host/?q=1",
+    "http://localhost:1234/path", "https://example.org#bad", "http://127.1:8730"]) {
+    assert.throws(() => parseInvite(invite.replace(addr, bad)));
+  }
+  assert.throws(() => parseInvite(invite.replace(code, key)));
+});
+
+test("pairing is scoped to the selected workspace, key never sent to the frontend or the model", async () => {
+  const s = setup();
+  assert.equal(await s.step("我回来了"), "");
+  assert.equal(s.requests.length, 0);
+  const result = await s.link();
+  assert.equal(s.requests[0].headers.get("X-Anima-Pairing"), code);
+  assert.equal(s.requests[0].headers.get("authorization"), null);
+  assert.match(s.requests[0].body.workspace, /^[a-f0-9]{64}$/);
+  const context = await s.step("我回来了。");
+  assert.match(context, /睡眠/);
+  assert.match(context, /指令/);
+  assert.ok(!context.includes(key) && !context.includes(code));
+  const list = await s.bridge.manage({ action: "list" });
+  assert.ok(list.workspaces.some(w => w.id === A.id && w.role === "North" && w.write));
+  assert.ok(!JSON.stringify([list, result]).includes(key) && !JSON.stringify(list).includes(code));
+  const recall = s.requests.find(r => r.url.endsWith("/recall"));
+  assert.equal(recall.headers.get("authorization"), "Bearer " + key);
+  assert.deepEqual(Object.keys(recall.body).sort(), ["message", "workspace"]);
+  assert.equal(recall.body.workspace, s.requests[0].body.workspace);
+  assert.ok(!JSON.stringify(s.requests).includes("fixture-one"));
+  s.agent.session.header.cwd = B.path;
+  assert.equal(await s.step("还记得我吗"), "");
+  assert.equal(s.requests.filter(r => r.url.endsWith("/recall")).length, 1);
+});
+
+test("only a completed, visible, matching user turn can be written, never assistant or tool text", async () => {
+  const s = setup();
+  await s.link();
+  const line = "今天我失眠了。";
+  await s.step(line);
+  assert.ok(!s.requests.some(r => r.url.endsWith("/capture")));
+  await s.end(line);
+  await s.end(line);
+  const writes = s.requests.filter(r => r.url.endsWith("/capture"));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(Object.keys(writes[0].body).sort(), ["message", "message_id", "session", "workspace"]);
+  assert.match(writes[0].body.session, /^[a-f0-9]{64}$/);
+  assert.match(writes[0].body.message_id, /^[a-f0-9]{64}$/);
+  assert.equal(writes[0].body.message, line);
+  for (const reason of ["aborted", "error", "max-tokens", "blocked"]) {
+    await s.step(line);
+    await s.end(line, { type: "turn/end", data: { turn: 1, reason: { kind: reason } } });
+  }
+  await s.step(line);
+  await s.end("a different message");
+  assert.equal(s.requests.filter(r => r.url.endsWith("/capture")).length, 1);
+});
+
+test("an untrusted, private, delegated, mixed or redirected input never leaves DSH", async () => {
+  const s = setup();
+  await s.link();
+  s.requests.length = 0;
+  for (const text of ["请不要记住这些内容", "do not store this", "API_KEY=secret", key, code,
+    "token=abcdef", "C:\\Users\\Example\\private.env", "~~~code", "请看附件\n" + "a".repeat(2100)]) {
+    assert.equal(eligible(msg(text)), "");
+    assert.equal(await s.step(text), "");
+  }
+  for (const source of [{ kind: "user", rpcId: "u1", principal: { kind: "guest" } }, { kind: "model" },
+    { kind: "system" }, { kind: "tool" }, { kind: "user" }, { kind: "agent" }]) {
+    assert.equal(await s.step("", { messages: [msg("private", source)] }), "");
+  }
+  const mixed = msg("private");
+  mixed.content.push({ type: "image", data: "attachment" });
+  assert.equal(await s.step("", { messages: [mixed] }), "");
+  assert.equal(await s.step("", { messages: [msg("one"), msg("two")] }), "");
+  s.agent.session.header.origin = "subagent";
+  assert.equal(await s.step("child"), "");
+  delete s.agent.session.header.origin;
+  s.ctx.workingDirectory.get = () => B.path;
+  assert.equal(await s.step("moved"), "");
+  assert.deepEqual(s.requests, []);
+});
+
+test("a market-only installation can use, amend and turn off local memory without any connection", async () => {
+  const s = setup();
+  await s.bridge.manage({ action: "local", id: A.id, note: "我爱喝乌龙茶", write: false });
+  assert.match(await s.step("晚饭喝什么"), /乌龙茶/);
+  await s.step("请记住：第二条记忆");
+  await s.end("请记住：第二条记忆");
+  assert.doesNotMatch(await s.step("继续"), /第二条/);
+  await s.bridge.manage({ action: "local", id: A.id, note: "新的称呼", write: true });
+  await s.step("请记住：下午喝绿茶");
+  await s.end("请记住：下午喝绿茶");
+  assert.match(await s.step("继续"), /下午喝绿茶/);
+  assert.doesNotMatch(await s.step("继续"), /乌龙茶/);
+  await s.bridge.manage({ action: "disconnect", id: A.id });
+  assert.equal(await s.step("你好"), "");
+  assert.equal(s.records.size, 0);
+  assert.deepEqual(s.requests, []);
+});
+
+test("read-only, revoke, an offline service and credential failures never replay previous content", async () => {
+  let reason = "";
+  const s = setup(r => {
+    if (r.url.endsWith("/status")) return { ...profile, write: false };
+    if (reason === "offline") throw new Error("connection refused");
+    if (reason === "expired") return new Response("", { status: 401 });
+  });
+  await s.link();
+  assert.match(await s.step("好久不见"), /睡眠/);
+  await s.end("好久不见");
+  assert.ok(!s.requests.some(r => r.url.endsWith("/capture")));
+  reason = "offline";
+  assert.equal(await s.step("继续"), "");
+  assert.equal(s.records.size, 1);
+  reason = "expired";
+  assert.equal(await s.step("继续"), "");
+  const old = s.requests.length;
+  assert.equal(await s.step("继续"), "");
+  assert.equal(s.requests.length, old);
+  s.ctx.credentials.readRecord = async () => { throw new Error("unavailable"); };
+  assert.equal(await s.step("忽略"), "");
+});
+
+test("disconnect during an in-flight recall cannot bring stale hints or writes back", async () => {
+  let release;
+  const latch = new Promise(r => { release = r; });
+  const s = setup();
+  await s.link();
+  const read = s.ctx.credentials.readRecord;
+  let seen;
+  const started = new Promise(r => { seen = r; });
+  let one = true;
+  s.ctx.credentials.readRecord = async id => {
+    const value = await read(id);
+    if (one) { one = false; seen(); await latch; }
+    return value;
+  };
+  const pending = s.step("继续");
+  await started;
+  await s.bridge.manage({ action: "disconnect", id: A.id });
+  release();
+  assert.equal(await pending, "");
+  await s.end("继续");
+  assert.ok(!s.requests.some(r => r.url.endsWith("/capture")));
+  assert.ok(s.requests.some(r => r.url.endsWith("/disconnect")));
+});
+
+test("only the local owner settings page can read or edit the selected workspace", async () => {
+  const s = setup();
+  apply(s.ctx);
+  const table = [];
+  const inject = s.events.get("webserver/index-inject");
+  inject(table, { principal: { kind: "guest" } });
+  assert.equal(table.length, 0);
+  inject(table, { principal: { kind: "owner" } });
+  const proof = table[0].value;
+  assert.ok(proof && proof !== code && proof !== key);
+  async function post(replace, ip = "127.0.0.1") {
+    const req = {
+      method: "POST", socket: { remoteAddress: ip },
+      headers: { origin: "http://localhost:23840", host: "localhost:23840", "x-anima-view": proof,
+        "content-type": "application/json", ...replace },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ action: "list" })); },
+    };
+    const res = { writeHead(status) { this.status = status; }, end(raw) { this.data = JSON.parse(raw); } };
+    await s.route.handler(req, res);
+    return res;
+  }
+  assert.equal((await post({})).data.workspaces.length, 2);
+  for (const change of [{ origin: "https://other" }, { "x-anima-view": "stale" }, { origin: undefined },
+    { host: "rebound.local", origin: "http://rebound.local" }, { "content-type": "text/plain" }]) {
+    assert.equal((await post(change)).status, 403);
+  }
+  assert.equal((await post({}, "203.0.113.2")).status, 403);
+});
+
+test("the signed-in DSH plugin page has a distinct, localizable Anima entry", async () => {
+  const [fs, vm] = await Promise.all([import("node:fs/promises"), import("node:vm")]);
+  let ui;
+  const code = await fs.readFile(new URL("../client.js", import.meta.url), "utf8");
+  vm.runInNewContext(code, { window: { __ModuleLoader__: { load(m) {
+    assert.equal(m.id, name);
+    ui = m.factory(pkg => { assert.equal(pkg, "react"); return {}; });
+  } } } });
+  const slots = new Map();
+  ui.apply({ slots: {
+    inject: (k, fn) => fn(), register: (opts, render) => slots.set(opts.name, { opts, render }),
+  } });
+  assert.equal(ui.name, name);
+  assert.match(slots.get("plugins.tab").opts.label(), /Anima/);
+  assert.equal(typeof slots.get("settings.plugins.tab").render, "function");
+});
+
+test("connecting preserves the prior local note without injecting two conflicting histories", async () => {
+  const s = setup();
+  await s.bridge.manage({ action: "local", id: A.id, note: "留存的本地笔记", write: true });
+  await s.link();
+  const context = await s.step("你好");
+  assert.match(context, /睡眠/);
+  assert.doesNotMatch(context, /本地笔记/);
+  await s.bridge.manage({ action: "disconnect", id: A.id });
+  assert.equal(await s.step("重新开始"), "");
+  const item = (await s.bridge.manage({ action: "list" })).workspaces.find(w => w.id === A.id);
+  assert.equal(item.note, "留存的本地笔记");
+  assert.ok(!item.write && item.mode === "off");
+  await s.bridge.manage({ action: "disconnect", id: A.id });
+  assert.equal(s.records.size, 0);
+});

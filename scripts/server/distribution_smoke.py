@@ -116,6 +116,12 @@ def verify(directory: Path) -> None:
             assert health["version"].replace("rc", "-rc.") == expected
             h = pair(compose, client)
             assert h[SECRET]
+            package = client.get("/api/dsh/package", headers=h).raise_for_status().json()
+            assert package["local_path"] is None and package["version"] == expected
+            artifact = client.get("/api/dsh/package/download", headers=h).raise_for_status()
+            assert package["filename"] in artifact.headers["Content-Disposition"]
+            assert hashlib.sha256(artifact.content).hexdigest() == package["sha256"]
+            print("PASS paired DSH download", package["sha256"], flush=True)
             overview = client.get("/api/overview", headers=h).raise_for_status().json()
             assert not overview["preview_mode"]
             assert not overview["stats"]["memories"] and not overview["stats"]["events"]

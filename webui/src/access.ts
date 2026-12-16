@@ -62,15 +62,23 @@ export async function resumeAfterRestore({ generation, ticket }: RestartReceipt)
   return false;
 }
 
+// The tray may select one fixed destination. A launch fragment is never an arbitrary URL.
+export function launchLink(hash: string) {
+  const match = /^#unlock=([a-zA-Z0-9_-]{43})(?:&view=(general))?$/.exec(hash);
+  return match ? { ticket: match[1], route: match[2] ? "#/general" : "" } : null;
+}
+
 // Start exactly once, outside React's development double mount. The short-lived
 // launch ticket is removed before the first route or an external request is read.
 export async function openSession() {
   try { sessionStorage.removeItem("anima.tab.session"); } catch { /* Storage can be unavailable. */ }
   if (!window.isSecureContext) return false;
   if (location.hash.startsWith("#unlock=")) {
-    const ticket = location.hash.slice(8);
-    history.replaceState(null, "", location.pathname + location.search);
+    const launch = launchLink(location.hash);
+    history.replaceState(null, "", location.pathname + location.search + (launch?.route ?? ""));
     remember("");
+    if (!launch) return false;
+    const { ticket } = launch;
     const result = await fetch("/api/access/exchange", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Anima-Client": "webui" },
       body: JSON.stringify({ ticket }), redirect: "error",

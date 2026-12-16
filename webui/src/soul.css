@@ -159,8 +159,19 @@ button:not(:disabled) {
 .nav-more {
   position: relative;
   width: 32px;
-  margin-right: -6px;
 }
+.nav-inner .nav-general {
+  width: 34px;
+  height: 38px;
+  justify-content: center;
+  border-radius: 9px;
+}
+.nav-inner .nav-general:hover,
+.nav-inner .nav-general[aria-current] {
+  color: var(--primary);
+  background: var(--wash);
+}
+.nav-inner .nav-general svg,
 .nav-more svg {
   width: 20px;
   height: 20px;
@@ -788,6 +799,7 @@ button:not(:disabled) {
     bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .nav-tabs,
+  .nav-actions .nav-general,
   .nav-actions .nav-more {
     display: none;
   }

@@ -1,7 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { lockSession } from "./access";
-import { LockKeyhole, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
+import { LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
 import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -26,6 +26,7 @@ const Memories = lazy(() => import("./pages/Memories"));
 const Recall = lazy(() => import("./pages/Recall"));
 const Timeline = lazy(() => import("./pages/Timeline"));
 const Dream = lazy(() => import("./pages/Dream"));
+const General = lazy(() => import("./pages/General"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Connect = lazy(() => import("./pages/Connect"));
 const Knowledge = lazy(() => import("./pages/Knowledge"));
@@ -62,6 +63,7 @@ const TOOLS = [
   { key: "import", label: "导入聊天记录", icon: <FileUp /> },
   { key: "timeline", label: "对话时间线", icon: <History /> },
   { key: "recall", label: "召回效果对比", icon: <ScanSearch /> },
+  { key: "general", label: "通用设置", icon: <Cog /> },
   { key: "settings", label: "模型与备份设置", icon: <Settings2 /> },
   { key: "setup", label: "新手引导", icon: <Flame /> },
 ];
@@ -102,7 +104,7 @@ function More({ mobile = false }: { mobile?: boolean }) {
   const to = useDestination();
   const conflicts = overview?.stats?.conflict_candidates ?? 0;
   return <DropdownMenu>
-    <DropdownMenuTrigger aria-label="更多" className="nav-more" aria-current={["shared","overview","projects"].includes(route.page) ? undefined : "page"}>
+    <DropdownMenuTrigger aria-label="更多" className="nav-more" aria-current={["shared","overview","projects"].includes(route.page) || (!mobile && route.page === "general") ? undefined : "page"}>
       <Ellipsis />{mobile && "更多"}{conflicts > 0 && <i className="alert-dot" />}
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side={mobile ? "top" : "bottom"} sideOffset={8} className="w-60 rounded-xl p-1.5 shadow-lg">
@@ -160,6 +162,8 @@ function TopNav() {
               <Search /><span>搜索</span><Kbd>Ctrl K</Kbd>
             </button>
             <button className="nav-add" onClick={() => setCreating(true)}><Plus />记一件事</button>
+            <button className="nav-general" aria-label="通用设置" title="通用设置" onClick={() => go("general")}
+              aria-current={active === "general" ? "page" : undefined}><Cog /></button>
             <More />
           </div>
         </>}
@@ -224,7 +228,7 @@ function CommandMenu() {
           </CommandGroup>
         )}
         <CommandGroup heading="页面">
-          {[...NAV, ...TOOLS].map((n) => <CommandItem key={n.key} value={"页面 " + n.label} onSelect={() => pick(() => to(n.key))}>{n.icon}{n.label}</CommandItem>)}
+          {[...NAV, ...TOOLS].map((n) => <CommandItem key={n.key} value={"页面 " + n.label} keywords={n.key === "general" ? ["开机自启动", "登录自启", "静默启动", "托盘", "外观", "深色模式", "服务状态"] : undefined} onSelect={() => pick(() => to(n.key))}>{n.icon}{n.label}</CommandItem>)}
         </CommandGroup>
       </CommandList>
     </CommandDialog>
@@ -281,6 +285,7 @@ export default function App() {
     case "recall": body = <Recall />; break;
     case "timeline": body = <Timeline />; break;
     case "import": body = <Import />; break;
+    case "general": body = <General />; break;
     case "settings": body = <Settings />; break;
     default: body = (
       <div className="mx-auto max-w-[680px] px-5 pt-16 text-center">

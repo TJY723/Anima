@@ -9,6 +9,7 @@ import { checkedMemory, connectionState, startStep, type Progress } from "../lib
 import { LiveProgress, MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
 import { DeepSeekHarness } from "./DeepSeekHarness";
+import { dshModes, dshReceipt, dshSetup, type DshLink, type SavedPreference } from "../lib/dsh";
 
 const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
 const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
@@ -47,7 +48,6 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     setBusy(""); connecting(false);
   };
   return <>
-    {!overview.preview_mode && <DeepSeekHarness compact/>}
     <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
       {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
     {apps?.some(v => !v.infused) && <p className="start-tip">
@@ -72,7 +72,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
         <button disabled={!!busyId} onClick={() => void link(v, true)}>{busyId === v.id ? "写入中…" : "连接并共享"}</button>
       </div> : <Check size={18} />}
     </div>)}</div>
-    {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到本机应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
+    {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到可自动配置的应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
     {!overview.remote_mode && <p className="start-tip">在 QQ 或微信使用 AstrBot？完成引导后，前往「更多 → 连接应用」按账号配对。</p>}
     <ErrorNote error={act.error}/>
     {!!apps?.length && <p className="start-tip">连接时先备份原文件，再把专属令牌写入应用配置。不要分享配置文件，可随时在「连接应用」里撤销。</p>}
@@ -111,7 +111,35 @@ function LocalCheck({ savedId }: { savedId?: string }) {
   </section>;
 }
 
-function Result({ apps, change, data, error, savedId }: { apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string }) {
+type DshStatus = ReturnType<typeof dshSetup>;
+
+function WorkspaceStatus({ dsh, manage }: { dsh: DshStatus; manage: () => void }) {
+  const hidden = dsh.paired.some(row => row.notice);
+  return <section className="mb-4 space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-4" aria-label="DSH 连接结果">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <strong>DeepSeek Harness</strong>
+      <button className="text-primary" onClick={manage}>管理连接</button>
+    </div>
+    <div className="space-y-2" aria-live="polite">
+      {dsh.paired.map(({link, notice, global}) => <div key={link.token_id} className="border-t pt-2 text-sm">
+        <div className="flex flex-wrap justify-between gap-1">
+          <strong className="break-all font-medium">{link.label.replace(/^DSH · /, "")} · {link.soul_name}</strong>
+          <span className="text-primary">{dshReceipt(link)}</span>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{dshModes[link.mode]} · {link.can_write ? "可读写" : "只读"}
+          {global ? " · 含关于我" : " · 仅角色专属"}</p>
+        {notice && <p className="mt-1 text-sm">{notice}</p>}
+      </div>)}
+    </div>
+    {hidden && <p className="text-xs leading-relaxed text-muted-foreground">如需调整，撤销对应连接后重新配对。也可以保留当前权限。</p>}
+    <p className="text-sm leading-relaxed">保持 Anima 运行，在已配对的 DSH 工作区新开对话，直接问一条已授权的偏好。这里会更新请求状态，实际取回的内容请在 DSH 核对。</p>
+  </section>;
+}
+
+function Result({ apps, change, data, error, savedId, dsh, dshError }: {
+  apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string;
+  dsh: DshStatus; dshError: string;
+}) {
   const { go: navigate, agents, overview } = useApp();
   function go(path: string) {
     setupState(overview.owner_id, "done");
@@ -121,34 +149,40 @@ function Result({ apps, change, data, error, savedId }: { apps: string[]; savedI
   return <>
     <MemoryProgress data={data} error={error} compact/>
     {data && data.memories === 0 && <button className="start-link" onClick={() => change(1)}>先写一条能立即使用的偏好 <ArrowRight size={14}/></button>}
+    {dshError && <p className="start-tip" role="alert">无法刷新 DSH 状态，正在重试。{dshError}</p>}
+    {!dshError && dsh.paired.length > 0 && <WorkspaceStatus dsh={dsh} manage={() => go("vessels/dsh")}/>}
     {apps.length > 0 ? <>
       {apps.map(id => <div className="start-inline" key={id}><strong>{appLabels[id] ?? id}</strong><span>{connectionState(data?.clients[id])}</span></div>)}
       {data && !data.shared && data.memories > 0 &&
         <p className="start-tip">当前记忆只在专属空间中。要让其他应用读取，可以<button onClick={() => change(1)}>另存一条公用偏好</button>。</p>}
-      {data && data.shared > 0 && !agents.some(a => apps.includes(a.slug) && a.share_global) &&
+      {data && data.shared > 0 && !dsh.global && !agents.some(a => apps.includes(a.slug) && a.share_global) &&
         <p className="start-tip">还没有应用能读取「关于我」。<button onClick={() => go("vessels")}>管理读取权限</button></p>}
-      <p className="start-tip">保持 Anima 运行，重新打开已配置的应用，新建对话发送下面这句话。读取成功后这里会自动更新。</p>
+      <p className="start-tip">保持 Anima 运行，重新打开{apps.map(id => appLabels[id] ?? id).join("、")}，新建对话发送下面这句话。读取成功后这里会自动更新。</p>
       <button className="start-prompt" onClick={async () => {
         try { await navigator.clipboard.writeText(prompt); toast("已复制验证问题"); }
         catch { toast("请选中文字，手动复制"); }
       }}>{prompt}<Copy size={16}/></button>
-    </> : <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
+    </> : !dsh.paired.length && !dshError && <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
       "试用数据已与日常库分开。下次从试用入口打开，记录仍在。" :
       overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 DSH、AstrBot 或其他应用</button></> :
       <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
-    {!overview.preview_mode && !overview.remote_mode && !apps.length && savedId && <LocalCheck savedId={savedId}/>}
+    {!overview.preview_mode && !overview.remote_mode && !apps.length && !dsh.paired.length && savedId && <LocalCheck savedId={savedId}/>}
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
   </>;
 }
 
 export default function Setup({ onLeave }: { onLeave: () => void }) {
-  const { overview, currentSoul, reload, selectSoul, go, dark, setDark } = useApp();
+  const { overview, currentSoul, souls, reload, selectSoul, go, dark, setDark } = useApp();
   const owner = overview.owner_id;
   const [step, setStep] = useState(() => startStep(!!currentSoul, setupState(owner)));
   const [name, setName] = useState("Anima");
   const [note, setNote] = useState("");
   const [savedId, setSavedId] = useState<string>();
   const [privateNote, setPrivate] = useState(false);
+  const [preference, setPreference] = useState<SavedPreference>();
+  const [links, setLinks] = useState<DshLink[]>([]);
+  const [dshError, setDshError] = useState("");
+  const dsh = dshSetup(links, souls, preference);
   const [saving, setSaving] = useState(false);
   const [apps, setApps] = useState<string[]>([]);
   const [connecting, setConnecting] = useState(false);
@@ -177,6 +211,20 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       setApps(list.filter(v => v.infused).map(v => v.id));
     });
   }, [step]);
+  useEffect(() => {
+    if (step !== 3 || overview.preview_mode) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const rows = await api.get<DshLink[]>("/dsh/links");
+        if (active) { setLinks(rows); setDshError(""); }
+      } catch (e) { if (active) setDshError((e as Error).message); }
+      if (active) timer = setTimeout(check, document.hidden ? 10000 : 3000);
+    }
+    void check();
+    return () => { active = false; clearTimeout(timer); };
+  }, [step, overview.preview_mode]);
   const leave = (done = false) => {
     setupState(owner, done ? "done" : String(step));
     onLeave(); go("me" + (created.current ? "/" + created.current : ""));
@@ -195,10 +243,12 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       }
       if (step === 1 && note.trim()) {
         const ns = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id;
-        if (privateNote && !ns) throw new Error("正在读取角色，稍后请重试。");
+        const scope = privateNote && currentSoul ? currentSoul.id : null;
+        if (privateNote && (!ns || !scope)) throw new Error("正在读取角色，稍后请重试。");
         const saved = await api.post<{ id: string }>("/memories", { content: note.trim(), kind: "preference", pinned: true,
           namespace_id: privateNote ? ns : overview.global_namespace_id });
         setSavedId(saved.id);
+        setPreference({ soulId: scope });
         setNote("");
         await reload();
       }
@@ -216,12 +266,14 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     }
   }
   const trial = overview.preview_mode || overview.remote_mode;
-  const steps = ["唤醒灵魂", "带入记忆", trial ? "核对记忆" : "连接应用", "确认结果"];
-  const titles = ["给灵魂取个名字", "让它记住你", trial ? "它记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
+  const hasConnection = !!(dsh.paired.length || apps.length);
+  const stepAction = hasConnection ? "查看连接结果" : overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : "暂时只在本机使用";
+  const steps = ["唤醒灵魂", "带入记忆", overview.preview_mode ? "核对记忆" : "连接应用", "确认结果"];
+  const titles = ["给灵魂取个名字", "让它记住你", overview.preview_mode ? "它记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
     "从一句话开始，或者带入过去的聊天记录。",
-    overview.remote_mode ? "在服务器上核对私聊和群聊的区别，下一步可连接 AstrBot。" :
+    overview.remote_mode ? "可以连接 DSH，或先在服务器上核对私聊和群聊的区别。" :
       overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
     overview.remote_mode ? "从「更多 → 连接应用」管理 AstrBot 和其他应用的权限。" :
       overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
@@ -268,7 +320,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           <div className="start-examples">{["先讲结论", "喜欢举例", "直说分歧"].map((label,i) =>
             <button key={label} onClick={() => setNote(examples[i])} aria-pressed={note === examples[i]}>{label}</button>)}</div>
           <label className="start-share"><input type="checkbox" checked={privateNote} onChange={e => setPrivate(e.target.checked)}/>
-            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "将存入专属空间，其他应用读不到。" : "默认存入「关于我」，允许读取的应用会共享它。"}</small></span>
+            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "存入角色专属空间，授权连接此角色的应用也可读取。" : "默认存入「关于我」，允许读取的应用会共享它。"}</small></span>
           </label>
           {!result && <label className="start-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
             <FileUp size={21}/><span>{act.busy ? "读取中…" : "选择或拖入聊天记录"}<small>ChatGPT ZIP、酒馆 JSONL、JSON 或 TXT</small></span>
@@ -279,17 +331,18 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           setUpload(undefined);
           document.querySelector("main")?.scrollTo(0, 0);
         }} onDone={imported}/>}
+        {step === 2 && !overview.preview_mode && <DeepSeekHarness compact preference={preference} onUpdate={setLinks}/>}
         {step === 2 && trial && <>
           {savedId || data?.memories ? <LocalCheck savedId={savedId}/> :
             <button className="start-link" onClick={() => change(1)}>先写一条偏好 <ArrowRight size={14}/></button>}
         </>}
         {step === 2 && !trial && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
-        {step === 3 && <Result savedId={savedId} apps={apps} change={change} data={data} error={error}/>}
+        {step === 3 && <Result savedId={savedId} dsh={dsh} dshError={dshError} apps={apps} change={change} data={data} error={error}/>}
         <ErrorNote error={act.error}/>
         {!review && <div className="start-actions">
           {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
           <button className="start-next" disabled={busy || (step === 0 && !name.trim())} onClick={() => void next()}>
-            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : apps.length ? "查看连接结果" : "暂时只在本机使用", "进入 Anima"][step]} <ArrowRight size={18}/>
+            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", stepAction, "进入 Anima"][step]} <ArrowRight size={18}/>
           </button>
         </div>}
       </section>

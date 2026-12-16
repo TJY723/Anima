@@ -46,3 +46,38 @@ test("a second workspace never inherits the completed stage of a previous invita
   assert.equal(dshStep(active, "other", false, false), 0);
   assert.equal(dshStep([...active, { token_id: "other", state: "paired" }], "other", false, false), 3);
 });
+
+
+test("onboarding counts live DSH workspaces separately and never proposes MCP for a DSH-only connection", async () => {
+  const { dshSetup } = await import("../src/lib/dsh.ts");
+  const first = { state: "paired", soul_id: "a", include_global: false, mode: "memory" };
+  const other = { state: "paired", soul_id: "b", include_global: true, mode: "soul" };
+  const inactive = [{ ...first, state: "pending" }, { ...other, state: "expired" }];
+  const souls = [{ id: "a", share_global: true }, { id: "b", share_global: true }];
+  assert.equal(dshSetup(inactive, souls).paired.length, 0);
+  const dsh = dshSetup([first, other, ...inactive], souls, { soulId: "a" });
+  assert.equal(dsh.paired.length, 2);
+  assert.equal(dsh.paired[0].link, first);
+  assert.equal(dsh.paired[0].notice, "");
+  assert.match(dsh.paired[1].notice, /另一.*角色/);
+  assert.equal(dsh.global, true);
+  assert.equal(dshSetup([other], souls).paired[0].notice, "");
+});
+
+test("a new preference outside the DSH scope is called out without widening any permissions", async () => {
+  const { dshSetup, dshScopeTip } = await import("../src/lib/dsh.ts");
+  const role = { id: "a", share_global: true };
+  const link = { state: "paired", soul_id: "a", include_global: false };
+  const saved = { soulId: null };
+  const result = dshSetup([link], [role], saved);
+  assert.equal(result.global, false);
+  assert.match(result.paired[0].notice, /关于我/);
+  assert.equal(link.include_global, false);
+  assert.match(dshScopeTip(saved, "a", false, true), /也能读取/);
+  assert.equal(dshScopeTip(saved, "a", true, true), "");
+  assert.match(dshScopeTip({ soulId: "b" }, "a", true, true), /另一.*角色/);
+  const stale = dshSetup([{ ...link, include_global: true }], [{ ...role, share_global: false }], saved);
+  assert.equal(stale.global, false);
+  assert.match(stale.paired[0].notice, /权限/);
+  assert.equal(dshSetup([{ ...link, include_global: true }], [role], saved).paired[0].notice, "");
+});

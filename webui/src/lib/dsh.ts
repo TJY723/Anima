@@ -41,3 +41,22 @@ export function dshStep(links: DshLink[], focus: string, configuring: boolean, i
   if (configuring) return 1;
   return links.some(l => l.state === "paired" && (!focus || focus === l.token_id)) ? 3 : 0;
 }
+
+// Keep just the scope of the note saved in this run. Its contents never go to a plugin without a recall.
+export type SavedPreference = { soulId: string | null };
+
+export function dshScopeTip(saved: SavedPreference | undefined, role: string, shared: boolean, allowed: boolean) {
+  if (!saved) return "";
+  if (saved.soulId !== null) return saved.soulId === role ? "" : "刚才的偏好属于另一个角色。选回原角色才能读取。";
+  if (!allowed) return "刚才的偏好在「关于我」。此角色没有读取权限，可以只用专属记忆。";
+  return shared ? "" : "刚才的偏好在「关于我」。想在 DSH 使用这条偏好，需开启「也能读取」。";
+}
+
+export function dshSetup(links: DshLink[], roles: { id: string; share_global: boolean }[], saved?: SavedPreference) {
+  const paired = links.filter(l => l.state === "paired").map(link => {
+    const allowed = !!roles.find(s => s.id === link.soul_id)?.share_global;
+    const notice = dshScopeTip(saved, link.soul_id, link.include_global, allowed);
+    return { link, notice, global: allowed && link.include_global };
+  });
+  return { paired, global: paired.some(row => row.global) };
+}

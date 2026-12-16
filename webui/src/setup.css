@@ -10,7 +10,7 @@
   color: var(--ink);
   font-size: 14px;
 }
-.anima-start > header, .anima-start > header > *, .anima-start button, .anima-start > footer,
+.anima-start > header, .anima-start > header > *, .anima-start button:not(:where([data-slot], .dsh-panel *)), .anima-start > footer,
 .start-steps, .start-steps li, .start-actions, .start-counter, .start-inline, .start-apps > div, .start-drop {
   display: flex; align-items: center;
 }
@@ -18,9 +18,9 @@
 .anima-start > header > span { font: 600 28px Georgia, serif; letter-spacing: -.055em; gap: 7px; }
 .anima-start > header img { width: 35px; }
 .anima-start > header > div { gap: 20px; }
-.anima-start button { gap: 5px; color: var(--primary); font-size: 13px; font-weight: 550; transition: background .2s, color .2s, box-shadow .2s; }
-.anima-start button:hover { color: var(--lilac); }
-.anima-start button:disabled { opacity: .52; cursor: wait; }
+.anima-start button:not(:where([data-slot], .dsh-panel *)) { gap: 5px; color: var(--primary); font-size: 13px; font-weight: 550; transition: background .2s, color .2s, box-shadow .2s; }
+.anima-start button:not(:where([data-slot], .dsh-panel *)):hover { color: var(--lilac); }
+.anima-start button:not(:where([data-slot], .dsh-panel *)):disabled { opacity: .52; cursor: wait; }
 .anima-start > header button { min-height: 38px; color: var(--muted-foreground); }
 .anima-start > header button:first-child { width: 38px; border: 1px solid var(--line); border-radius: 50%; justify-content: center; }
 .anima-start > header button:first-child svg { width: 17px; }

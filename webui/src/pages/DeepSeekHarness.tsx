@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote, useAction } from "../bits";
-import { dshGrant, dshModes, dshReceipt, dshStep, invitation, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
+import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
 import { fmtTime } from "../labels";
 import { useApp } from "../store";
 
@@ -52,7 +52,11 @@ function Invite({ value, expire }: { value: Pair; expire: () => void }) {
   </div>;
 }
 
-export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
+type Options = {
+  compact?: boolean; preference?: SavedPreference; onUpdate?: (links: DshLink[]) => void;
+};
+
+export function DeepSeekHarness({ compact = false, preference, onUpdate }: Options) {
   const { currentSoul, souls, route, go, overview } = useApp();
   const options = souls.filter(s => s.soul_type === "character");
   const direct = route.page === "vessels" && !!route.dsh;
@@ -72,18 +76,20 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
   const act = useAction();
   const generation = useRef(0);
   const soul = options.find(s => s.id === (selected || currentSoul?.id)) ?? (!selected ? options[0] : undefined);
-  const connected = links.filter(l => l.state === "paired");
-  const selectedLink = links.find(l => l.token_id === focus);
+  const { paired: connected } = dshSetup(links, souls, preference);
+  const selectedLink = connected.find(row => row.link.token_id === focus);
+  const scopeTip = soul && dshScopeTip(preference, soul.id, shared, soul.share_global);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     try {
       const rows = await api.get<DshLink[]>(linksPath);
       if (request !== generation.current) return;
       setLinks(rows);
+      onUpdate?.(rows);
       setError("");
       setPair(previous => previous && rows.some(r => r.token_id === previous.id && r.state === "pending") ? previous : undefined);
     } catch (e) { if (request === generation.current) setError((e as Error).message); }
-  }, []);
+  }, [onUpdate]);
   useEffect(() => {
     void refresh();
     return () => { ++generation.current; };
@@ -140,7 +146,7 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
   }
   const stage = dshStep(links, focus, form, !!pair);
   return <section aria-label="DeepSeek Harness 记忆" className={cn(
-    "mb-4 min-w-0 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/[0.09] via-card to-primary/[0.035] text-foreground shadow-xs",
+    "dsh-panel mb-4 min-w-0 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/[0.09] via-card to-primary/[0.035] text-foreground shadow-xs",
     compact ? "p-3" : "p-4 sm:p-5")}>
     <button type="button" className="flex w-full min-w-0 items-center gap-3 text-left" aria-expanded={open} aria-label={open ? "收起 DeepSeek Harness" : "连接 DeepSeek Harness"}
       onClick={() => setOpen(!open)}>
@@ -165,9 +171,9 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
           </li>)}
       </ol>
       {!pair && !form && <div className="space-y-2">
-        {selectedLink?.state === "paired" && <p className="rounded-lg bg-primary/10 p-3 text-sm text-primary" role="status">
-          已连接「{selectedLink.soul_name}」。请在 DSH 新开对话，问一条你已保存的偏好。</p>}
-        {focus && selectedLink?.state !== "paired" && <p className={help} role="status">上次的连接码已失效。需要时可重新选择角色并生成连接码。</p>}
+        {selectedLink && <p className="rounded-lg bg-primary/10 p-3 text-sm text-primary" role="status">
+          已连接「{selectedLink.link.soul_name}」。{selectedLink.notice || "请在 DSH 新开对话，问一条你已保存的偏好。"}</p>}
+        {focus && !selectedLink && !error && <p className={help} role="status">上次的连接码已失效。需要时可重新选择角色并生成连接码。</p>}
         <h3 className="text-sm font-medium">在 DSH 安装「Anima 记忆」<span className="ml-1 inline-block font-mono text-xs text-muted-foreground">dsh-anima-memory</span></h3>
         <p className={help}>{plugin?.local_path ?
           "点「复制插件路径」，回到 DSH → 插件 → 添加插件，粘贴路径后点「安装 → 立即启用」。如已安装可跳过。" :
@@ -200,9 +206,9 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
         <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="人设来源">
           {(["memory", "soul"] as const).map(m => <button key={m} type="button" aria-pressed={mode === m}
             onClick={() => { if (mode !== m) { setMode(m); setWrite(false); } }}
-            className={cn("rounded-xl border p-3 text-left", mode === m ? "border-primary/60 bg-primary/[0.07]" : "bg-card")}>
+            className={cn("block min-w-0 rounded-xl border p-3 text-left", mode === m ? "border-primary/60 bg-primary/[0.07]" : "bg-card")}>
             <strong className="flex items-center justify-between text-sm font-medium">{dshModes[m]}{m === mode && <Check size={15} className="text-primary"/>}</strong>
-            <span className={help}>{m === "memory" ? "已有灵魂插件继续负责语气和人设。" : "带入角色的语气、称呼和相处经历。"}</span>
+            <span className={cn(help, "mt-1 block")}>{m === "memory" ? "已有灵魂插件继续负责语气和人设。" : "带入角色的语气、称呼和相处经历。"}</span>
           </button>)}
         </div>
         <label className="flex items-start gap-3">
@@ -215,6 +221,7 @@ export function DeepSeekHarness({ compact = false }: { compact?: boolean }) {
           <Switch className="mt-1 shrink-0" checked={shared} onCheckedChange={setShared}/>
           <span className="text-sm">也能读取「关于我」<span className={cn(help, "block")}>默认只读取这个角色的专属记忆。</span></span>
         </label>}
+        {scopeTip && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-sm">{scopeTip}</p>}
         <p className={cn(help, "flex items-start gap-2")}><LockKeyhole size={15} className="mt-1 shrink-0"/>
           {write ? "可读写" : "只读"} · 仅限本人工作区。记忆可能随上下文发给 DSH 使用的模型，并保留在会话历史里。{overview.remote_mode && "请在 DSH 可访问的 HTTPS 地址使用。"}</p>
         <div className="flex flex-wrap gap-2">

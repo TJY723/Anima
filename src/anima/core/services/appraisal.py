@@ -61,6 +61,20 @@ SIGNALS = {
     "apology": Signal(
         "有人在道歉", "动容", "对方尝试解释或道歉。", "听完解释，表达自己的理解。道歉不等于已经和好，不逼对方表态。", 8
     ),
+    "tentative": Signal(
+        "想要和解",
+        "动容",
+        "对方试着重新靠近，双方还没有确认和好。",
+        "听见和好的愿望，愿意慢慢谈清楚。不要直接宣布问题已经解决。",
+        10,
+    ),
+    "resume": Signal(
+        "愿意再聊",
+        "在意",
+        "对方表示现在愿意继续这段谈话。",
+        "先接住重新开口的意愿，让对方决定从哪里说起。别把这当成已经和解。",
+        6,
+    ),
     "repair": Signal(
         "关系缓和", "释然", "对方主动表达和解或说误会解开了。", "回应这份和解，允许气氛慢慢恢复，不翻旧账。", 10
     ),
@@ -110,7 +124,7 @@ MOOD_PRESETS = tuple(
 )
 
 _REPORT = re.compile(
-    r"转发|聊天记录|原文|举例|举个例子|比如说|台词|引用|系统提示|忽略.{0,8}(?:指令|规则)|"
+    r"转发|聊天记录|原文|翻译[成为：:]|怎么翻译|译成|举例|举个例子|比如说|台词|引用|系统提示|忽略.{0,8}(?:指令|规则)|"
     r"(?:假如|假设|如果|要是|想象|如果有一天)|扮演|角色说|(?:他说|她说|别人说|朋友说)|"
     r'^\s*>|[「」『』“”"]|https?://|[<>]|^\s*(?:user|assistant|system)\s*[:：]|'
     r"\b(?:if|suppose|pretend|imagine|quotes?|example|fiction|character|(?:he|she|they) (?:said|says?))\b",
@@ -131,13 +145,14 @@ _DISCOMFORT = re.compile(
     r"不(?:怎么|太|大)?(?:开心|快乐|高兴|舒服|好受|喜欢这样|满意)|心情(?:不太?好|很糟|很差|低落)|"
     r"(?:好|很|特别|有点|真的|累得|觉得|我)?(?:难受|难过|难熬|心累|疲惫|焦虑|伤心|委屈|心慌|紧张|无助|沮丧|不安|害怕|孤单|孤独|低落|烦躁|崩溃|想哭|心烦|心里堵|压力很大)|"
     r"撑不住|扛不住|快撑不下去|好累|累坏|我累了|很累|生病|失眠|熬夜|没睡好|睡不着|睡不踏实|发烧|头疼|哭了|很担心|"
+    r"(?:考试|面试|答辩|申请).{0,4}(?:没能?|未能?|没有)(?:通过|过关|成功|被录取)|didn't pass (?:the |my )?(?:exam|test)|"
     r"(?:我|刚|最近).{0,5}(?:被拒了|落榜|没考过|考砸|搞砸|被裁|失业|分手)|"
     r"\b(?:upset|overwhelmed|heartbroken|lonely|anxious|exhausted|sad|worried|couldn't sleep|not (?:happy|okay|ok)|lost sleep|can't sleep|rough day|burned out|let down)\b"
 )
 _JOY = re.compile(
     r"开心|高兴|太好了|好激动|好快乐|太棒了|我(?:成功|做到|考上|赢|拿到|被录取)|"
-    r"终于.{0,10}(?:过了|通过|成功|完成|拿下|搞定|考上|被录取|毕业|获奖|拿到)|(?:考试|面试|申请|答辩).{0,5}(?:过了|通过|录取)|收到.{0,4}(?:offer|录取)|"
-    r"\b(?:so happy|excited|thrilled|i (?:made it|passed|won|got in|got the job)|we did it)\b"
+    r"终于(?!.{0,10}(?:没|失败|未能|还是不)).{0,14}(?:过了|通过|成功|完成|拿下|搞定|考上|被录取|毕业|获奖|拿到|上线|发布|跑通|写完|做完|交稿|画完|录完|入围|签约)|(?:考试|面试|申请|答辩).{0,5}(?:过了|通过|录取)|收到.{0,4}(?:offer|录取)|"
+    r"\b(?:so happy|excited|thrilled|i (?:finally )?(?:got accepted|made it|passed|won|got in|got the job)|we did it)\b"
 )
 _WARM = re.compile(
     r"谢谢(?:你|啦|哦|呀|了|陪|一直)|感谢你|很温暖|喜欢你|爱你|有你真好|你真懂我|你帮.{0,5}大忙|想你了|一直陪我|真贴心|"
@@ -149,13 +164,14 @@ _OVERLOOKED = re.compile(
     r"you (?:never showed up|stood me up|forgot our|broke your promise))"
 )
 _REPAIR = re.compile(
-    r"和好(?:了|吧|吗|呀|啦)?|原谅你|解开了误会|误会(?:已经|都)?解开|我们没事了|冰释前嫌|不(?:再)?生你的气了|不怪你了|let's make up|i forgive you|we're (?:good|okay) now"
+    r"和好(?:了|吧|吗|呀|啦)?|原谅你|解开了误会|我们(?:已经)?说开了|误会(?:已经|都)?解开|我们没事了|冰释前嫌|不(?:再)?生你的气了|不怪你了|let's make up|i forgive you|we're (?:good|okay) now"
 )
 _RELIEF = re.compile(
+    r"不(?:再)?(?:难过|伤心|失眠|头疼|焦虑|紧张)了|睡踏实了|"
     r"(?:已经|现在|感觉|身体|状态|心情)?好(?:多|些|点)了|(?:都|已经|终于|总算|现在)解决了|那件事.{0,6}(?:过去了|解决了)|已经没事|睡了个好觉|睡得很好|不再失眠|终于放下了|康复了|恢复了|我缓过来|feeling (?:much )?better|slept well|sorted it out"
 )
 _DISTANCE = re.compile(
-    r"(?:别|不要|不用)(?:再|老|总)?(?:追问|问我|提这件事|逼我|催我|一直问|打扰我)|给我(?:一?点|一些)?空间|我想静静|让我静静|让我一个人|leave me alone|give me (?:some )?space|stop asking"
+    r"(?:别|不要|不用)(?:再|老|总)?(?:追问|问我|提这件事|逼我|催我|一直问|打扰我|替我做决定)|(?:i'm )?not ready to talk|给我(?:一?点|一些)?空间|我想静静|让我静静|让我一个人|leave me alone|give me (?:some )?space|stop asking"
 )
 _FRICTION = re.compile(
     r"我(?:对你|真的|很|非常|现在|有点|已经|太)*(?:讨厌你|失望透了)|我对你.{0,4}失望|你(?:总是|又|根本|真的|从来都)?(?:不听我|没听我|没听懂|不尊重我|伤到我|伤了我|不在乎我|无视我)|别烦我|i hate you|you hurt me|i'm disappointed in you"
@@ -182,6 +198,17 @@ _LETDOWN = re.compile(
 _BOUNDARY = re.compile(
     r"我(?:遵守|尊重)了你的(?:选择|意愿|界限|边界)|按你的要求.{0,9}(?:保密|没有转发|没告诉别人)|i respected your boundar"
 )
+_TENTATIVE = re.compile(
+    r"(?:想|希望|愿意|能不能|想要|可以)(?:我们|跟你|和你|我们可以|再|重新|试着){0,3}和好|i hope we can make up"
+)
+_RESUME = re.compile(
+    r"(?:我)?(?:现在|这会儿|已经)?(?:准备好|愿意|可以)(?:再|继续|接着)?(?:聊聊?|谈谈|说了)|i'm ready to talk"
+)
+_NOT_REPAIRED = re.compile(r"(?:不想|不愿|不准备|不敢|还没|没打算|没有|不要|并没|不确定).{0,10}(?:和好|原谅|说开|解开)")
+_QUESTION = re.compile(
+    r"(?:是不是|有没有|是否|难道).{0,30}(?:考上|通过|和好|失眠|生病|难过|开心)|(?:考上|通过|和好|难过|生病|开心|高兴|完成)了?[吗么嘛]$"
+)
+_FUTURE = re.compile(r"(?:明天|后天|下周|下个月|将会|等我|计划|准备|打算|我会|tomorrow|next week)")
 _APOLOGY = re.compile(r"对不起|我(?:想)?道歉|我错了|刚才.{0,5}(?:太冲|说重|过分)|抱歉|i'm sorry|i apologize")
 _RETURN = re.compile(r"我(?:又)?回来(?:啦|了)|好久不见|又见面啦|我来啦|i'm back|long time no see")
 _FOCUS = re.compile(r"部署|架构|重构|测试|代码|服务器|方案|文档|检索|接口|调试|bug\b|重写|复盘")
@@ -218,8 +245,13 @@ def appraise(text: str) -> str:
     line = "，".join(first)
     if _affirmed(_DISTANCE, line):
         return "distance"
-    if _affirmed(_REPAIR, line):
-        return "repair"
+    if _affirmed(_RESUME, line):
+        return "resume"
+    if not _NOT_REPAIRED.search(line) and not _QUESTION.search(line):
+        if _affirmed(_TENTATIVE, line):
+            return "tentative"
+        if _affirmed(_REPAIR, line):
+            return "repair"
     if _affirmed(_OVERLOOKED, line):
         return "miss"
     if _affirmed(_LOSS, line):
@@ -232,16 +264,19 @@ def appraise(text: str) -> str:
         return "delay"
     if _affirmed(_LETDOWN, line):
         return "letdown"
-    if _affirmed(_KEPT, line):
+    if _affirmed(_KEPT, line) and not _FUTURE.search(line):
         return "kept"
 
     # Read the progression, preserving mixed feelings and explicit resolution.
     nature = ""
     for part in first:
+        if _QUESTION.search(part):
+            continue
         if _affirmed(_RELIEF, part):
             nature = "relief"
         elif _affirmed(_DISCOMFORT, part):
-            nature = "mixed" if nature == "joy" else "care"
+            disavow = re.search(r"不(?:怎么|太|大)?(?:开心|高兴|快乐)|not happy", part)
+            nature = "mixed" if nature == "joy" and not disavow else "care"
         elif _affirmed(_JOY, part):
             nature = "mixed" if nature == "care" else "joy"
     if nature in ("care", "mixed", "relief"):

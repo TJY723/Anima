@@ -179,6 +179,7 @@ class Thread:
     due: int | None = None
     cause: str = ""
     inferred: bool = False
+    greeting_at: int | None = None
 
     def public(self, now: int) -> dict[str, Any]:
         overdue = self.kind == "plan" and self.due is not None and self.due < now
@@ -191,6 +192,7 @@ class Thread:
             "status": "overdue" if overdue else "open",
             "cause": self.cause,
             "inferred": self.inferred,
+            "recent_greeting": self.greeting_at is not None and now - self.greeting_at <= 12 * HOUR,
         }
 
     def live(self, now: int) -> bool:
@@ -241,7 +243,15 @@ class Arc:
             if not (inferred and previous and previous.live(at) and not previous.inferred):
                 self.open[name, scope] = Thread(name, scope, at, deadline, kind, inferred)
 
-        if kind == "plan":
+        if kind == "return":
+            # A completed greeting can be observed even when an adapter does not save replies.
+            # It is an opportunity for a check-in, never proof that a model actually asked.
+            for thread in self.open.values():
+                if thread.live(at):
+                    thread.greeting_at = at
+        elif kind == "resume":
+            self._close("space", "", at)
+        elif kind == "plan":
             remember("plan", topic, due)
         elif kind in ("delay", "letdown", "kept"):
             existed = self._close("plan", topic, at)
@@ -384,7 +394,7 @@ def _replay(db: Database, arc: Arc, person: str, soul: str, clock: int, cursor: 
             + _PAIR
             + " AND r.excluded=0 AND r.seq>? AND m.spoken_ms<=?"
             " AND (m.spoken_ms>=? OR COALESCE(m.correction,m.kind) IN "
-            " ('warm','plan','miss','delay','kept','letdown','distance','boundary','repair'))"
+            " ('warm','plan','miss','delay','kept','letdown','distance','boundary','repair','resume'))"
             " ORDER BY m.spoken_ms,r.seq",
             (person, soul, cursor, clock, clock - 21 * DAY),
         )

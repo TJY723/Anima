@@ -48,6 +48,8 @@ _SENSITIVE = {
     "friction",
     "miss",
     "apology",
+    "tentative",
+    "resume",
     "uncertain",
     "letdown",
     "drop",
@@ -83,6 +85,42 @@ _EXAMPLE = {
     "opinion": "我想先把有把握的和还拿不准的分开说。",
     "idea": "我有个不同的切入点，先试一小部分看看？",
 }
+# Keep sample lines separate from the live directions. A real host receives no script.
+_PREVIEWS = {
+    "listen": ("慢慢说，我听着。", "嗯，你先讲，我不打断。", "嗯，你说。", "好，这次我把话筒交给你。"),
+    "distance": (
+        "好，我不追问。想说时再说。",
+        "明白，这件事你自己决定。",
+        "好，先不打扰你。",
+        "收到，我先安静一会儿。",
+    ),
+    "care": (
+        "听起来挺不容易的。想说多少都行。",
+        "我有点担心你。你说，我先听。",
+        "嗯，我在。",
+        "我把玩笑先收起来，听你说。",
+    ),
+    "joy": (
+        "知道这件事对你有分量，我也替你高兴。",
+        "这事值得高兴。先别急着给自己加任务。",
+        "嗯，真替你高兴。",
+        "这消息，值得先给你鼓个掌。",
+    ),
+    "idea": (
+        "我有个小想法，想听听看吗？",
+        "我想先换个假设，做一次小实验。",
+        "换个方向试试？",
+        "有个不太一样的玩法，先试一小步？",
+    ),
+    "tentative": (
+        "我也想把这件事慢慢聊开。",
+        "我愿意谈，不过有些地方还得说清楚。",
+        "好，我们慢慢谈。",
+        "嗯，这次我们都慢一点。",
+    ),
+    "resume": ("好，想从哪儿说都行。", "好，你先说最想谈的部分。", "我听着。", "好呀，这次由你开头。"),
+}
+_STYLES = ("gentle", "frank", "calm", "playful")
 _CHECK_IN = {
     "gentle": "回来啦。上次你说没睡好，后来有休息到吗？",
     "calm": "嗯，回来就好。后来睡得怎么样？",
@@ -111,6 +149,9 @@ def _select(
     line = text or (cue.direction if cue else "")
     reason = why or (cue.reason if cue else "")
     sample = example or _EXAMPLE.get(kind, "")
+    if not example and kind in _PREVIEWS:
+        variants = _PREVIEWS[kind]
+        sample = variants[_STYLES.index(style)] if style in _STYLES else sample or variants[0]
     # A resolved event changes the tone of the greeting. Do not replay it as fresh news.
     if prior:
         line = "这是之前的经历。" + line + "顺着这句接下去，别复述往事或把话题硬拉回去。"
@@ -140,13 +181,15 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 example="回来啦。想从哪儿说都行。",
             )
         if reason == "repair":
+            if active == "tentative":
+                return _select("tentative", style, prior=True)
             if active == "apology":
                 return _select(
                     "apology", style, text="听到过道歉，分歧还没确认解决。接住重新开口的善意，别要求立刻表态。"
                 )
             return _select(thread["cause"], style, prior=True)
         if reason == "care":
-            if thread["inferred"]:
+            if thread["inferred"] and not thread["recent_greeting"]:
                 return _select(
                     "care",
                     style,
@@ -156,11 +199,11 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 )
             if active == "loss" or thread["cause"] == "loss":
                 return _select("loss", style, prior=True, example="嗯，我在。今天想安静待会儿也行。")
-            if not explicit and any(_AGAIN.search(reply) for reply in recent):
+            if not explicit and (thread["recent_greeting"] or any(_AGAIN.search(reply) for reply in recent)):
                 return _select(
                     "care",
                     style,
-                    text="刚关心过近况，这次不重复问候。让对方选话题，听眼前这句。",
+                    text="上次已经有过问候的机会，这次不重复追问。让对方选话题，听眼前这句。",
                     example="回来啦。今天想说什么，我听着。",
                 )
             topic_label = TOPIC_LABELS[topic] if topic else "近况"

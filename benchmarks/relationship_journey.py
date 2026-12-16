@@ -87,7 +87,14 @@ def run(root: Path) -> dict:
             say(first, OWNER, ["这次讨论，先说结论吧，对不对？"], replay=True, phase="intro")
             check("wait for more evidence", not read()["automatic"]["impression"])
             say(first, ALIAS, ["换个平台聊，直接给答案，对不对？", "明天早上再约，对不对？"], phase="intro")
-            check("combine confirmed aliases", "结论" in view(first, OWNER)[0] and "对不对" in view(first, ALIAS)[0])
+            # Both preferences reach their evidence threshold only when the two accounts are combined.
+            observed = read()
+            counts = {s["id"]: s["count"] for s in observed["signals"]}
+            check("combine confirmed aliases", counts.get("brief") == 2 and counts.get("habit") == 3)
+            check("owner sees the observed phrase", "对不对" in observed["automatic"]["impression"])
+            hints = [view(first, actor)[0] for actor in (OWNER, ALIAS)]
+            check("both accounts recall meaning", all("结论" in h and "确认彼此是否理解" in h for h in hints))
+            check("do not feed the speaker's phrase to the character", all("对不对" not in h for h in hints))
             edit(voice={"tone": "playful", "initiative": "idea", "avoid": ["尊敬的顾客"], "phrases": ["开船啦"]})
         if week == 3:
             muted = edit(muted=["brief"])

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from anima.core.db import Database
 from anima.core.errors import Conflict, NotFound
 from anima.core.services.feelings import Disposition, Reading, correct, earlier_moments, feelings, observe_moment
+from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
 from anima.core.services.voice import Voice
@@ -162,7 +163,9 @@ class RelationshipService:
                 intent=direction.intent,
                 direction=direction.text,
                 why=direction.why,
-                example=direction.example,
+                example=opening(direction.opening, state["disposition"], direction.subject)
+                if override is not None
+                else "",
                 hold_style=turn.no_phrases,
                 neutral_address=direction.neutral_address,
                 hold_mood=bool(direction.text or state["current"] or state["threads"] or turn.quiet),

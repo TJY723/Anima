@@ -31,7 +31,7 @@ _PRESSURE = re.compile(
     r"别管对错|无条件(?:支持|同意)|一味赞同|just agree with me|tell me i'm right"
 )
 _NEW_ANGLE = re.compile(
-    r"别的思路|来点创意|出个主意|换个(?:办法|角度)|另一个方向|有什么好主意|another (?:idea|angle)|brainstorm"
+    r"不同的?(?:思路|方案|切入点)|别的思路|来点创意|出个主意|换个(?:办法|角度)|另一个方向|有什么好主意|another (?:idea|angle)|brainstorm"
 )
 _INVITE = re.compile(r"现在(?:我)?(?:想|可以)(?:聊|说)|我准备好(?:说|聊)|愿意聊|可以问我|i'm ready to talk")
 _AGAIN = re.compile(
@@ -73,6 +73,7 @@ _EXAMPLE = {
     "miss": "等着却没等到，确实不好受。我们把那次没接上的地方弄清楚吧。",
     "apology": "嗯，我听到了。刚刚那件事，我还想慢慢说清楚。",
     "repair": "那就好。刚才绷着的那口气，总算松了。",
+    "thanks": "嗯，能帮上忙就好。",
     "warm": "你这么一说，我也跟着高兴起来了。",
     "joy": "哇，这下可以好好高兴一会儿了。",
     "relief": "听你说好些了，我也松了口气。",

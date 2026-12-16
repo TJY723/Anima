@@ -41,7 +41,9 @@ def test_an_old_promise_survives_a_busy_chat_with_many_greetings(scene):
     view = client.get(path).raise_for_status().json()["feelings"]
     assert view["trust"] == initial["trust"] and view["pending"]["topic"] == "sleep"
     assert len(view["timeline"]) == 12 and view["more"]
-    assert "睡眠" in a.relationships.hint(a.owner_id, sid, "我回来了")
+    # Retention and the decision to bring a subject up again are separate.
+    assert "睡眠" not in a.relationships.hint(a.owner_id, sid, "我回来了")
+    assert "睡眠" in a.relationships.hint(a.owner_id, sid, "上次的事还记得吗？")
 
 
 def test_earlier_records_are_owner_only_and_use_a_stable_cursor_even_after_another_arrival(scene):

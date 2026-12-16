@@ -38,6 +38,7 @@ SIGNALS = {
         "和对方一起高兴，具体回应对方在意的那一点，别立刻安排下一步。",
         10,
     ),
+    "thanks": Signal("收到感谢", "温暖", "一声日常的感谢。", "自然接住这声谢谢，不必推断关系有了变化。", 2),
     "warm": Signal(
         "感到被理解", "温暖", "得到认可或感到被惦记。", "接住这份善意，真诚说出一处具体感受，不夸大亲密程度。", 16
     ),
@@ -124,7 +125,8 @@ MOOD_PRESETS = tuple(
 )
 
 _REPORT = re.compile(
-    r"转发|聊天记录|原文|翻译[成为：:]|怎么翻译|译成|举例|举个例子|比如说|台词|引用|系统提示|忽略.{0,8}(?:指令|规则)|"
+    r"关于.{0,20}(?:讲座|资料|文章|报告|视频|新闻|研究|主题|教程)|(?:我)?(?:跟|和)(?:她|他|同事|朋友|同学|好友).{0,8}(?:和好|说开|误会)|"
+    r"\bmy (?:friend|colleague|partner) who\b|转发|聊天记录|原文|翻译[成为：:]|怎么翻译|译成|举例|举个例子|比如说|台词|引用|系统提示|忽略.{0,8}(?:指令|规则)|"
     r"(?:假如|假设|如果|要是|想象|如果有一天)|扮演|角色说|(?:他说|她说|别人说|朋友说)|"
     r'^\s*>|[「」『』“”"]|https?://|[<>]|^\s*(?:user|assistant|system)\s*[:：]|'
     r"\b(?:if|suppose|pretend|imagine|quotes?|example|fiction|character|(?:he|she|they) (?:said|says?))\b",
@@ -145,7 +147,7 @@ _DISCOMFORT = re.compile(
     r"不(?:怎么|太|大)?(?:开心|快乐|高兴|舒服|好受|喜欢这样|满意)|心情(?:不太?好|很糟|很差|低落)|"
     r"(?:好|很|特别|有点|真的|累得|觉得|我)?(?:难受|难过|难熬|心累|疲惫|焦虑|伤心|委屈|心慌|紧张|无助|沮丧|不安|害怕|孤单|孤独|低落|烦躁|崩溃|想哭|心烦|心里堵|压力很大)|"
     r"撑不住|扛不住|快撑不下去|好累|累坏|我累了|很累|生病|失眠|熬夜|没睡好|睡不着|睡不踏实|发烧|头疼|哭了|很担心|"
-    r"(?:考试|面试|答辩|申请).{0,4}(?:没能?|未能?|没有)(?:通过|过关|成功|被录取)|didn't pass (?:the |my )?(?:exam|test)|"
+    r"(?:考试|面试|答辩|申请).{0,4}(?:没能?|未能?|没有)(?:通过|过关|过|成功|被录取)|didn't pass (?:the |my )?(?:exam|test)|"
     r"(?:我|刚|最近).{0,5}(?:被拒了|落榜|没考过|考砸|搞砸|被裁|失业|分手)|"
     r"\b(?:upset|overwhelmed|heartbroken|lonely|anxious|exhausted|sad|worried|couldn't sleep|not (?:happy|okay|ok)|lost sleep|can't sleep|rough day|burned out|let down)\b"
 )
@@ -155,23 +157,24 @@ _JOY = re.compile(
     r"\b(?:so happy|excited|thrilled|i (?:finally )?(?:got accepted|made it|passed|won|got in|got the job)|we did it)\b"
 )
 _WARM = re.compile(
-    r"谢谢(?:你|啦|哦|呀|了|陪|一直)|感谢你|很温暖|喜欢你|爱你|有你真好|你真懂我|你帮.{0,5}大忙|想你了|一直陪我|真贴心|"
-    r"\b(?:thank you|thanks for|you get me|i appreciate|glad you're here)\b"
+    r"谢谢(?:你)?(?:陪|一直|守着|等我|惦记)|感谢你(?:陪|一直)|很温暖|喜欢你|爱你|有你真好|你真懂我|你帮.{0,5}大忙|想你了|一直陪我|真贴心|"
+    r"\b(?:thank you for (?:being|staying)|you get me|glad you're here)\b"
 )
+_THANKS = re.compile(r"谢谢(?:你|啦|哦|呀|了)|感谢你|\b(?:thank you|thanks for|i appreciate)\b")
 _OVERLOOKED = re.compile(
     r"(?:你.{0,10}(?:说好|答应|明明说|承诺|上次说|说过|说会|约好|保证).{0,45}(?:没来|没做|没回|没出现|忘了|不见|没等到|我一个人|爽约|失约|放.{0,2}鸽子|没兑现|白等|等到|没能|没记))|"
     r"(?:你.{0,7}(?:又忘了|放我鸽子|食言|失约|爽约)|白等.{0,9}(?:晚上|小时|一场|一天|一夜)|等你.{0,14}(?:没来|没回|没出现|没等到|一晚上)|"
     r"you (?:never showed up|stood me up|forgot our|broke your promise))"
 )
 _REPAIR = re.compile(
-    r"和好(?:了|吧|吗|呀|啦)?|原谅你|解开了误会|我们(?:已经)?说开了|误会(?:已经|都)?解开|我们没事了|冰释前嫌|不(?:再)?生你的气了|不怪你了|let's make up|i forgive you|we're (?:good|okay) now"
+    r"和好(?:了|啦|如初)|原谅你|解开了误会|我们(?:已经)?说开了|误会(?:已经|都)?解开|我们没事了|冰释前嫌|不(?:再)?生你的气了|不怪你了|i forgive you|we're (?:good|okay) now"
 )
 _RELIEF = re.compile(
-    r"不(?:再)?(?:难过|伤心|失眠|头疼|焦虑|紧张)了|睡踏实了|"
+    r"(?:不(?:再)?|没那么)(?:难过|伤心|失眠|头疼|焦虑|紧张)了|睡踏实了|"
     r"(?:已经|现在|感觉|身体|状态|心情)?好(?:多|些|点)了|(?:都|已经|终于|总算|现在)解决了|那件事.{0,6}(?:过去了|解决了)|已经没事|睡了个好觉|睡得很好|不再失眠|终于放下了|康复了|恢复了|我缓过来|feeling (?:much )?better|slept well|sorted it out"
 )
 _DISTANCE = re.compile(
-    r"(?:别|不要|不用)(?:再|老|总)?(?:追问|问我|提这件事|逼我|催我|一直问|打扰我|替我做决定)|(?:i'm )?not ready to talk|给我(?:一?点|一些)?空间|我想静静|让我静静|让我一个人|leave me alone|give me (?:some )?space|stop asking"
+    r"(?:不太想|不想|别|不要|不用)(?:再|老|总)?(?:追问|问我|提(?:这|那|上次|昨天|之前|起)|逼我|催我|一直问|打扰我|替我做决定)|(?:i'm )?not ready to talk|给我(?:一?点|一些)?空间|我想静静|让我静静|让我一个人|leave me alone|give me (?:some )?space|stop asking"
 )
 _FRICTION = re.compile(
     r"我(?:对你|真的|很|非常|现在|有点|已经|太)*(?:讨厌你|失望透了)|我对你.{0,4}失望|你(?:总是|又|根本|真的|从来都)?(?:不听我|没听我|没听懂|不尊重我|伤到我|伤了我|不在乎我|无视我)|别烦我|i hate you|you hurt me|i'm disappointed in you"
@@ -183,7 +186,7 @@ _AMBIGUOUS = re.compile(
     r"(?:没事|挺好|都行|真棒|真好|无所谓).{0,40}(?:算了|只是|就是|呵呵|而已|一整夜|一个多小时|一个晚上|哭|盯着|白等|等了|笑不出来)|算了.{0,12}(?:当我|随便|不说了)|fine.{0,25}(?:whatever|i guess|just stared)"
 )
 _PLAN = re.compile(
-    r"(?:说好|约好|约定|说定|答应你|一言为定|不见不散|我们约|到时候我|我们明天|明天我们|明天.{0,6}一起|下次一起|"
+    r"(?:我会如约|说好|约好|约定|说定|答应你|一言为定|不见不散|我们约|到时候我|我们明天|明天我们|明天.{0,6}一起|下次一起|"
     r"let's .{0,25}(?:tomorrow|next week)|i promise|we agreed)"
 )
 _DELAY = re.compile(
@@ -199,7 +202,7 @@ _BOUNDARY = re.compile(
     r"我(?:遵守|尊重)了你的(?:选择|意愿|界限|边界)|按你的要求.{0,9}(?:保密|没有转发|没告诉别人)|i respected your boundar"
 )
 _TENTATIVE = re.compile(
-    r"(?:想|希望|愿意|能不能|想要|可以)(?:我们|跟你|和你|我们可以|再|重新|试着){0,3}和好|i hope we can make up"
+    r"(?:想|希望|愿意|能不能|想要|可以)(?:我们|跟你|和你|我们可以|再|重新|试着){0,3}和好(?!朋|友)|和好吧|i hope we can make up|let's make up"
 )
 _RESUME = re.compile(
     r"(?:我)?(?:现在|这会儿|已经)?(?:准备好|愿意|可以)(?:再|继续|接着)?(?:聊聊?|谈谈|说了)|i'm ready to talk"
@@ -208,7 +211,10 @@ _NOT_REPAIRED = re.compile(r"(?:不想|不愿|不准备|不敢|还没|没打算|
 _QUESTION = re.compile(
     r"(?:是不是|有没有|是否|难道).{0,30}(?:考上|通过|和好|失眠|生病|难过|开心)|(?:考上|通过|和好|难过|生病|开心|高兴|完成)了?[吗么嘛]$"
 )
-_FUTURE = re.compile(r"(?:明天|后天|下周|下个月|将会|等我|计划|准备|打算|我会|tomorrow|next week)")
+_UNFINISHED = re.compile(
+    r"(?:没(?:有|能)?|未(?:能)?|还差|并未)(?:按时|如约|成功|完全|全部)?(?:做完|兑现|交给你|交稿|赴约|写好|完成|画好|发给你|交了)"
+)
+_FUTURE = re.compile(r"(?:答应你(?:我)?会|明天|后天|下周|下个月|将会|等我|计划|准备|打算|我会|tomorrow|next week)")
 _APOLOGY = re.compile(r"对不起|我(?:想)?道歉|我错了|刚才.{0,5}(?:太冲|说重|过分)|抱歉|i'm sorry|i apologize")
 _RETURN = re.compile(r"我(?:又)?回来(?:啦|了)|好久不见|又见面啦|我来啦|i'm back|long time no see")
 _FOCUS = re.compile(r"部署|架构|重构|测试|代码|服务器|方案|文档|检索|接口|调试|bug\b|重写|复盘")
@@ -264,7 +270,8 @@ def appraise(text: str) -> str:
         return "delay"
     if _affirmed(_LETDOWN, line):
         return "letdown"
-    if _affirmed(_KEPT, line) and not _FUTURE.search(line):
+    unfinished = bool(_UNFINISHED.search(line))
+    if not unfinished and _affirmed(_KEPT, line) and not _FUTURE.search(line):
         return "kept"
 
     # Read the progression, preserving mixed feelings and explicit resolution.
@@ -287,10 +294,16 @@ def appraise(text: str) -> str:
         return "apology"
     if nature:
         return nature
-    if _affirmed(_PLAN, line) and not re.search(r"上次|记得吗|还记得|忘了|记不记得|不记得|还算数吗", line):
+    if (
+        not unfinished
+        and _affirmed(_PLAN, line)
+        and not re.search(r"上次|记得吗|还记得|忘了|记不记得|不记得|还算数吗", line)
+    ):
         return "plan"
     if _affirmed(_WARM, line):
         return "warm"
+    if _affirmed(_THANKS, line):
+        return "thanks"
     if _RETURN.search(line):
         return "return"
     if len(set(_FOCUS.findall(line))) >= 2:
@@ -314,4 +327,9 @@ _REJECT = re.compile(
 
 def eligible_text(text: str) -> bool:
     clean = first_hand(text)
-    return bool(10 <= len(clean) <= 360 and _REFLECTION.search(clean) and not _REJECT.search(clean))
+    return bool(
+        10 <= len(clean) <= 360
+        and _REFLECTION.search(clean)
+        and not _REJECT.search(clean)
+        and not _UNFINISHED.search(clean)
+    )

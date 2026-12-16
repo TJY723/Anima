@@ -74,7 +74,9 @@ def test_legacy_negative_feedback_and_reconciliation(core):
     sid = core.characters.create("溪")
     first, after = change(core, sid, "我讨厌你。")
     assert after["mood"] == "低落"
-    _, result = change(core, sid, "刚才话说重了，我们和好吧。", "evt_repair")
+    _, proposal = change(core, sid, "刚才话说重了，我们和好吧。", "evt_offer")
+    assert proposal["mood"] == "动容" and proposal["trust"] == first["trust"]
+    _, result = change(core, sid, "我们已经和好了。", "evt_repair")
     assert result["mood"] == "释然"
     assert result["trust"] == first["trust"]
 

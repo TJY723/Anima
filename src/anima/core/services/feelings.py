@@ -278,7 +278,7 @@ class Arc:
                 self._gain("trust", 0.012, at)
 
         # A small contextual aside doesn't instantly undo a strong earlier feeling.
-        strength = {"return": 0.18, "focus": 0.45, "uncertain": 0.42, "plan": 0.75}.get(kind, 1.0)
+        strength = {"thanks": 0.22, "return": 0.18, "focus": 0.45, "uncertain": 0.42, "plan": 0.75}.get(kind, 1.0)
         if inferred:
             strength *= 0.6
         important = kind in ("care", "mixed") and self.current in ("joy", "warm", "focus", "return")

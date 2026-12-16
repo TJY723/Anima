@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from anima.core.db import utcnow
 from anima.core.errors import PermissionDenied, PolicyViolation
+from anima.core.services.chat_scope import personal_memories
 from anima.core.services.events import EventIn
-from anima.core.services.memories import memory_clarity_state
 
 if TYPE_CHECKING:
     from anima.core.instance import Anima
@@ -24,7 +24,7 @@ FRESH = f"(julianday('now') - julianday(t.created_at)) * 86400 BETWEEN 0 AND {PA
 SINGLE_LINE = r"^[^\x00-\x1f\x7f]+$"
 SKIP = re.compile(
     r"(?:别|不要|不用|不必)(?:再|给我)?(?:记|保存|存下|存储)|(?:do not|don't|don’t) (?:remember|save|store|record)|"
-    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|abp_|sk-)[a-z0-9_-]{12,}",
+    r"密码|验证码|密钥|口令|api[_ -]?key|password|bearer\s+\S+|(?:anm_|anb_|abp_|adp_|adh_|sk-)[a-z0-9_-]{12,}",
     re.I,
 )
 
@@ -182,26 +182,6 @@ class AstrBotLinks:
             raise PolicyViolation("这次对话不参与记忆")
         return link["soul_id"], actor
 
-    def _personal_memories(self, soul: str, message: str) -> list[str]:
-        a = self.a
-        scopes = [a.characters.get(soul)["character_namespace_id"]]
-        if a.permissions.can(soul, a.global_namespace_id, "read"):
-            scopes.append(a.global_namespace_id)
-        # Even if a character is also a project member, a chat link never includes
-        # project work, documents, raw chat history or mixed-scope summaries.
-        results = a.memories.search(soul, message, namespaces=scopes, limit=12, log_access=False)
-        hits = {h["id"]: h for h in results if memory_clarity_state(h) != "dormant"}
-        pinned = a.db.query(
-            "SELECT id,content FROM memories WHERE namespace_id IN (SELECT value FROM json_each(?))"
-            " AND pinned=1 AND temporal!='expired' AND deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 2",
-            (json.dumps(scopes),),
-        )
-        for row in pinned:
-            hits.setdefault(row["id"], dict(row))
-        shown = list(hits.values())[:4]
-        a.memories.log_recall(soul, shown)
-        return ["· " + h["content"][:360] for h in shown]
-
     def recall(self, token_id: str, key: str, body: Inquiry) -> dict:
         with self.a.db.tx() as c:
             soul, actor = self._authorize(token_id, key, body, "recall")
@@ -212,7 +192,7 @@ class AstrBotLinks:
             if hint:
                 lines.append(hint)
             if person == self.a.owner_id:
-                lines.extend(self._personal_memories(soul, body.message))
+                lines.extend("· " + text for text in personal_memories(self.a, soul, body.message, include_global=True))
             c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))
             return {"context": "\n".join(lines)[:3000]}
 

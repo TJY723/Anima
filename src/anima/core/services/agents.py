@@ -232,7 +232,7 @@ class AgentService:
 
     # ------------------------------------------------------------------ revocable Bearer tokens (local + remote server)
 
-    def issue_token(self, principal_id: str, *, label: str = "", purpose: Literal["app", "astrbot", "pair"] = "app") -> dict[str, Any]:
+    def issue_token(self, principal_id: str, *, label: str = "", purpose: Literal["app", "astrbot", "pair", "dsh_pair"] = "app") -> dict[str, Any]:
         with self.db.tx() as c:
             row = c.execute(
                 "SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL"
@@ -242,7 +242,7 @@ class AgentService:
                 raise NotFound(principal_id)
             # The prefix participates in the hash. No general API or direct MCP
             # verifier accepts a bridge credential, even after revocation or restore.
-            prefix = {"app": "anm_", "astrbot": "anb_", "pair": "abp_"}[purpose]
+            prefix = {"app": "anm_", "astrbot": "anb_", "pair": "abp_", "dsh_pair": "adp_"}[purpose]
             raw = prefix + secrets.token_urlsafe(24)
             tid = new_id("token")
             now = utcnow()
@@ -275,9 +275,10 @@ class AgentService:
         )
         return [dict(r) for r in rows]
 
-    def verify_token(self, raw_token: str, *, astrbot: bool = False) -> dict[str, Any] | None:
+    def verify_token(self, raw_token: str, *, astrbot: bool = False, dsh: bool = False) -> dict[str, Any] | None:
         token = raw_token.strip()
-        if not token.startswith("anb_" if astrbot else "anm_"):
+        prefix = "adh_" if dsh else "anb_" if astrbot else "anm_"
+        if (dsh and astrbot) or not token.startswith(prefix):
             return None
         with self.db.tx() as c:
             row = c.execute(

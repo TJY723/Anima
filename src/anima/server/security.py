@@ -129,7 +129,7 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
         path = request.scope["path"]
         is_api = path.startswith("/api/") or path in ("/api", "/mcp", "/mcp/")
         exchange = not self.allow_remote and path == "/api/access/exchange"
-        login = path in ("/api/access/login", "/api/access/astrbot") and request.method == "POST"
+        login = path in ("/api/access/login", "/api/access/astrbot", "/api/access/dsh") and request.method == "POST"
         request.state.is_owner = False
         request.state.token_principal = None
         if is_api and path != "/api/health":
@@ -137,9 +137,14 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
             # on an expired connection, even when the caller also presents a browser session.
             bearer = extract_bearer(request)
             bridge = path.startswith("/api/v1/astrbot/")
-            if bearer and self.verify_app_token and bearer.startswith("anb_" if bridge else "anm_"):
+            dsh = path.startswith("/api/v1/dsh/")
+            prefix = "adh_" if dsh else "anb_" if bridge else "anm_"
+            if bearer and self.verify_app_token and bearer.startswith(prefix):
                 # A large transaction may hold the database lock. Keep the owner UI responsive.
-                request.state.token_principal = await asyncio.to_thread(self.verify_app_token, bearer, astrbot=bridge)
+                kind = {"dsh": True} if dsh else {"astrbot": bridge}
+                request.state.token_principal = await asyncio.to_thread(self.verify_app_token, bearer, **kind)
+            if dsh and not request.state.token_principal:
+                return _reject(401, "unauthorized", "需要有效的 DeepSeek Harness 专属连接")
             if bridge and not request.state.token_principal:
                 return _reject(401, "unauthorized", "需要有效的 AstrBot 专属连接")
             if request.state.token_principal:

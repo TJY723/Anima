@@ -42,7 +42,7 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import astrbot, memory_feed
+from anima.core.services import astrbot, dsh, memory_feed
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
@@ -638,6 +638,42 @@ def create_app(
     def set_locks(cid: str, body: Locks):
         jr.characters.set_locked_fields(cid, body.fields)
         return get_character(cid)
+
+    # ---------- DeepSeek Harness. Pairing is separate from ordinary app and AstrBot tokens.
+    harness = dsh.DshLinks(jr)
+
+    @app.get("/api/dsh/links")
+    def dsh_links():
+        return harness.list_active()
+
+    @app.post("/api/dsh/links", status_code=201)
+    def grant_dsh(body: dsh.Grant):
+        if preview:
+            raise PermissionDenied("独立试用不会连接 DeepSeek Harness")
+        return harness.create(body)
+
+    @app.post("/api/access/dsh")
+    def pair_dsh(request: Request, body: dsh.Workspace):
+        token = None if preview else harness.exchange(request.headers.get("X-Anima-Pairing", ""), body)
+        if not token:
+            raise HTTPException(401, "配对已失效，请在 Anima 重新生成连接码。")
+        return {"token": token}
+
+    @app.post("/api/v1/dsh/status")
+    def dsh_status(request: Request, body: dsh.Workspace):
+        return harness.status(request.state.token_principal["id"], body)
+
+    @app.post("/api/v1/dsh/recall")
+    def dsh_recall(request: Request, body: dsh.Query):
+        return harness.recall(request.state.token_principal["id"], body)
+
+    @app.post("/api/v1/dsh/capture", status_code=201)
+    def dsh_capture(request: Request, body: dsh.Turn):
+        return harness.capture(request.state.token_principal["id"], body)
+
+    @app.post("/api/v1/dsh/disconnect")
+    def disconnect_dsh(request: Request, body: dsh.Workspace):
+        return harness.disconnect(request.state.token_principal["id"], body)
 
     # ---------- Private AstrBot connections. Never accept a manager or general MCP token.
     bridge = astrbot.AstrBotLinks(jr)

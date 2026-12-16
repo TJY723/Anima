@@ -12,6 +12,7 @@ import hashlib
 import html
 import json
 import re
+import runpy
 import shutil
 import tempfile
 import tomllib
@@ -21,11 +22,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]["version"].replace("rc", "-rc.")
+DSH = runpy.run_path(str(ROOT / "src/anima/server/dsh_package.py"))
 ADAPTER = ROOT / "adapters/astrbot/astrbot_plugin_anima"
 ICONS = {"logo": "webui/public/anima.svg"}
 SCREENSHOTS = {
     "windows": "docs/design/rc2/trial.png",
     "server": "docs/design/rc2/server.png",
+    "dsh": "docs/design/1.1/dsh.png",
     "owner": "docs/design/rc2/read-only.png",
     "activity": "docs/design/rc2/connections.png",
 }
@@ -46,6 +49,8 @@ def data_image(path: Path) -> str:
 def files(args: argparse.Namespace) -> dict[str, Path]:
     meta = (ADAPTER / "metadata.yaml").read_text("utf8")
     version = re.search(r"^version: (v\d+\.\d+\.\d+)$", meta, re.M)
+    if DSH["VERSION"] != VERSION:
+        raise ValueError("Anima and DSH versions differ")
     if not version or not re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", VERSION):
         raise ValueError("Unexpected release version")
     return {
@@ -53,6 +58,7 @@ def files(args: argparse.Namespace) -> dict[str, Path]:
         "regular": args.windows / "Anima-Setup-x64.exe",
         "offline": args.server / f"Anima-Server-linux-amd64-{VERSION}.zip",
         "source": args.server / f"Anima-Server-source-{VERSION}.zip",
+        "dsh": args.dsh / DSH["FILENAME"],
         "plugin": args.plugin / f"astrbot_plugin_anima-{version[1]}.zip",
     }
 
@@ -66,6 +72,10 @@ def verify(inputs: dict[str, Path]) -> dict[str, dict]:
         value = sha(path)
         if checksum.read_text("ascii").split() != [value, path.name]:
             raise ValueError(f"Checksum or filename mismatch for {key}")
+        if key == "dsh":
+            expected = DSH["build"](ROOT / "adapters/dsh")
+            if path.name != DSH["FILENAME"] or value != hashlib.sha256(expected).hexdigest():
+                raise ValueError("DSH package differs from the reviewed source")
         if path.suffix == ".zip":
             with zipfile.ZipFile(path) as package:
                 if package.testzip() or len(set(package.namelist())) != len(package.namelist()):
@@ -153,7 +163,7 @@ def assemble(args: argparse.Namespace):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for kind in ("windows", "server", "plugin"):
+    for kind in ("windows", "server", "plugin", "dsh"):
         parser.add_argument(f"--{kind}", type=Path, required=True, help=f"Verified {kind} output folder")
     parser.add_argument("destination", type=Path)
     assemble(parser.parse_args())

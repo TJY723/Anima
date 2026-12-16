@@ -103,7 +103,7 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
 #stage:focus-visible{outline-offset:0}
 @media(max-width:920px){
  .intro{grid-template-columns:1fr 1fr;gap:25px}.action{flex-direction:column;align-items:flex-start;gap:11px;margin-top:18px}
- .tabs{gap:5.5vw}.tabs a{font-size:15px}.sheet{padding:22px}.steps{gap:26px}
+ .tabs{gap:3vw}.tabs a{font-size:15px}.sheet{padding:22px}.steps{gap:26px}
 }
 @media(max-width:740px){
  header{height:70px}.shell{width:90%}.brand{font-size:26px}.brand b{display:none}.tools{gap:9px;font-size:12px}.brand img{width:31px;height:31px}
@@ -116,14 +116,15 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
  .file code{font-size:11px}.row{gap:10px}footer{flex-direction:column;align-items:flex-start;gap:6px}footer a{display:inline-block}details,summary{font-size:14px}
  .tabs .icon{width:17px;height:17px}td{padding:9px 4px}td:first-child{width:6em}.command{padding:10px;gap:6px}
 }
-@media(max-width:515px){.tabs a{min-width:20%;flex-direction:column;line-height:1.4;min-height:62px}.tools .prefix{display:none}}
-@media(max-width:375px){.action{flex-direction:column;align-items:stretch}.tabs a{font-size:12px}.sheet{padding:17px}.steps li{padding-left:39px}h1{font-size:28px}.note{font-size:12px}}
+@media(max-width:515px){.tabs a{min-width:18%;flex-direction:column;line-height:1.4;min-height:62px}.tools .prefix{display:none}}
+@media(max-width:375px){.action{flex-direction:column;align-items:stretch}.tabs a{font-size:12px;padding:0}.sheet{padding:17px}.steps li{padding-left:39px}h1{font-size:28px}.note{font-size:12px}}
 </style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;height:0;width:0" aria-hidden="true">
  <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></symbol>
  <symbol id="stack" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5M12 6.5h5M12 17.5h5"/></symbol>
+ <symbol id="plug" viewBox="0 0 24 24"><path d="m14 3 7 7M10 8l6 6m-9-2 5 5M3 21l5-5m3-9 4-4m2 10 4-4M6 10a5.65 5.65 0 1 0 8 8l2-2-8-8z"/></symbol>
  <symbol id="bubble" viewBox="0 0 24 24"><path d="M20.8 11.6A9 9 0 0 1 8 19.7L3 21l1.2-5.1A8.9 8.9 0 1 1 20.8 11.6Z"/><path d="m12 6.9 1.3 3.4 3.4 1.3-3.4 1.3-1.3 3.4-1.3-3.4-3.4-1.3 3.4-1.3z"/></symbol>
  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5.6-4 9.1-8 11-4-1.9-8-5.4-8-11V5z"/><path d="m8.4 11.9 2.5 2.5 4.8-5"/></symbol>
  <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
@@ -135,10 +136,11 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
 <div class="shell">
 <header>
  <div class="brand"><img src="{{logo}}" alt="">Anima <b>开始使用</b></div>
- <div class="tools"><span><span class="prefix">预发布版　</span>{{version}}</span><button class="round" id="theme" type="button" aria-label="切换到深色"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg></button></div>
+ <div class="tools"><span><span class="prefix">版本　</span>{{version}}</span><button class="round" id="theme" type="button" aria-label="切换到深色"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg></button></div>
 </header>
 <nav class="tabs" aria-label="使用指南">
  <a href="#windows" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>Windows</a>
+ <a href="#dsh"><svg class="icon" aria-hidden="true"><use href="#plug"/></svg>DSH</a>
  <a href="#server"><svg class="icon" aria-hidden="true"><use href="#stack"/></svg>服务器部署</a>
  <a href="#astrbot"><svg class="icon" aria-hidden="true"><use href="#bubble"/></svg>AstrBot</a>
  <a href="#verify"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>检查文件</a>
@@ -174,15 +176,50 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
   <p>从托盘退出试用，核对来源后运行同目录的 <b>{{regular.name}}</b>。如果已装过常用版，请先下载整库备份。试用库独立存放，常用版不会自动合并其中的记录。</p>
   <p>在常用版保存一条「关于我」的偏好。选择检测到的应用，点「连接并共享」。这会先备份原有配置，再为该应用写入独立凭据。重新打开应用，在新对话里发送下面的话。</p>
   <div class="command"><code>请调用 Anima 的 recall_memory 查找我的学习偏好，只说你实际读到的内容。</code><button type="button">复制</button></div>
-  <p>回到 Anima，看引导页是否显示「已成功读到记忆」。只想给这个应用单独的记忆空间时选「仅连接」。连接 AstrBot 请走<a href="#astrbot">插件配对</a>。</p>
+  <p>回到 Anima，看引导页是否显示「已成功读到记忆」。只想给这个应用单独的记忆空间时选「仅连接」。使用 DeepSeek Harness 请看<a href="#dsh">DSH 安装</a>。连接 AstrBot 请走<a href="#astrbot">插件配对</a>。</p>
  </details>
  <details><summary>在哪里修改印象、说话习惯和项目进度？</summary>
-  <p>从「灵魂」打开「查看依据」或「修正印象」。错误的原话可以单独忽略。去「更多 → 人物与友人档案」切换人物，分别调整私聊称呼和说话方式。每个角色的观察各自保留。</p>
+  <p>在「灵魂」选择「查看相处记录」，可以修改或忽略某次解读，也能试一句话，预览不同表达。去「更多 → 人物与友人档案」切换人物，分别调整私聊称呼和说话方式。每个角色的观察各自保留。</p>
   <p>从「我的项目」查看阶段线，编辑任务的完成度、要求和下一步。交接给其他应用之前，逐一确认它们有这个项目的读写权限。</p>
  </details>
  <details><summary>怎么升级、备份或换一台电脑？</summary>
   <p>先在「更多 → 模型与备份设置」下载整库 ZIP，再退出旧版并安装新版。备份含私人记录和附件，未加密，请单独保管。升级后检查连接，旧版无凭据的连接需要重新授权。</p>
   <p>在目标桌面的同一设置页选择「从备份恢复」，核对预览后再确认。恢复会替换目标内容，不合并两个库。恢复后重新核对应用授权和模型设置。迁往服务器请看<a href="#server">服务器部署</a>。</p>
+ </details>
+</section>
+<section id="dsh" aria-labelledby="d-title">
+ <div class="intro">
+  <div>
+   <div class="eyebrow">ANIMA　/　DEEPSEEK HARNESS</div>
+   <h1 id="d-title">换个工作区，<br><span>保留各自的默契。</span></h1>
+   <p class="lead">先在 DSH 存一句偏好，开个新会话试试。想让熟悉的角色记住相处经历，再连接 Windows 或服务器上的 Anima。</p>
+   <div class="action">
+    <a class="cta" href="{{dsh.name}}" download><svg class="icon" aria-hidden="true"><use href="#down"/></svg>DSH 插件包 <small>{{dsh.label}}</small></a>
+    <a class="text" href="#windows">获取 Anima ↗</a>
+   </div>
+   <p class="note">使用本机 DSH 的网页或桌面界面。已安装「Anima 记忆」可以直接打开插件。</p>
+  </div>
+  <figure>
+   <button type="button" class="shot" aria-label="放大 DSH 插件设置"><img width="1360" height="870" src="{{dsh}}" alt="在 Anima 记忆中选择工作区，直接写入第一条偏好"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption><span>DSH · 直接用本地记忆</span><span>点图放大</span></figcaption>
+  </figure>
+ </div>
+ <div class="sheet">
+  <h2>先让它记住一句话</h2>
+  <ol class="steps">
+   <li><h3>复制插件路径</h3><p>找到 <b>{{dsh.name}}</b>，不用解压。Windows 可按住 Shift 右击，选「复制文件地址」。已装 Anima 常用版时，也能从「连接应用 → DeepSeek Harness」复制插件路径。</p></li>
+   <li><h3>在 DSH 启用</h3><p>打开「插件 → 添加插件」，粘贴完整路径并去掉两端引号。点「安装 → 立即启用」。打开「Anima 记忆」，按提示点「刷新并继续」，再回到「插件 → Anima 记忆」。</p></li>
+   <li><h3>换个会话试试</h3><p>选择工作区，在「直接用本地记忆」填入「我说收一下时，用三句话说清结果」，点「保存记忆」。在同一工作区新建会话，试着说「收一下」。</p></li>
+  </ol>
+ </div>
+ <details><summary>想带上 Anima 的角色、称呼和相处经历？</summary>
+  <p>在 Anima 常用版或服务器网页打开「连接应用 → DeepSeek Harness」，选角色和权限，生成一次性连接码。回到 DSH 对应工作区，选「连接 Anima」。在 5 分钟内粘贴连接码、核对服务地址，点「确认连接」。不要把连接码发到聊天中。</p>
+  <p>已有灵魂插件时选「只补记忆」。希望 Anima 影响表达时选「角色与记忆」。默认只读。开启写入后，前者只记明确指定的短句，后者还会记录完成对话中的用户短消息。可以在 Anima 查看、修正或忽略理解有误的记录。</p>
+  <p>连接后保持 Anima 运行。异地访问使用可从 DSH 主机访问的 HTTPS 地址或通向服务器的本机隧道。同一角色配给多个工作区时，角色记忆会共用。可以随时撤销授权，之前进入会话历史的内容由 DSH 管理。</p>
+ </details>
+ <details><summary>只有 DSH，已有其他插件，或找不到入口？</summary>
+  <p>单独使用「工作区记忆」无需安装 Anima。授权内容可能随上下文交给 DSH 使用的模型。不要保存密钥或私人资料。只有勾选写入后，聊天中说「请记住」才会新增偏好。</p>
+  <p>在可信插件源中可以搜索「Anima 记忆」，核对包名 <code>dsh-anima-memory</code>。未收录时直接用随包文件。旧版找不到「发现」时，在「插件 → 已安装 → 实验性插件」里启用「自定义插件索引」。插件需要由工作区所有者在本机管理。</p>
  </details>
 </section>
 <section id="server" aria-labelledby="s-title">
@@ -279,9 +316,9 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
   <a href="SHA256SUMS.txt" download>保存完整校验清单 ↓</a>
  </div>
  <label class="drop" for="picker">
-  <input class="sr-only" id="picker" type="file" multiple accept=".zip,.exe">
+  <input class="sr-only" id="picker" type="file" multiple accept=".zip,.exe,.tgz">
   <svg class="icon" aria-hidden="true"><use href="#shield"/></svg><strong>点击选择文件，或拖到这里</strong>
-  <p class="note">最多同时核对 5 份文件 · SHA-256</p>
+  <p class="note">最多同时核对 6 份文件 · SHA-256</p>
  </label>
  <div class="report" id="report" role="status" aria-live="polite" aria-atomic="true"></div>
  <div class="files sheet">
@@ -296,6 +333,7 @@ dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #a
    <label><input type="checkbox">在「我的项目」查看起点、当前阶段和终点，将任务交给获授权的应用。</label>
    <label><input type="checkbox">在单独的测试库里备份、恢复，核对附件与任务，旧令牌应失效。</label>
    <label><input type="checkbox">配对服务器后锁定标签页，原配对码不能再次使用。</label>
+   <label><input type="checkbox">在 DSH 新会话核对「直接用本地记忆」，并检查默认只读。</label>
    <label><input type="checkbox">用虚构或已获同意的私聊核对机器人回执，撤销后不再有新增记录。</label>
   </div>
   <p class="note">勾选只在当前页面有效。测试升级和恢复请使用独立环境，保护日常数据。</p>
@@ -311,7 +349,7 @@ const all=selector=>Array.from(document.querySelectorAll(selector))
 const id=key=>document.getElementById(key)
 const sections=all("main>section")
 const entries={{manifest}}
-const names={preview:"Windows 试用",regular:"Windows 常用版",offline:"Linux 离线包",source:"服务器源码包",plugin:"AstrBot 安装包"}
+const names={preview:"Windows 试用",regular:"Windows 常用版",offline:"Linux 离线包",source:"服务器源码包",dsh:"DSH 插件包",plugin:"AstrBot 安装包"}
 function show(){
   const section=sections.find(item=>item.id===location.hash.slice(1))||sections[0]
   for(const entry of sections)entry.hidden=entry!==section
@@ -401,7 +439,7 @@ async function check(selected){
     return
   }
   if(!selected.length||selected.length>files.length){
-    add(report,'p','请一次选 1 至 5 个随包文件。','bad')
+    add(report,'p','请一次选 1 至 6 个随包文件。','bad')
     return
   }
   for(const file of selected){

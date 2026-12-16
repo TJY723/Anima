@@ -39,17 +39,17 @@ async function checkLayout(page, width, section) {
 async function checkFiles(page, dir) {
   const names = await page.locator("#manifest a").evaluateAll(links => links.map(node => node.getAttribute("href")))
   const links = await page.locator("a[download]").evaluateAll(nodes => nodes.map(node => node.getAttribute("href")))
-  assert.equal(names.length, 5)
-  assert.equal(new Set(names).size, 5)
+  assert.equal(names.length, 6)
+  assert.equal(new Set(names).size, 6)
   for (const name of links) {
-    assert.ok(/^[\w.-]+\.(?:exe|zip|txt)$/.test(name))
+    assert.ok(/^[\w.-]+\.(?:exe|zip|txt|tgz)$/.test(name))
     assert.ok(names.includes(name) || name === "SHA256SUMS.txt")
     assert.ok(fs.lstatSync(path.join(dir, name)).isFile())
   }
   const picker = page.locator("#picker")
   await picker.setInputFiles(names.map(name => path.join(dir, name)))
-  await page.locator(".report .ok").nth(4).waitFor({timeout: 45000})
-  assert.equal(await page.locator(".report .ok").count(), 5)
+  await page.locator(".report .ok").nth(5).waitFor({timeout: 45000})
+  assert.equal(await page.locator(".report .ok").count(), 6)
 
   const make = (name, buffer) => ({ name, buffer, mimeType: "application/zip" })
   const plugin = names.find(name => name.startsWith("astrbot_"))
@@ -63,8 +63,8 @@ async function checkFiles(page, dir) {
   await page.locator("#report .bad").nth(3).waitFor()
   const report = await page.locator("#report").innerText()
   for (const message of ["大小", "文件名不同", "内容不一致", "不在本版"]) assert.ok(report.includes(message))
-  await picker.setInputFiles(Array.from({length: 6}, (_, i) => make("file" + i, Buffer.alloc(20))))
-  assert.ok((await page.locator("#report").innerText()).includes("1 至 5"))
+  await picker.setInputFiles(Array.from({length: 7}, (_, i) => make("file" + i, Buffer.alloc(20))))
+  assert.ok((await page.locator("#report").innerText()).includes("1 至 6"))
 }
 
 async function checkCopy(page) {
@@ -100,14 +100,14 @@ async function run(dir) {
     for (const width of [1280, 920, 768, 740, 550, 420, 390, 375, 360, 320]) {
       await page.setViewportSize({width, height: width > 740 ? 890 : 812})
       if (width === 740) await page.locator("#theme").click()
-      for (const section of ["windows", "server", "astrbot", "verify"]) {
+      for (const section of ["windows", "dsh", "server", "astrbot", "verify"]) {
         await checkLayout(page, width, section)
       }
     }
     await checkFiles(page, dir)
     await checkCopy(page)
     assert.deepEqual(errors, [])
-    console.log("PASS 40 layouts, zoom, navigation, file hashes, corrupted input, copy fallback and offline mode")
+    console.log("PASS 50 layouts, zoom, navigation, file hashes, corrupted input, copy fallback and offline mode")
   } finally {
     await browser.close()
   }

@@ -266,6 +266,7 @@ class ArchiveService:
             if row:
                 extra["relationship"] = {
                     "voice": json.loads(row["voice_json"]), "paused": bool(row["paused"]),
+                    "disposition": row["disposition"],
                     "muted": json.loads(row["muted_json"]), "impression": row["impression"], "attitude": row["attitude"],
                 }
             extra["history"] = soul.get("affect_history") or []
@@ -457,7 +458,7 @@ class ArchiveService:
 
         if relation is not None:
             change = Correction(revision=0, **relation)
-            if change.source_id:
+            if change.source_id or change.reading:
                 raise PolicyViolation("档案包不得引用本地消息")
             RelationshipService(self.db).edit(self.owner_id, new_id, change)
 

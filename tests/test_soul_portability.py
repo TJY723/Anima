@@ -115,3 +115,15 @@ def test_corrupt_soul_import_never_creates_partial_principals(source, tmp_path, 
             dest.archive.import_soul_bundle(rewritten.getvalue())
         assert dest.stats()["souls"] == dest.stats()["memories"] == 0
         assert not dest.db.query("SELECT * FROM grants")
+
+
+
+def test_expression_override_only_travels_in_a_private_profile(source, tmp_path):
+    core, sid, _ = source
+    core.relationships.edit(core.owner_id, sid, Correction(revision=1, disposition="playful"))
+    with Anima.open(tmp_path / "recipient") as dest:
+        for mode, wanted in (("private_full", "playful"), ("share_sanitized", "auto")):
+            packet = core.archive.export_soul_bundle(sid, mode=mode)
+            new = dest.archive.import_soul_bundle(packet)["soul_id"]
+            state = dest.relationships.get(dest.owner_id, new)["feelings"]
+            assert state["setting"] == wanted and state["timeline"] == []

@@ -9,6 +9,13 @@
 !deploy/container.py
 !deploy/pair.py
 !deploy/restore.py
+!adapters/dsh/package.json
+!adapters/dsh/index.js
+!adapters/dsh/bridge.js
+!adapters/dsh/client.js
+!adapters/dsh/cordis.patch.yml
+!adapters/dsh/LICENSE
+!adapters/dsh/README.md
 !webui/index.html
 !webui/vite.config.ts
 !webui/tsconfig.json

@@ -27,6 +27,13 @@ WORKDIR /opt/anima
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project --extra server --no-build
 
+# Build the exact same dependency-free, allowlisted archive as the desktop.
+FROM base AS dsh
+WORKDIR /build
+COPY adapters/dsh/ ./adapter/
+COPY src/anima/server/dsh_package.py ./
+RUN python -I -B dsh_package.py adapter /plugin
+
 FROM base AS production
 LABEL org.opencontainers.image.title="Anima" org.opencontainers.image.licenses="Apache-2.0"
 ENV PATH="/opt/anima/.venv/bin:$PATH" PYTHONPATH="/opt/anima" \
@@ -35,6 +42,7 @@ WORKDIR /opt/anima
 RUN mkdir /data /run/anima && chown 10001:10001 /data /run/anima && chmod 700 /data /run/anima
 COPY --from=deps /opt/anima/.venv ./.venv
 COPY src/anima/ ./anima/
+COPY --from=dsh /plugin/*.tgz ./anima/server/
 COPY --from=ui /build/src/anima/server/webui ./anima/server/webui
 COPY --from=ui /notices ./licenses/web
 COPY LICENSE NOTICE.md ./

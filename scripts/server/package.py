@@ -19,6 +19,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BOT = "adapters/astrbot/astrbot_plugin_anima"
 INPUTS = (
+    "adapters/dsh/package.json",
+    "adapters/dsh/index.js",
+    "adapters/dsh/bridge.js",
+    "adapters/dsh/client.js",
+    "adapters/dsh/cordis.patch.yml",
+    "adapters/dsh/LICENSE",
+    "adapters/dsh/README.md",
     "Dockerfile",
     ".dockerignore",
     "compose.yaml",
@@ -43,7 +50,7 @@ INPUTS = (
     f"{BOT}/README.md",
 )
 BUILD = b"    build:\n      context: .\n      target: production\n"
-BAD = re.compile(rb"(?:anb_|abp_|anm_|sk-)[A-Za-z0-9_-]{24,}|[A-Za-z]:[/\\]Users[/\\]|BEGIN [A-Z ]*PRIVATE KEY")
+BAD = re.compile(rb"(?:anb_|abp_|anm_|adp_|adh_|sk-)[A-Za-z0-9_-]{24,}|[A-Za-z]:[/\\]Users[/\\]|BEGIN [A-Z ]*PRIVATE KEY")
 
 
 def digest(path: Path) -> str:

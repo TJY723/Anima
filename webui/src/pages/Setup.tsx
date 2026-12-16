@@ -8,6 +8,7 @@ import { useApp } from "../store";
 import { checkedMemory, connectionState, startStep, type Progress } from "../lib/setup";
 import { LiveProgress, MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
+import { DeepSeekHarness } from "./DeepSeekHarness";
 
 const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
 const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
@@ -46,6 +47,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     setBusy(""); connecting(false);
   };
   return <>
+    {!overview.preview_mode && <DeepSeekHarness compact/>}
     <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
       {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
     {apps?.some(v => !v.infused) && <p className="start-tip">
@@ -132,7 +134,7 @@ function Result({ apps, change, data, error, savedId }: { apps: string[]; savedI
       }}>{prompt}<Copy size={16}/></button>
     </> : <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
       "试用数据已与日常库分开。下次从试用入口打开，记录仍在。" :
-      overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 AstrBot 或其他应用</button></> :
+      overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 DSH、AstrBot 或其他应用</button></> :
       <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
     {!overview.preview_mode && !overview.remote_mode && !apps.length && savedId && <LocalCheck savedId={savedId}/>}
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>

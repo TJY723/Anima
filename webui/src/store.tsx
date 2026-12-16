@@ -17,7 +17,7 @@ export type Route =
   | { page: "dream" }
   | { page: "characters" }
   | { page: "character"; id: string }
-  | { page: "vessels"; astrbot?: boolean }
+  | { page: "vessels"; astrbot?: boolean; dsh?: boolean }
   | { page: "recall" }
   | { page: "timeline"; id?: string; eventId?: string }
   | { page: "import" }
@@ -48,7 +48,7 @@ function parse(): Route {
     case "people": return { page: "people", soulId: a, personId: b };
     case "projects": return projectRoute(a, b);
     case "characters": return a ? { page: "character", id: a } : { page: "characters" };
-    case "vessels": case "connect": case "agents": return { page: "vessels", astrbot: a === "astrbot" };
+    case "vessels": case "connect": case "agents": return { page: "vessels", astrbot: a === "astrbot", dsh: a === "dsh" };
     case "recall": return { page: "recall" };
     case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };

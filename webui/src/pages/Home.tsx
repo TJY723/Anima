@@ -1288,6 +1288,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                           <SelectItem value="qq">QQ</SelectItem>
                           <SelectItem value="wechat">微信</SelectItem>
                           <SelectItem value="sillytavern">SillyTavern</SelectItem>
+                          <SelectItem value="dsh">DeepSeek Harness</SelectItem>
                           <SelectItem value="astrbot">AstrBot</SelectItem>
                           <SelectItem value="claude-code">Claude Code</SelectItem>
                           <SelectItem value="mcp">MCP</SelectItem>

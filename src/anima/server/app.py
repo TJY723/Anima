@@ -54,6 +54,7 @@ from anima.core.services.relationships import Correction, StylePreview
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
+from anima.server import dsh_package
 from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
@@ -641,6 +642,23 @@ def create_app(
 
     # ---------- DeepSeek Harness. Pairing is separate from ordinary app and AstrBot tokens.
     harness = dsh.DshLinks(jr)
+
+    @app.get("/api/dsh/package")
+    def dsh_package_info():
+        try:
+            return dsh_package.metadata(local=not allow_remote)
+        except (ValueError, OSError, KeyError) as exc:
+            raise NotFound("当前安装缺少 DSH 插件，请从同版本发行包中获取。") from exc
+
+    @app.get("/api/dsh/package/download")
+    def dsh_package_download():
+        try:
+            data, _ = dsh_package.artifact()
+        except (ValueError, OSError, KeyError) as exc:
+            raise NotFound("当前安装缺少 DSH 插件，请从同版本发行包中获取。") from exc
+        return Response(data, media_type="application/gzip", headers={
+            "Content-Disposition": f'attachment; filename="{dsh_package.FILENAME}"',
+        })
 
     @app.get("/api/dsh/links")
     def dsh_links():

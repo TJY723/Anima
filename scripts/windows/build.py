@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -102,6 +103,8 @@ def pack(tmp: Path, zip_path: Path):
             if file.name in {"direct_url.json", "RECORD", "uv_cache.json"}:
                 continue
             z.write(file, "runtime/packages/" + rel.as_posix())
+        adapter = runpy.run_path(str(ROOT / "src/anima/server/dsh_package.py"))
+        z.writestr("runtime/anima/server/" + adapter["FILENAME"], adapter["build"](ROOT / "adapters/dsh"))
         # Ship only selected code and freshly built assets, never a checkout or the user's data.
         files = (list((ROOT / "src/anima").rglob("*.py")) + list((ROOT / "src/anima/core/schema").glob("*.sql"))
                  + list(UI.rglob("*")))

@@ -28,6 +28,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/anima"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"adapters/dsh/package.json" = "anima/server/dsh_sources/package.json"
+"adapters/dsh/index.js" = "anima/server/dsh_sources/index.js"
+"adapters/dsh/bridge.js" = "anima/server/dsh_sources/bridge.js"
+"adapters/dsh/client.js" = "anima/server/dsh_sources/client.js"
+"adapters/dsh/cordis.patch.yml" = "anima/server/dsh_sources/cordis.patch.yml"
+"adapters/dsh/LICENSE" = "anima/server/dsh_sources/LICENSE"
+"adapters/dsh/README.md" = "anima/server/dsh_sources/README.md"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["adapters/astrbot"]

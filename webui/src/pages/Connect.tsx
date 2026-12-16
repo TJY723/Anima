@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult } from "../api";
 import { AstrBotPanel } from "./AstrBot";
+import { DeepSeekHarness } from "./DeepSeekHarness";
 import { CapsulePicker } from "../components/CapsulePicker";
 import { useProgress } from "../components/MemoryProgress";
 import { connectionState } from "../lib/setup";
@@ -251,6 +252,7 @@ export default function Connect() {
       }
     >
       <ErrorNote error={act.error} />
+      {!overview.preview_mode && <DeepSeekHarness/>}
       {!overview.preview_mode && <AstrBotPanel legacy={vessels.some(v => v.id === "astrbot" && v.infused)}/>}
 
       {issued?.token && (

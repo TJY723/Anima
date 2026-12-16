@@ -146,6 +146,14 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
                 )
             return _select(thread["cause"], style, prior=True)
         if reason == "care":
+            if thread["inferred"]:
+                return _select(
+                    "care",
+                    style,
+                    text="上次可能有些不容易。只作一种猜测，温和接话，别替对方下定论，也别打听细节。",
+                    why="上次的语气可能有些沉重，这个理解还没有经过本人确认。",
+                    example="回来啦，今天想随便聊聊吗？",
+                )
             if active == "loss" or thread["cause"] == "loss":
                 return _select("loss", style, prior=True, example="嗯，我在。今天想安静待会儿也行。")
             if not explicit and any(_AGAIN.search(reply) for reply in recent):
@@ -190,6 +198,10 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
         "boundary",
         "uncertain",
     }:
+        if state["inferred"]:
+            return _select(
+                active, style, text="先前的语气可能值得留意，别当成已确认的事实。" + SIGNALS[active].direction
+            )
         return _select(active, style, prior=True)
     return Direction()
 

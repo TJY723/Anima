@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from anima.core.db import Database
 from anima.core.errors import NotFound
-from anima.core.services.appraisal import SIGNALS, appraise
+from anima.core.services.appraisal import SIGNALS, appraise, eligible_text
 
 Disposition = Literal["auto", "balanced", "gentle", "frank", "calm", "playful"]
 HOUR = 3_600_000
@@ -112,14 +112,19 @@ def observe_moment(c: sqlite3.Connection, person: str, soul: str, event_id: str)
         return
     text = src["content"]
     kind = appraise(text)
-    if not kind:
-        return
     captured = _date(src["ingested_at"])
     try:
         spoken = _date(src["occurred_at"])
         if abs(spoken.year - captured.year) > 100 or spoken > captured + timedelta(minutes=5):
             return
     except (TypeError, ValueError, OverflowError):
+        return
+    if not kind:
+        if src["owner"] == person and eligible_text(text):
+            c.execute(
+                "UPDATE relationship_sources SET interpretation_ms=? WHERE event_id=?",
+                (min(_ms(spoken), _ms(captured)), event_id),
+            )
         return
     due = _due(text, spoken) if kind == "plan" else None
     c.execute(
@@ -173,6 +178,7 @@ class Thread:
     start: int
     due: int | None = None
     cause: str = ""
+    inferred: bool = False
 
     def public(self, now: int) -> dict[str, Any]:
         overdue = self.kind == "plan" and self.due is not None and self.due < now
@@ -183,11 +189,12 @@ class Thread:
             "due": _iso(self.due) if self.due is not None else None,
             "status": "overdue" if overdue else "open",
             "cause": self.cause,
+            "inferred": self.inferred,
         }
 
     def live(self, now: int) -> bool:
         days = {"space": 2, "repair": 14, "plan": 21, "care": 5}[self.kind]
-        return now - (self.due or self.start) < days * DAY
+        return now - (self.due or self.start) < (DAY if self.inferred else days * DAY)
 
 
 @dataclass
@@ -204,6 +211,7 @@ class Arc:
     topic: str = ""
     strength: float = 0
     changes: int = 0
+    inferred: bool = False
 
     def _close(self, name: str, topic: str, when: int) -> bool:
         matches = [
@@ -228,7 +236,9 @@ class Arc:
 
     def feed(self, kind: str, topic: str, at: int, due: int | None, *, inferred: bool) -> None:
         def remember(name: str, scope: str, deadline: int | None = None) -> None:
-            self.open[name, scope] = Thread(name, scope, at, deadline, kind)
+            previous = self.open.get((name, scope))
+            if not (inferred and previous and previous.live(at) and not previous.inferred):
+                self.open[name, scope] = Thread(name, scope, at, deadline, kind, inferred)
 
         if kind == "plan":
             remember("plan", topic, due)
@@ -260,9 +270,11 @@ class Arc:
         strength = {"return": 0.18, "focus": 0.45, "uncertain": 0.42, "plan": 0.75}.get(kind, 1.0)
         if inferred:
             strength *= 0.6
-        if self.current and strength < self.level(at) * 0.75:
+        important = kind in ("care", "mixed") and self.current in ("joy", "warm", "focus", "return")
+        if self.current and not important and strength < self.level(at) * 0.75:
             return
         self.changes += 1
+        self.inferred = inferred
         self.current, self.last, self.topic, self.strength = kind, at, topic, strength
 
     def level(self, now: int) -> float:
@@ -394,6 +406,7 @@ def feelings(
         "warmth": arc.warmth,
         "trust": arc.trust,
         "current": current,
+        "inferred": bool(current and arc.inferred),
         "topic": arc.topic if current else "",
         "strength": round(level, 3) if current else 0,
         "pending": pending,

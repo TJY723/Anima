@@ -30,6 +30,7 @@ from anima.core.errors import (
     PolicyViolation,
 )
 from anima.core.ids import new_id
+from anima.core.services import interpretations
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
@@ -311,6 +312,7 @@ class DreamingService:
             "merged": 0,
             "candidates": 0,
             "conflicts": 0,
+            "interpretations": 0,
             "deduped": 0,
             "tokens_in": 0,
             "tokens_out": 0,
@@ -363,6 +365,13 @@ class DreamingService:
 
                 existing = self._context_memories_for_chunk(chunk, char, agent)
                 messages = self._build_messages(sess, char, agent, chunk, existing)
+                offered = []
+                if subject and policy["quiet_mode"]:
+                    with self.db.tx() as c:
+                        offered = list(interpretations.eligible(c, subject["id"], [e["id"] for e in chunk]))
+                    if offered:
+                        messages[0]["content"] += interpretations.instruction(offered)
+                        messages[1]["content"] += "符合条件时可以附上 feelings 数组。"
                 item_refs = [e["id"] for e in chunk] + [m["id"] for m in existing]
                 try:
                     parsed, call_res = self.gateway.chat_json(
@@ -399,6 +408,13 @@ class DreamingService:
                             stats=chunk_stats,
                         )
 
+                        if subject and offered:
+                            current = self.gateway.get_policy()
+                            if current["quiet_mode"] and not current["paused"]:
+                                chunk_stats["interpretations"] += interpretations.apply(
+                                    c, subject["id"], offered, parsed.get("feelings"), chg_id,
+                                    max(float(current["auto_admit_confidence"]), float(policy["auto_admit_confidence"])),
+                                )
                         max_rowid = max(int(e["_rowid"]) for e in chunk)
                         last_evt_id = chunk[-1]["id"]
                         c.execute(
@@ -458,8 +474,7 @@ class DreamingService:
                 self.souls.apply_decay()
             except Exception:
                 pass
-        # Attributed private messages are appraised once, at ingestion. Replaying the
-        # last dozen raw events here used to count old feelings on every extraction.
+        # Never replay old local appraisals when advancing an extraction watermark.
         return {"change_set_id": chg_id, "summary": summary, "stats": stats,
                 "change_set": self.get_change_set(chg_id)}
 
@@ -906,6 +921,8 @@ class DreamingService:
             parts.append(f"合并更新 {stats['merged']} 条")
         if stats["candidates"]:
             parts.append(f"{stats['candidates']} 条待你决定")
+        if stats.get("interpretations"):
+            parts.append(f"补充 {stats['interpretations']} 条相处解读")
         if not (stats["created"] or stats["merged"] or stats["candidates"]):
             parts.append("没有需要新增的长期记忆")
         summary = "，".join(parts)
@@ -1054,7 +1071,7 @@ class DreamingService:
             raise NotFound(change_set_id)
         if row["reverted_at"]:
             return {"reverted": False, "already_reverted": True, "deleted_memories": 0,
-                    "restored_memories": 0, "reverted_candidates": 0, "skipped_user_modified": 0}
+                    "restored_memories": 0, "reverted_candidates": 0, "skipped_user_modified": 0, "reverted_interpretations": 0}
 
         items = self.db.query(
             "SELECT * FROM change_set_items WHERE change_set_id=? ORDER BY rowid DESC", (change_set_id,)
@@ -1124,6 +1141,8 @@ class DreamingService:
         # Rewind session watermarks if no newer dreaming pass has advanced them further.
         stats = json.loads(row["stats_json"] or "{}")
         with self.db.tx() as c:
+            removed, kept = interpretations.revert(c, change_set_id)
+            skipped_modified += kept
             for sid, old_rowid in wm_before.items():
                 # Only rewind if this change_set actually read events in sid and no un-reverted later change_set touched it.
                 later = c.execute(
@@ -1153,6 +1172,7 @@ class DreamingService:
             "reverted_candidates": reverted_candidates,
             "skipped_user_modified": skipped_modified,
             "previous_stats": stats,
+            "reverted_interpretations": removed,
         }
 
 

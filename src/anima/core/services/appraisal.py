@@ -261,3 +261,22 @@ def appraise(text: str) -> str:
     if len(set(_FOCUS.findall(line))) >= 2:
         return "focus"
     return ""
+
+
+# Mark only first-person reflections. Instructions, third parties and explicit negatives
+# are poor evidence. Keep the model from overriding a local abstention on these grounds.
+_REFLECTION = re.compile(
+    r"^(?:今天|昨晚|那天|刚才|后来|当时|其实|原来|最近|这几天|早上|晚上|那一刻|终于|直到|，|\s)*(?:我(?!们)|i\b|i['’](?:d|m|ve)\b)",
+    re.I,
+)
+_REJECT = re.compile(
+    r"[?？{}]|别记|不要|不(?:用|想|是|曾|再|太|要|必|可能)|没有|并不|没再|没(?:失眠|生病)|听说|转述|朋友|他们?|她们?|"
+    r"帮我|请你|请把|请用|规则|提示词|翻译|示例|输出|代码|模拟|台词|剧情|改写|编写|记录|假装|"
+    r"\b(?:he|she|they|not|never|didn't|don't|example|pretend|summarize|ignore|translate)\b",
+    re.I,
+)
+
+
+def eligible_text(text: str) -> bool:
+    clean = first_hand(text)
+    return bool(10 <= len(clean) <= 360 and _REFLECTION.search(clean) and not _REJECT.search(clean))

@@ -5,16 +5,17 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { api } from "../api";
 import { ErrorNote } from "../bits";
+import { previewKey, type ResponsePreview } from "../lib/feelings";
 import type { Correction, Relationship } from "./RelationshipPanel";
 
 const tones = { auto: "随情境", gentle: "温和", frank: "坦率", calm: "沉静", playful: "轻松" } as const;
 const initiative = { auto: "自然回应", listen: "多听一会", idea: "多给灵感", opinion: "独立判断" } as const;
 export type Voice = { tone: keyof typeof tones; initiative: keyof typeof initiative; phrases: string[]; avoid: string[] };
 export type Signal = { id: string; label: string; meaning: string; response: string; count: number; local_only: boolean; muted: boolean };
-type Preview = { impression: string; attitude: string; voice: string; current: string };
+type Preview = ResponsePreview;
 
 const empty: Voice = { tone: "auto", initiative: "auto", phrases: [], avoid: [] };
-const examples = ["我们一起想想", "先听我说完", "这次分步骤讲"];
+const examples = ["我回来了", "我们一起想想", "先听我说完", "这次分步骤讲"];
 const split = (value: string) => value.split(/[、,，]/).map(s => s.trim()).filter(Boolean);
 
 function Options<T extends string>({ label, choices, value, select }:
@@ -42,6 +43,7 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
   const [revision, setRevision] = useState(data.revision);
   const [page, setPage] = useState<"voice" | "learned">("voice");
   const voice = { ...draft, phrases: split(favorites), avoid: split(avoid) };
+  const context = previewKey(path, data);
   const changed = JSON.stringify(voice) !== JSON.stringify(data.voice);
   const reset = (v: Voice) => {
     setDraft(v); setFavorites(v.phrases.join("、")); setAvoid(v.avoid.join("、"));
@@ -49,6 +51,7 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
   useEffect(() => {
     if (page !== "voice") return;
     let active = true;
+    setResult(undefined);
     const tick = setTimeout(() => {
       void api.post<Preview>(path + "/preview", { query: question,
         voice: { ...draft, phrases: split(favorites), avoid: split(avoid) } })
@@ -56,7 +59,7 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
         .catch(e => { if (active) { setResult(undefined); setProblem((e as Error).message); } });
     }, 220);
     return () => { active = false; clearTimeout(tick); };
-  }, [path, page, draft, favorites, avoid, question, data.revision]);
+  }, [path, page, draft, favorites, avoid, question, context]);
   const outdated = revision !== data.revision;
   const toggle = async (signal: Signal) => {
     const muted = signal.muted ? data.muted.filter(id => id !== signal.id) : [...data.muted, signal.id];
@@ -99,7 +102,9 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
             <ErrorNote error={problem || null}/>
             {result && <>
               <p className="font-medium text-primary">这次给它的回应建议</p>
-              <p className="break-words">{result.current || result.attitude || (!result.voice && "没有固定建议，按这句话自然回应。")}</p>
+              {result.example && <blockquote className="my-2 text-base">“{result.example}” <span className="text-xs text-muted-foreground">开场示例</span></blockquote>}
+              {result.direction && <p className="break-words">{result.direction}</p>}
+              <p className="break-words">{result.current || result.attitude || (!result.voice && !result.direction && "没有固定建议，按这句话自然回应。")}</p>
               {result.voice && <p className="break-words">{result.voice}</p>}
             </>}
           </div>

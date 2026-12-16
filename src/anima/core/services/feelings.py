@@ -211,7 +211,7 @@ class Arc:
     last: int = 0
     topic: str = ""
     strength: float = 0
-    changes: int = 0
+    trajectory: list[tuple[str, int]] = field(default_factory=list)
     inferred: bool = False
 
     def _close(self, name: str, topic: str, when: int) -> bool:
@@ -274,7 +274,9 @@ class Arc:
         important = kind in ("care", "mixed") and self.current in ("joy", "warm", "focus", "return")
         if self.current and not important and strength < self.level(at) * 0.75:
             return
-        self.changes += 1
+        mood = SIGNALS[kind].mood
+        if not self.trajectory or self.trajectory[-1][0] != mood:
+            self.trajectory = [*self.trajectory[-3:], (mood, at)]
         self.inferred = inferred
         self.current, self.last, self.topic, self.strength = kind, at, topic, strength
 
@@ -436,6 +438,7 @@ def feelings(
         _replay(db, arc, person, soul, clock, cursor)
     history = moment_page(db, person, soul, clock, cursor) if detail and enabled else {"timeline": [], "more": False}
     if detail:
+        history["trajectory"] = [{"mood": mood, "at": _iso(at)} for mood, at in arc.trajectory]
         history["choices"] = {k: {"label": v.label, "mood": v.mood} for k, v in SIGNALS.items()}
     level = arc.level(clock)
     current = arc.current if level >= 0.12 else ""

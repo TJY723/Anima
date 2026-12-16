@@ -70,3 +70,19 @@ def test_earlier_records_are_owner_only_and_use_a_stable_cursor_even_after_anoth
     updated = client.get(earlier, params={"before": second["timeline"][-1]["id"]}).json()
     assert updated["timeline"][-1]["ignored"]
     assert client.get(earlier, params={"before": last}).json()["revision"] == view["revision"] + 1
+
+
+def test_private_mood_path_tracks_only_actual_changes_including_after_reinterpretation(scene):
+    _, _, record, client, path = scene
+    record("我今天又没睡好。", "我回来了。", "我又回来了。")
+    view = client.get(path).json()
+    before = view["feelings"]
+    assert [p["mood"] for p in before["trajectory"]] == ["挂念"]
+    assert len(before["timeline"]) == 3
+    assert all(set(p) == {"mood", "at"} for p in before["trajectory"])
+    record("我们和好了。", "我考上了。", "我考上了，太好了！")
+    after = client.get(path).json()["feelings"]
+    assert [p["mood"] for p in after["trajectory"]] == ["挂念", "释然", "愉悦"]
+    entry = next(e for e in after["timeline"] if e["kind"] == "repair")
+    edited = client.patch(path, json={"revision": 0, "reading": {"id": entry["id"], "kind": "ignore"}})
+    assert [p["mood"] for p in edited.json()["feelings"]["trajectory"]] == ["挂念", "愉悦"]

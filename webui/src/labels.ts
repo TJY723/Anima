@@ -32,6 +32,7 @@ export const PLATFORM: Record<string, string> = {
   discord: "Discord",
   mcp: "MCP",
   astrbot: "AstrBot",
+  dsh: "DeepSeek Harness",
   sillytavern: "SillyTavern",
   chatgpt: "ChatGPT",
   "claude-code": "Claude Code",
@@ -91,7 +92,8 @@ export function fmtRel(iso: string | null | undefined): string {
 }
 export const fmtSize = (b: number) => (b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
-export const MOOD_PRESETS = ["平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈"] as const;
+export const MOOD_PRESETS = ["平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈",
+  "心疼", "愧疚", "克制", "动容", "释然", "期待", "体谅", "失落", "安心", "在意"] as const;
 
 export function clarityStateOf(m: Pick<Memory, "pinned" | "activation" | "clarity_state">): "pinned" | "vivid" | "fading" | "dormant" {
   if (m.clarity_state) return m.clarity_state;

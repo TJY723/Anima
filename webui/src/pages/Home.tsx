@@ -829,14 +829,9 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                   <section className="surface-card rounded-2xl border px-5 py-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <Heart className="size-4 text-[#c78d42] dark:text-[#e6c286]" />
+                        <img src="/anima-small.svg" alt="" className="soul-mark size-6" />
                         <span className="text-[15px] font-semibold text-foreground">此刻状态</span>
-                        <Tag color="orange">{soul.affect.mood}</Tag>
-                        <span className="text-[13px] text-muted-foreground">
-                          亲近 <strong className="font-medium tabular-nums text-foreground">{Math.round(soul.affect.warmth * 100)}%</strong>
-                          <span className="mx-1.5 text-faint">·</span>
-                          信任 <strong className="font-medium tabular-nums text-foreground">{Math.round(soul.affect.trust * 100)}%</strong>
-                        </span>
+                        <Tag color="blue">{soul.affect.mood}</Tag>
                         {soul.affect.locked && (
                           <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
                             <Lock className="size-3" />已锁定
@@ -845,7 +840,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Button size="sm" variant="ghost" className="h-7 text-[12px]" onClick={() => setShowAffectHistory((v) => !v)}>
-                          <History className="size-3" />演化记录 ({soul.affect_history?.length ?? 0})
+                          <History className="size-3" />校准记录 ({soul.affect_history?.length ?? 0})
                         </Button>
                         <Button size="sm" variant="outline" className="h-7 text-[12px]" onClick={() => setEditingAffect((v) => !v)}>
                           校准
@@ -860,7 +855,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                           {soul.affect.impression || "再多聊几次后，这里会自动形成 TA 对你的专属印象。"}
                         </span>
                         <button className="mt-1 block text-xs text-primary hover:underline" onClick={() => go("people/" + soul.id)}>
-                          私聊优先参考「人物」中的印象与态度 →
+                          查看人物、相处记录与心境变化 →
                         </button>
                       </div>
                       {soul.affect.mood_note && (
@@ -873,6 +868,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
 
                     {editingAffect && (
                       <div className="mt-3 rounded-xl border bg-muted/40 p-4">
+                        <p className="mb-3 text-sm leading-6 text-muted-foreground">这里的参数用于调整角色表现。保存会以此刻为新起点，旧记录仍然可查。只想纠正一句话时，请到「相处记录」。</p>
                         <div className="grid gap-3 md:grid-cols-3">
                           <label className="text-[12.5px]">
                             <span className="text-muted-foreground">当前心情</span>

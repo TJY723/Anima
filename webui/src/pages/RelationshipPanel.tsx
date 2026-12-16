@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { FeelingJournal, FeelingSummary } from "./FeelingJournal";
+import { cardText, type Disposition, type Feelings } from "../lib/feelings";
 import { VoiceStudio, type Signal, type Voice } from "./VoiceStudio";
 import { Waves, ChevronLeft, ChevronRight, MessagesSquare, PencilLine, Quote, CirclePause, CirclePlay, Feather, HeartHandshake, History, Pencil, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,11 +20,13 @@ type Key = typeof fields[number]["key"];
 type Overrides = Record<Key, string | null>;
 type Source = { id: string; session_id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
 export type Relationship = {
-  revision: number; paused: boolean; messages: number;
+  revision: number; paused: boolean; messages: number; feelings: Feelings;
   voice: Voice; muted: string[]; signals: Signal[];
   manual: Overrides; automatic: Record<Key, string>; evidence: Source[];
 };
-export type Correction = Partial<Overrides> & { voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
+export type Correction = Partial<Overrides> & {
+  disposition?: Disposition; reading?: { id: string; kind: string };
+  voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
 export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "aside"; chat?: () => void }) {
   const [data, setData] = useState<Relationship>();
@@ -71,18 +75,20 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
   const { go } = useApp();
   const [sources, setSources] = useState(false);
   const [voice, setVoice] = useState(false);
+  const [journal, setJournal] = useState(false);
+  const openJournal = () => { clearError(); setJournal(true); };
   const speak = () => { clearError(); setVoice(true); };
   const change = (key: Key, value: string | null) => {
     if (draft) setDraft({ ...draft, values: { ...draft.values, [key]: value } });
   };
   const evidence = <div className="space-y-3 py-4 text-sm">
-        <p className="leading-6 text-muted-foreground">本地规则参考最近 60 条可用私聊。相同线索至少出现两次，口头习惯至少出现三次。判断有偏差时可以忽略单条依据，原对话会保留。</p>
+        <p className="leading-6 text-muted-foreground">本地规则参考最近 60 条可用私聊。相同线索至少出现两次，口头习惯至少出现三次。判断有偏差时可以忽略整条原话。它也会退出心境判断，原对话会保留。</p>
         {data.evidence.map(item => <div key={item.id} className="border-l-2 border-primary/30 pl-3">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs text-muted-foreground">{item.label} · {PLATFORM[item.platform] ?? item.platform} · {item.time_estimated ? "原文无日期" : fmtTime(item.at)}</span>
             <Button variant="outline" size="xs" disabled={busy}
               onClick={() => void save({ source_id: item.id, excluded: !item.excluded }, data.revision)}>
-              {item.excluded ? "重新采用" : "忽略这条"}
+              {item.excluded ? "重新采用" : "忽略原话"}
             </Button>
           </div>
           <p className="mt-1 break-all leading-6">{item.excerpt}</p>
@@ -95,7 +101,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
   const edit = () => { clearError(); setDraft({ values: data.manual, original: data.manual, revision: data.revision }); };
   return <section className={featured === "aside" ? "aside-impression" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
-      <Impression speak={speak} compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
+      <Impression journal={openJournal} speak={speak} compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
       <Dialog open={sources} onOpenChange={setSources}>
         <DialogContent className="max-h-[88dvh] overflow-auto bg-card sm:max-w-xl">
           <DialogTitle>印象依据</DialogTitle>
@@ -125,6 +131,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
       </Button>
     </div>
     <div className="divide-y px-5">
+      <FeelingSummary compact state={data.feelings} open={openJournal}/>
       {data.messages === 0 && !data.paused && <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm leading-6 text-muted-foreground">
         {chat ? <><span>私聊时打开「保存本次对话」，就能从相处中慢慢了解你。</span>
           <Button size="sm" variant="outline" onClick={chat}>去试聊</Button></>
@@ -162,6 +169,8 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
       {sources && evidence}
     </div>
     </>}
+    {journal && <FeelingJournal data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
+      close={() => { setJournal(false); clearError(); }}/>}
     {voice && <VoiceStudio data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
       close={() => { setVoice(false); clearError(); }} />}
     <Dialog open={!!draft} onOpenChange={show => { if (!show && !busy) { setDraft(undefined); clearError(); } }}>
@@ -204,12 +213,16 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
 }
 
 
-function Impression({ data, soul, edit, inspect, chat, busy, compact, speak }: {
-  speak: () => void; compact: boolean;
+function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, journal }: {
+  speak: () => void; compact: boolean; journal: () => void;
   data: Relationship; soul: string; edit: () => void; inspect: () => void; chat?: () => void; busy: boolean;
 }) {
   const Heading = compact ? "h2" : "h1";
   const [position, setPosition] = useState(0);
+  const [showQuotes, setShowQuotes] = useState(false);
+  const state = data.feelings;
+  const intro = cardText(state);
+  const hasState = state.enabled && (state.last_at || state.locked || state.pending || state.timeline.length);
   const quotes = data.evidence.filter(e => !e.excluded);
   const i = Math.min(position, Math.max(0, quotes.length - 1));
   const current = quotes[i];
@@ -222,22 +235,28 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak }: {
   return <div className="soul-hero">
     <div className="impression">
       <div className="eyebrow"><Feather /><strong className="truncate">{soul} 眼中的我</strong>
-        <span>{data.paused ? "已暂停学习" : manual ? "已手动修正" : title ? "来自日常相处" : "正在了解"}</span></div>
+        <span>{data.paused ? "已暂停学习" : manual ? "已手动修正" : title ? "来自日常相处" : hasState ? intro.status : "正在了解"}</span></div>
       <Heading className={title.length > 40 ? "long-title" : undefined}>
         {featured ? <>{title.slice(0, start)}<em>{fragment}</em>{title.slice(start + fragment.length)}</>
-          : title || (data.manual.impression === "" ? "印象已隐藏" : "我们还在慢慢熟悉。")}
+          : title || (data.manual.impression === "" ? "印象已隐藏" : hasState ? intro.title : "我们还在慢慢熟悉。")}
       </Heading>
       {reply && <p>{reply}</p>}
       {!reply && data.manual.attitude === null && !data.paused &&
-        <p>保存私聊后，反复提到的偏好会逐渐形成印象。</p>}
+        <p>{hasState && !title && data.manual.impression === null ? intro.body : "保存私聊后，反复提到的偏好会逐渐形成印象。"}</p>}
+      {compact && <FeelingSummary compact state={state} open={journal}/>}
+      {data.paused && !reply && <p>已暂停学习，新的私聊不会改变相处记录。</p>}
       <div className="impression-actions">
         <button onClick={inspect}><MessagesSquare />查看依据{quotes.length > 0 && <span>{quotes.length}</span>}</button>
         <button disabled={busy} onClick={edit}><PencilLine />修正印象</button>
         <button disabled={busy} onClick={speak}><Waves />说话方式</button>
+        {!compact && current && state.enabled && <button aria-pressed={showQuotes} onClick={() => setShowQuotes(!showQuotes)}>{showQuotes ? "此刻心境" : "我的原话"}</button>}
         {chat && !current && <button onClick={chat}>去试聊</button>}
       </div>
     </div>
-    {!compact && <aside className="quotation">
+    {!compact && state.enabled && !(showQuotes && current) && <aside className="soul-feeling">
+      <FeelingSummary state={state} open={journal}/>
+    </aside>}
+    {!compact && (!state.enabled || (showQuotes && current)) && <aside className="quotation">
       <div className="quote-title"><Quote /><strong>我的原话</strong>
         {current && !current.time_estimated && <time dateTime={current.at} title={fmtTime(current.at)}>{fmtTime(current.at, false).slice(5).replace("-", " / ")}</time>}
       </div>

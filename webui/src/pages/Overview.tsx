@@ -272,10 +272,12 @@ export function OverviewPage() {
           <LockKeyhole />
           {soul?.share_global ? "当前灵魂的专属记忆和已授权的「关于我」" : soul ? "当前灵魂的专属记忆" : "关于我的记忆"}
         </span>
-        <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
-          灵魂工作台
-          <ArrowRight />
-        </button>
+        <div className="flex flex-wrap items-center gap-4">
+          <button onClick={() => go("vessels/dsh")}>连接 DSH <ArrowRight /></button>
+          <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
+            灵魂工作台 <ArrowRight />
+          </button>
+        </div>
       </footer>
     </>
   );

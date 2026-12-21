@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  AppWindow, Bot, ChevronRight, DatabaseBackup, Feather, Monitor, MoonStar, Palette, PlugZap, Power, RotateCw,
+  AppWindow, Bot, LockKeyhole, ChevronRight, DatabaseBackup, Feather, Monitor, MoonStar, Palette, PlugZap, Power, RotateCw,
   Sun, Waypoints, type LucideIcon,
 } from "lucide-react";
+import { lockSession } from "../access";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -84,7 +85,7 @@ function Appearance() {
 function Connections({ host, connections: c }: GeneralSettings) {
   if (host === "preview") return <Section icon={Waypoints} title="试用范围">
     <p className="general-hint">这里不会改动日常客户端。可以先创建角色、试聊，再查看它形成的印象。</p>
-    <Row title="灵魂工作台" icon={Feather} to="workbench"/>
+    <Row title="伙伴档案" icon={Feather} to="workbench"/>
   </Section>;
   return <Section icon={Waypoints} title="应用连接">
     <Row icon={PlugZap} title="DeepSeek Harness" hint={c.dsh ? "已配对 " + c.dsh : "去配对"} to="vessels/dsh"/>
@@ -94,7 +95,7 @@ function Connections({ host, connections: c }: GeneralSettings) {
   </Section>;
 }
 
-export default function General() {
+export default function General({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<GeneralSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -168,9 +169,11 @@ export default function General() {
         <Section title="常用入口" icon={AppWindow}>
           <Row icon={DatabaseBackup} title="模型与备份设置" to="settings"/>
           <Row icon={MoonStar} title="自动整理" to="dream"/>
-          <Row icon={Feather} title="角色档案与人格" to="characters"/>
+          <Row icon={Feather} title="新手引导" to="setup"/>
+          <button className="general-link" onClick={() => void lockSession()}><LockKeyhole/>锁定当前窗口</button>
         </Section>
       </div>
     </div>
+    {children}
   </Page>;
 }

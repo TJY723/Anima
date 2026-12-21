@@ -43,7 +43,7 @@ import {
   type SoulGoal,
   type SoulProfile,
 } from "../api";
-import { useApp } from "../store";
+import { useApp, type WorkbenchPanel } from "../store";
 import Playground from "./Playground";
 import SoulPackage from "./SoulPackage";
 import { Empty, ErrorNote, Tag, useAction } from "../bits";
@@ -86,7 +86,10 @@ function memoryScopeBadge(m: Memory, globalNsId: string): { label: string; color
   return { label: "灵魂专属", color: "purple" };
 }
 
-export default function Home({ initialSoulId, playground, create }: { initialSoulId?: string; playground?: boolean; create?: boolean }) {
+export default function Home({ initialSoulId, playground, create, panel }: {
+  initialSoulId?: string; playground?: boolean; create?: boolean;
+  panel?: WorkbenchPanel;
+}) {
   const { selectSoul, souls, mems, overview, digests, moduleSpecs, reload, go, setPeek, setCreating, charColor, agentColor, dark } = useApp();
 
   const defaultSelected =
@@ -100,7 +103,8 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
     go("workbench/" + id);
   }
   const [detail, setDetail] = useState<SoulProfile | null>(null);
-  const [tab, setTab] = useState<WorkbenchTab>(playground ? "playground" : "memory");
+  const [tab, setTab] = useState<WorkbenchTab>(playground ? "playground" :
+    panel === "package" || panel === "settings" ? "settings" : panel === "personality" || panel === "channels" ? "personality" : "memory");
 
   /* Quick New Soul creator (preset-driven) */
   const [creatingSoul, setCreatingSoul] = useState(!!create);
@@ -171,6 +175,18 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
       setDetail(null);
     }
   }, [selectedId, fetchSoulDetail]);
+
+  // Open the editor only after the selected profile has supplied its real values.
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!panel || entered.current || detail?.id !== selectedId) return;
+    entered.current = true;
+    if (panel === "calibrate" && detail.modules.affect) setEditingAffect(true);
+    const frame = requestAnimationFrame(() => {
+      document.getElementById("partner-" + panel)?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [detail, panel, selectedId]);
 
   const soul = detail && detail.id === selectedId ? detail : activeSummary;
 
@@ -826,7 +842,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
               <>
                 {/* Compact Single-Layer Affect Strip (only when affect enabled) */}
                 {soul.modules?.affect && (
-                  <section className="surface-card rounded-2xl border px-5 py-4">
+                  <section id="partner-calibrate" className="surface-card rounded-2xl border px-5 py-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <img src="/anima-small.svg" alt="" className="soul-mark size-6" />
@@ -1064,7 +1080,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
 
             {/* ================= TAB 3: PERSONALITY, GOALS & CHANNELS ================= */}
             {tab === "personality" && hasPersonalityModules && (
-              <div className="flex flex-col gap-5">
+              <div id="partner-personality" className="flex flex-col gap-5">
                 {(soul.modules?.values_self || soul.modules?.will) && (
                   <div className={cn("grid gap-5", soul.modules?.values_self && soul.modules?.will ? "lg:grid-cols-2" : "")}>
                     {soul.modules?.values_self && (
@@ -1229,7 +1245,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                 )}
 
                 {/* Connected Chat Locations (Channels) */}
-                <section className="surface-card rounded-2xl border p-5">
+                <section id="partner-channels" className="surface-card rounded-2xl border p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="flex items-center gap-2 text-[16.5px] font-semibold">
@@ -1334,7 +1350,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
 
             {/* ================= TAB 4: FEATURES, MODULES & BACKUP ================= */}
             {tab === "settings" && (
-              <div className="flex flex-col gap-5">
+              <div id="partner-settings" className="flex flex-col gap-5">
                 {/* 5 Presets + Per-Module Switches */}
                 <section className="surface-card rounded-2xl border p-5">
                   <h2 className="text-[17px] font-semibold">选择使用方式与开关功能</h2>
@@ -1390,7 +1406,7 @@ export default function Home({ initialSoulId, playground, create }: { initialSou
                   </div>
                 </section>
 
-                <SoulPackage key={soul.id} id={soul.id} name={soul.name} upload={() => importInputRef.current?.click()} />
+                <div id="partner-package"><SoulPackage key={soul.id} id={soul.id} name={soul.name} upload={() => importInputRef.current?.click()} /></div>
 
                 {/* Always-on Trust Banner */}
                 <section className="rounded-2xl border border-[#156358]/20 bg-[#e0f3ee]/55 p-5 dark:border-[#7fd6ca]/20 dark:bg-[#7fd6ca]/8">

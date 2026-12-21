@@ -1,7 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { lockSession } from "./access";
-import { Waves, Haze, Leaf, Sunset, Flower2, Mountain, LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
+import { LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Check } from "lucide-react";
 import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -14,7 +14,10 @@ import { EASE } from "./motion";
 import { OverviewPage, SharedPage } from "./pages/Overview";
 import { personalMemories, matchProject } from "./lib/personal";
 import { useProjects } from "./lib/useProjects";
+import { moodLabel } from "./lib/soulHome";
+import { SoulAvatar, toneOf } from "./components/SoulAvatar";
 import "./soul.css";
+import "./home-nav.css";
 import "./setup.css";
 import Setup, { setupState } from "./pages/Setup";
 import { MemoryPeek, NewMemory } from "./pages/Peek";
@@ -51,14 +54,14 @@ const NAV = [
   { key: "me", label: "灵魂", icon: <Feather /> },
   { key: "shared", label: "共同记忆", icon: <BookOpen /> },
   { key: "projects", label: "我的项目", icon: <FolderOpen /> },
+  { key: "vessels", label: "连接应用", icon: <Waypoints /> },
 ];
 const TOOLS = [
-  { key: "workbench", label: "灵魂工作台", icon: <Flame /> },
+  { key: "workbench", label: "伙伴档案", icon: <Flame /> },
   { key: "people", label: "人物与友人档案", icon: <ContactRound /> },
   { key: "memories", label: "全部记忆管理", icon: <BookMarked /> },
   { key: "characters", label: "角色档案与人格", icon: <Users /> },
   { key: "knowledge", label: "资料库", icon: <BookOpen /> },
-  { key: "vessels", label: "连接应用", icon: <Waypoints /> },
   { key: "dream", label: "自动整理", icon: <MoonStar /> },
   { key: "import", label: "导入聊天记录", icon: <FileUp /> },
   { key: "timeline", label: "对话时间线", icon: <History /> },
@@ -81,13 +84,12 @@ function Unbuilt() {
   if (!off.length) return null;
   return (
     <>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel className="text-[12px] font-normal text-faint">还没有实现</DropdownMenuLabel>
+      <h3>还没有实现</h3>
       {off.map(([k, c]) => (
-        <DropdownMenuItem key={k} disabled className="flex-col items-start gap-0">
+        <div key={k} className="text-sm text-muted-foreground">
           <span className="flex items-center gap-2"><CircleSlash className="size-3.5" />{CAP_NAME[k] ?? k}</span>
           {c.reason && <span className="pl-[22px] text-[11.5px]">{c.reason}</span>}
-        </DropdownMenuItem>
+        </div>
       ))}
     </>
   );
@@ -99,47 +101,50 @@ function useDestination() {
     ? page + "/" + currentSoul.id : page);
 }
 
-function More({ mobile = false }: { mobile?: boolean }) {
-  const { dark, setDark, overview, route, setCreating } = useApp();
+const toolSections = [
+  { title: "伙伴与人物", keys: ["workbench", "people", "characters"] },
+  { title: "记忆与资料", keys: ["memories", "knowledge", "import", "timeline", "recall"] },
+];
+
+function SystemTools() {
+  const { overview } = useApp();
   const to = useDestination();
-  const conflicts = overview?.stats?.conflict_candidates ?? 0;
-  return <DropdownMenu>
-    <DropdownMenuTrigger aria-label="更多" className="nav-more" aria-current={["shared","overview","projects"].includes(route.page) || (!mobile && route.page === "general") ? undefined : "page"}>
-      <Ellipsis />{mobile && "更多"}{conflicts > 0 && <i className="alert-dot" />}
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" side={mobile ? "top" : "bottom"} sideOffset={8} className="w-60 rounded-xl p-1.5 shadow-lg">
-      {route.page === "shared" && <DropdownMenuItem onSelect={() => setCreating(true)}><Plus />记一件事</DropdownMenuItem>}
-      {TOOLS.map((t, i) => <DropdownMenuItem key={t.key} onSelect={() => to(t.key)}
-        className={cn("min-h-9", [4,7].includes(i) && "mt-1 border-t pt-2", route.page === t.key && "bg-accent text-primary")}>
-        {t.icon}{t.label}{t.key === "dream" && conflicts > 0 && <span className="ml-auto text-xs">{conflicts} 待确认</span>}
-      </DropdownMenuItem>)}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={() => setDark(!dark)}>
-        {dark ? <Sun /> : <Moon />}{dark ? "切换到浅色模式" : "切换到深色模式"}
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => void lockSession()}><LockKeyhole />锁定当前窗口</DropdownMenuItem>
-      <Unbuilt />
-    </DropdownMenuContent>
-  </DropdownMenu>;
+  const conflicts = overview.stats.conflict_candidates ?? 0;
+  return <div className="system-menu">
+    {toolSections.map(group => <section key={group.title}>
+      <h3>{group.title}</h3>
+      <div>{TOOLS.filter(tool => group.keys.includes(tool.key)).map(tool =>
+        <button key={tool.key} onClick={() => to(tool.key)}>{tool.icon}{tool.label}</button>
+      )}</div>
+    </section>)}
+    <Unbuilt />
+    {conflicts > 0 && <button onClick={() => to("dream")}>{conflicts} 条记忆冲突待确认</button>}
+  </div>;
 }
 
-// Derive the accent from the display name, without persisting a preference or exposing an ID.
-const tones = ["mist", "fern", "clay", "rose", "tide", "dune"] as const;
-const toneIcons = { mist: Haze, fern: Leaf, clay: Sunset, rose: Flower2, tide: Waves, dune: Mountain };
-function toneOf(name: string) {
-  let hash = 0;
-  for (const char of name.normalize()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return tones[hash % tones.length];
-}
-
-function SoulAvatar({ name }: { name: string }) {
-  const tone = toneOf(name);
-  const Icon = toneIcons[tone];
-  return <span className="soul-avatar" aria-hidden="true" data-tone={tone}><Icon /></span>;
+function SystemMenu() {
+  const { overview, route, go } = useApp();
+  const active = route.page === "general" ? "page" : undefined;
+  const gear = <><Cog/>{overview.stats.conflict_candidates > 0 && <i className="alert-dot"/>}</>;
+  return <>
+    <button className="nav-general" aria-current={active} aria-label="通用设置" title="系统设置"
+      onClick={() => go("general")}>{gear}</button>
+    <DropdownMenu>
+      <DropdownMenuTrigger className="mobile-settings" aria-label="更多" title="系统设置">{gear}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>系统设置</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => go("general")}><Cog/>通用设置<span className="text-xs text-muted-foreground" aria-hidden>与工具</span></DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go("settings")}><Settings2/>模型与备份设置</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go("setup")}><Flame/>新手引导</DropdownMenuItem>
+        <DropdownMenuSeparator/>
+        <DropdownMenuItem onSelect={() => void lockSession()}><LockKeyhole/>锁定当前窗口</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </>;
 }
 
 function TopNav() {
-  const { route, go, ready, currentSoul, souls, setCreating, setCmd, overview, selectSoul } = useApp();
+  const { route, go, ready, currentSoul, souls, setCreating, setCmd, overview, selectSoul, dark, setDark } = useApp();
   const to = useDestination();
   const active = route.page === "overview" ? "me" : route.page;
   function switchTo(id: string) {
@@ -149,10 +154,10 @@ function TopNav() {
     else go((route.page === "shared" ? "shared/" : "me/") + id);
   }
   const links = NAV.map(n => <button key={n.key} onClick={() => to(n.key)} aria-current={active === n.key ? "page" : undefined}>
-    {n.icon}{n.label}
+    {n.icon}<span>{n.label}</span>
   </button>);
   return <>
-    <header className="soul-nav">
+    <header className="soul-nav" data-home={active === "me"}>
       <div className="soul-wrap nav-inner">
         <div className="nav-brand">
           <button onClick={() => to("me")} className="wordmark" aria-label="回到首页"><Mark />Anima{ready && overview.preview_mode &&
@@ -166,12 +171,13 @@ function TopNav() {
               <DropdownMenuLabel>切换灵魂</DropdownMenuLabel>
               {souls.map(s => <DropdownMenuItem key={s.id} onSelect={() => switchTo(s.id)}>
                 <SoulAvatar name={s.name} /><span className="truncate">{s.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{s.soul_type === "character" ? "角色" : "助手"}</span>
+                <span className="max-w-20 shrink-0 truncate text-xs text-muted-foreground">{s.modules.affect ? moodLabel(s.affect.mood) : "记忆"}</span>
                 {currentSoul?.id === s.id && <Check className="ml-auto" />}
               </DropdownMenuItem>)}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => go("new-soul")}><Plus />新建灵魂</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => to("workbench")}><Flame />灵魂工作台</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => go("workbench/owner_card")}><ContactRound />我的基础名片</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => to("workbench")}><Flame />伙伴档案</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
         </div>
@@ -180,15 +186,15 @@ function TopNav() {
             <button className="nav-search" aria-label="搜索记忆和项目" title="搜索记忆和项目 (Ctrl K)" onClick={() => setCmd(true)}>
               <Search /><span>搜索</span><Kbd>Ctrl K</Kbd>
             </button>
-            {active !== "shared" && <button className="nav-add" onClick={() => setCreating(true)}><Plus />记一件事</button>}
-            <button className="nav-general" aria-label="通用设置" title="通用设置" onClick={() => go("general")}
-              aria-current={active === "general" ? "page" : undefined}><Cog /></button>
-            <More />
+            {!["shared","me"].includes(active) && <button className="nav-add" aria-label="记一件事" onClick={() => setCreating(true)}><Plus /><span>记一件事</span></button>}
+            <button className="nav-theme" aria-label="切换主题" title={dark ? "切换到浅色模式" : "切换到深色模式"}
+              onClick={() => setDark(!dark)}>{dark ? <Sun /> : <Moon />}</button>
+            <SystemMenu />
           </div>
         </>}
       </div>
     </header>
-    {ready && <nav className="nav-bottom" aria-label="移动导航">{links}<More mobile /></nav>}
+    {ready && <nav className="nav-bottom" aria-label="移动导航">{links}</nav>}
   </>;
 }
 
@@ -290,7 +296,7 @@ export default function App() {
   }, [ready, showIntro, overview, souls]);
   const intro = route.page === "setup" || (showIntro && route.page === "overview" && !location.hash);
   const key = intro ? "setup" : route.page === "character" ? "c/" + route.id : route.page === "home"
-    ? ["workbench", route.soulId, route.playground, route.create].join("/") : route.page;
+    ? ["workbench", route.soulId, route.playground, route.create, route.panel].join("/") : route.page === "shared" ? "shared/" + (route.topic ?? (route.notes ? "notes" : "all")) : route.page;
   const reduced = useReducedMotion();
   let body: ReactNode;
   if (!ready || showIntro === undefined) body = <Status />;
@@ -298,7 +304,7 @@ export default function App() {
   else switch (route.page) {
     case "overview": body = <OverviewPage />; break;
     case "shared": body = <SharedPage />; break;
-    case "home": body = <Home initialSoulId={route.soulId || appSoul?.id} playground={route.playground} create={route.create} />; break;
+    case "home": body = <Home initialSoulId={route.soulId || appSoul?.id} playground={route.playground} panel={route.panel} create={route.create} />; break;
     case "memories": body = <Memories />; break;
     case "knowledge": body = <Knowledge />; break;
     case "people": body = <People initialSoul={route.soulId} initialPerson={route.personId} />; break;
@@ -310,13 +316,13 @@ export default function App() {
     case "recall": body = <Recall />; break;
     case "timeline": body = <Timeline />; break;
     case "import": body = <Import />; break;
-    case "general": body = <General />; break;
+    case "general": body = <General><SystemTools/></General>; break;
     case "settings": body = <Settings />; break;
     default: body = (
       <div className="mx-auto max-w-[680px] px-5 pt-16 text-center">
         <h1 className="text-[24px] font-light">没有这个页面</h1>
         <p className="mt-2 text-muted-foreground">地址“{route.page === "missing" ? route.path : ""}”不存在。</p>
-        <button onClick={() => go("home")} className="mt-4 text-primary hover:underline">回到灵魂工作台</button>
+        <button onClick={() => go("me")} className="mt-4 text-primary hover:underline">回到灵魂首页</button>
       </div>
     );
   }

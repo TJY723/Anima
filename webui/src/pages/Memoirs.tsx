@@ -7,7 +7,7 @@ import { fmtTime, platformLabel } from "../labels";
 import { StoryWriter } from "./StoryWriter";
 import "./memoirs.css";
 
-type Chapter = { id:string; title:string; count:number; start:string; end:string; preview:string };
+export type Chapter = { id:string; title:string; count:number; start:string; end:string; preview:string };
 export type Passage = {
   id:string; version:string; edited:boolean; at:string; estimated:boolean; platform:string;
   kind:"event"|"memory"; text:string;
@@ -126,12 +126,13 @@ function period(chapter:Chapter) {
   return first + " – " + (first.slice(0,5)===last.slice(0,5) ? last.slice(5) : last);
 }
 
-export function Memoirs({path, paused, revision, read, settings, onCount}:{
+export function Memoirs({path, paused, revision, read, settings, onCount, initialTopic}:{
+  initialTopic?:string;
   onCount:(n:number|undefined)=>void;
   path:string; paused:boolean; revision:string; read:(open:boolean)=>void; settings:()=>void;
 }) {
   const [page, show] = useState<Page>();
-  const [position, move] = useState<Position>({topic:"",offset:0});
+  const [position, move] = useState<Position>({topic:initialTopic ?? "",offset:0});
   const [source, inspect] = useState<Passage[]>();
   const [suggestion, suggest]=useState<string>();
   const [error, report] = useState("");

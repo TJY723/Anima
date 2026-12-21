@@ -38,6 +38,9 @@ export type Correction = Partial<Overrides> & {
   insight_id?: string; meaning?: string; voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
 export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "archive"; chat?: () => void }) {
+  const { overview, reload } = useApp();
+  // A saved turn in the embedded chat refreshes the overview before the next polling tick.
+  const homeSnapshot = featured === true ? overview : undefined;
   const [data, setData] = useState<Relationship>();
   const [problem, setProblem] = useState("");
   const sequence = useRef(0);
@@ -56,7 +59,7 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
     const timer = window.setInterval(tick, 30000);
     window.addEventListener("focus", tick);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", tick); };
-  }, [load, act.busy]);
+  }, [load, act.busy, homeSnapshot]);
   async function save(changes: Correction, revision: number) {
     ++sequence.current;
     const updated = await act.run(async () => {
@@ -65,6 +68,7 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
     });
     if (!updated) return false;
     setData(updated);
+    if (featured) void reload();
     toast(changes.paused ? "已暂停，之后的消息不会参与学习" : changes.paused === false ? "从下一条私聊继续学习" : "已更新这段关系");
     return true;
   }
@@ -120,8 +124,8 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
         review={item => <><ul><MomentRow inArchive item={item} busy={busy} data={data} save={save} close={clearError}/></ul><ErrorNote error={error}/></>}>
         <Impression journal={openJournal} speak={speak} compact data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
         <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
-      </PersonalArchive> : <SoulHome path={path} data={data} soul={soul} journal={openJournal} speak={speak} edit={edit}
-        inspect={() => setSources(true)} chat={chat} busy={busy}>
+      </PersonalArchive> : <SoulHome path={path} data={data} journal={openJournal} speak={speak} edit={edit}
+        inspect={() => setSources(true)} busy={busy}>
         <Understanding compact data={data} busy={busy} error={error} save={save} soul={soul} />
       </SoulHome>}
       <Dialog open={sources} onOpenChange={setSources}>

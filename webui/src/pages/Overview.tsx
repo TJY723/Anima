@@ -1,59 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
-  AtSign,
-  BookOpen,
   ChevronRight,
   Feather,
   FilePenLine,
   FolderOpen,
-  LockKeyhole,
   Plus,
 } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { PersonalArchive } from "./PersonalArchive";
 import { ErrorNote, Loading } from "../bits";
-import { fmtRel, fmtTime, kindLabel } from "../labels";
 import { useApp } from "../store";
-import { api, type DetectedVessel, type Memory } from "../api";
+import { api, type DetectedVessel } from "../api";
 import { deadline } from "../lib/deadlines";
-import { fromTasks, nextWork, personalMemories, type Task } from "../lib/personal";
+import { fromTasks, nextWork, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 import { PairMemory } from "./RelationshipPanel";
 import { StageLine } from "./StageLine";
 import { TaskEditor } from "./Projects";
-
-function usePersonalNotes() {
-  const { mems, currentSoul, overview } = useApp();
-  return useMemo(
-    () => personalMemories(mems, currentSoul, overview.global_namespace_id, true),
-    [mems, currentSoul, overview],
-  );
-}
-
-function NoteRow({ note }: { note: Memory }) {
-  const { setPeek, overview } = useApp();
-  const Icon =
-    note.kind === "preference" ? Feather : ["relationship", "address"].includes(note.kind) ? AtSign : BookOpen;
-  return (
-    <button className="note-row" onClick={() => setPeek(note.id)}>
-      <span className="note-icon">
-        <Icon />
-      </span>
-      <span className="note-body">
-        <span>
-          {note.namespace_id === overview.global_namespace_id ? "关于我" : "专属"} · {kindLabel(note.kind)}
-          <time dateTime={note.updated_at} title={fmtTime(note.updated_at)}>
-            {fmtRel(note.updated_at)}
-          </time>
-        </span>
-        <strong className="line-clamp-2">{note.content}</strong>
-      </span>
-      <ChevronRight />
-    </button>
-  );
-}
+import { CompanionHeading, CompanionRail } from "./Companions";
+import { ProfileTraits, RecentNotes } from "./ProfileCards";
+import { profileParts } from "../lib/soulHome";
 
 function NextProject({ projects }: { projects: ReturnType<typeof useProjects> }) {
   const { go } = useApp();
@@ -187,10 +155,9 @@ function NextProject({ projects }: { projects: ReturnType<typeof useProjects> })
 }
 
 export function OverviewPage() {
-  const { currentSoul: soul, overview, go, setCreating } = useApp();
-  const notes = usePersonalNotes();
+  const { currentSoul: soul, overview, go } = useApp();
+  const simple = soul && profileParts(soul.modules).simple;
   const projects = useProjects();
-  const ownCount = notes.filter(m => m.namespace_id !== overview.global_namespace_id).length;
   const active = projects.rows && !projects.error ? nextWork(projects.rows) : undefined;
   const [legacy, setLegacy] = useState<string[]>([]);
   useEffect(() => {
@@ -209,89 +176,54 @@ export function OverviewPage() {
           <Button onClick={() => go("vessels")}>检查连接 <ArrowRight /></Button>
         </div>
       )}
-      <div className={soul ? "soul-main" : "soul-intro"}>
-        {soul ? (
-          <PairMemory
-            featured
-            key={soul.id}
-            person="我"
-            soul={soul.name}
-            path={"/people/" + overview.owner_id + "/relationships/" + soul.id}
-            chat={() => go("workbench/" + soul.id + "/playground")}
-          />
-        ) : (
-          <div className="soul-wrap first-meeting">
-            <div className="eyebrow">
-              <Feather />
-              灵魂与记忆
-            </div>
-            <h1>想让谁记住你？</h1>
-            <p>给你的第一个灵魂取个名字。每个灵魂都有独立的记忆，也会在私聊中慢慢了解你。</p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => go("new-soul")}>
-                <Plus />
-                新建灵魂
-              </Button>
-              <Button variant="outline" onClick={() => go("workbench")}>
-                已有灵魂，去导入
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-      <details className="soul-wrap soul-recent">
-      <summary>
-        <span><FolderOpen/>项目进度</span>
-        {active ? <>
-          <strong>{active.project.title} · {active.task.title}</strong>
-          <span className="soul-progress"><progress value={active.task.progress} max={100} aria-label="任务完成度"/>{active.task.progress}%</span>
-          {active.task.next_step && <span className="soul-next">下一步　{active.task.next_step}</span>}
-        </> : <span>{projects.error ? "读取失败，展开重试" : "最近任务与记忆"}</span>}
-        <ChevronRight/>
-      </summary>
-      <div className="front-grid">
-        <NextProject projects={projects} />
-        <section className="front-notes">
-          <div className="section-title">
-            <h2>
-              <BookOpen />
-              最近记忆
-            </h2>
-            <button onClick={() => go("shared/" + (soul?.id ?? ""))}>
-              全部记忆
-              <ArrowRight />
-            </button>
-          </div>
-          <div className="front-panel">
-            {notes.slice(0, 3).map((m) => (
-              <NoteRow note={m} key={m.id} />
-            ))}
-            {!notes.length && (
-              <div className="quiet-empty">
-                <h3>{soul ? "还没有共同记忆" : "还没有关于我的记忆"}</h3>
-                <p>{soul ? "写下一件希望这个灵魂记住的事。" : "关于我的记忆只供获授权的灵魂读取。"}</p>
-                <Button variant="outline" onClick={() => setCreating(true)}>
+      <div className="profile-shell">
+        <CompanionRail/>
+        {/* Reset the whole profile together, including open chat and any pending reader state. */}
+        <div className="profile-main" key={soul?.id}>
+          {soul && <CompanionHeading soul={soul}/>}
+          {soul && simple ? <div className="soul-home simple-profile">
+            <RecentNotes soul={soul}/><ProfileTraits soul={soul}/>
+          </div> : soul ? (
+            <PairMemory
+              featured
+              person="我"
+              soul={soul.name}
+              path={"/people/" + overview.owner_id + "/relationships/" + soul.id}
+            />
+          ) : (
+            <div className="soul-wrap first-meeting">
+              <div className="eyebrow">
+                <Feather />
+                灵魂与记忆
+              </div>
+              <h1>想让谁记住你？</h1>
+              <p>给你的第一个灵魂取个名字。每个灵魂都有独立的记忆，也会在私聊中慢慢了解你。</p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => go("new-soul")}>
                   <Plus />
-                  记第一件事
+                  新建灵魂
+                </Button>
+                <Button variant="outline" onClick={() => go("workbench")}>
+                  已有灵魂，去导入
                 </Button>
               </div>
-            )}
-          </div>
-        </section>
-      </div>
-      </details>
-      <footer className="soul-wrap front-foot">
-        <button onClick={() => go("shared/" + (soul?.id ?? ""))}>
-          <LockKeyhole />{soul ? (ownCount ? "专属档案 · " + ownCount + " 条记忆" : "查看专属档案") : "关于我"}<ArrowRight/>
-        </button>
-        <div className="flex flex-wrap items-center gap-4">
-          <button onClick={() => go("vessels")}>连接应用<ArrowRight /></button>
-          <button onClick={() => go("vessels/dsh")}>连接 DSH <ArrowRight /></button>
-          <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
-            灵魂工作台 <ArrowRight />
-          </button>
+            </div>
+          )}
+          {!soul && <div className="soul-home"><RecentNotes/></div>}
+          <details className="soul-recent">
+            <summary>
+              <span><FolderOpen/>项目进度</span>
+              {active ? <>
+                <strong>{active.project.title} · {active.task.title}</strong>
+                <span className="soul-progress"><progress value={active.task.progress} max={100} aria-label="任务完成度"/>{active.task.progress}%</span>
+                {active.task.next_step && <span className="soul-next">下一步　{active.task.next_step}</span>}
+              </> : <span>{projects.error ? "读取失败，展开重试" : "最近任务"}</span>}
+              <ChevronRight/>
+            </summary>
+            <NextProject projects={projects} />
+          </details>
         </div>
-      </footer>
+      </div>
     </>
   );
 }

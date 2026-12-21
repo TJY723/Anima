@@ -1,4 +1,3 @@
-.soul-main { padding-top: clamp(14px, 2.4vh, 32px); }
 .soul-home {
   --soul-light: hsl(var(--soul-hue) 68% 63%);
   --soul-ink: hsl(var(--soul-hue) 58% 35%);
@@ -22,10 +21,7 @@
   margin: 8px 0;
 }
 .soul-reading > p { font-size: 18px; font-weight: 500; line-height: 1.6; }
-.soul-reading > p.soul-other, .soul-goal { font-size: 14px; font-weight: 400; margin-top: 7px; }
-.soul-goal { display: flex; align-items: center; gap: 6px; }
-.soul-goal svg { width: 16px; height: 16px; }
-.soul-goal svg, .soul-goal span { flex: none; color: var(--soul-ink); }
+.soul-reading > p.soul-other { font-size: 14px; font-weight: 400; margin-top: 7px; }
 .soul-links, .soul-examples { display: flex; align-items: center; flex-wrap: wrap; }
 
 .soul-links { gap: 4px 20px; margin-top: 20px; }
@@ -60,25 +56,10 @@
 .soul-bond-more summary::after { content: "＋"; }
 .soul-bond-more[open] summary::after { content: "－"; }
 .soul-bond:only-child { grid-column: 1 / -1; }
-.soul-empty-insights {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-weight: 500;
-}
-.soul-empty-insights > svg { width: 17px; color: var(--soul-ink); }
-.soul-empty-insights button { margin-left: auto; }
-.soul-distance { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 4px 0 15px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
-.soul-distance dt { color: var(--muted-foreground); font-size: 12px; }
-.soul-distance dd { color: var(--soul-ink); font-size: 16px; margin-top: 2px; }
 .soul-insight { grid-template-columns: 42px minmax(0,1fr); padding: 9px 0; }
 .soul-insight small, .soul-facets small { font-size: 12px; margin-left: 8px; color: var(--muted-foreground); white-space: nowrap; }
 .soul-choice { margin-top: 16px; }
 .soul-response .soul-method { color: var(--foreground); }
-.soul-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-top: 16px; }
 .soul-home article { padding: 19px 25px; }
 .soul-home h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; min-height: 34px; margin-bottom: 9px; }
 .soul-home h2 > svg { width: 19px; color: var(--soul-ink); }
@@ -125,7 +106,6 @@
 .soul-progress progress::-webkit-progress-value { background: linear-gradient(90deg, var(--soul), var(--soul-warm)); border-radius: 8px; }
 .soul-progress progress::-moz-progress-bar { background: var(--soul); border-radius: 8px; }
 @media(max-width: 880px) {
-  .soul-columns { grid-template-columns: minmax(0,1fr); }
   .soul-recent summary { display: grid; grid-template-columns: minmax(0,1fr) auto 18px; padding: 16px; gap: 8px; }
   .soul-recent summary > strong, .soul-recent summary > .soul-next { grid-column: 1 / -1; max-width: none; white-space: normal; overflow-wrap: anywhere; }
   .soul-recent summary > .soul-progress { grid-column: 2; grid-row: 1; }

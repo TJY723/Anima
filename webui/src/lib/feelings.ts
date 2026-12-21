@@ -77,8 +77,8 @@ const feelingsCopy: Record<string, [string, string]> = {
 
 export function cardText(f: Feelings) {
   const status = f.paused ? "已暂停学习" : f.locked ? "已锁定" : f.inferred ? "模型推测" : "来自相处";
-  if (!f.enabled) return { title: "心境已关闭", body: "可在灵魂工作台的模块设置中开启。", status: "已关闭" };
-  if (f.locked) return { title: "心境已锁定", body: "可在灵魂工作台中重新开启变化。", status };
+  if (!f.enabled) return { title: "心境已关闭", body: "可在伙伴设置的功能与模块中开启。", status: "已关闭" };
+  if (f.locked) return { title: "心境已锁定", body: "可在伙伴设置中解除锁定。", status };
   const next = f.pending;
   if (f.inferred) return { title: "上次的话，可能还有另一层意思。", body: "这只是一次推测，可以随时修改或忽略。", status };
   if (next?.kind === "care" && next.topic_label && !next.inferred && next.cause !== "loss" && ["care","","return"].includes(f.current)) {

@@ -72,8 +72,8 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
         <button disabled={!!busyId} onClick={() => void link(v, true)}>{busyId === v.id ? "写入中…" : "连接并共享"}</button>
       </div> : <Check size={18} />}
     </div>)}</div>
-    {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「更多 → 连接应用」为远程工具签发独立令牌。" : "未检测到可自动配置的应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
-    {!overview.remote_mode && <p className="start-tip">在 QQ 或微信使用 AstrBot？完成引导后，前往「更多 → 连接应用」按账号配对。</p>}
+    {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「连接应用」为远程工具签发独立令牌。" : "未检测到可自动配置的应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
+    {!overview.remote_mode && <p className="start-tip">在 QQ 或微信使用 AstrBot？完成引导后，前往「连接应用」按账号配对。</p>}
     <ErrorNote error={act.error}/>
     {!!apps?.length && <p className="start-tip">连接时先备份原文件，再把专属令牌写入应用配置。不要分享配置文件，可随时在「连接应用」里撤销。</p>}
   </>;
@@ -274,8 +274,8 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     "从一句话开始，或者带入过去的聊天记录。",
     overview.remote_mode ? "可以连接 DSH，或先在服务器上核对私聊和群聊的区别。" :
       overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
-    overview.remote_mode ? "从「更多 → 连接应用」管理 AstrBot 和其他应用的权限。" :
-      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「更多 → 新手引导」调整连接。",
+    overview.remote_mode ? "从「连接应用」管理 AstrBot 和其他应用的权限。" :
+      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「通用设置 → 新手引导」调整连接。",
   ];
   const busy = saving || act.busy || connecting || importing;
   const review = step === 1 && upload;

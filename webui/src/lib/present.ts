@@ -91,7 +91,7 @@ function currentThought(f: Feelings) {
 }
 
 export function presentState(f: Feelings) {
-  if (!f.enabled) return { lead: "", others: [], summary: "未启用心境。可以在灵魂工作台里开启。", intensity: "", stance: "", concerns: [] };
+  if (!f.enabled) return { lead: "", others: [], summary: "未启用心境。可以在伙伴设置里开启。", intensity: "", stance: "", concerns: [] };
   if (f.locked) return { lead: f.reason, others: [], summary: f.reason || "当前使用固定心境。", intensity: "", stance: "", concerns: [] };
   const concerns = [...new Set(f.threads.map(t => (t.inferred ? "待确认 · " : "") + concern(t)))];
   const intensity = !f.current || f.inferred ? "" :

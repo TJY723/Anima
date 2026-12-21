@@ -160,16 +160,17 @@ function Reading({ row, query, correct, review }: Props & {row:Entry; query:stri
 }
 
 export function PersonalArchive({data, path, children, correct, review}: Props) {
-  const { currentSoul: soul, overview, mems, setCreating, go } = useApp();
-  const [tab, pick] = useState<Chapter>("all");
-  const [longForm, memoir] = useState(false);
+  const { currentSoul: soul, overview, mems, setCreating, go, route } = useApp();
+  const topic = route.page === "shared" && route.soulId === soul?.id ? route.topic : undefined;
+  const [tab, pick] = useState<Chapter>(route.page === "shared" && route.notes ? "notes" : "all");
+  const [longForm, memoir] = useState(topic !== undefined);
   const inBook = !!(longForm && soul && path && data);
   const [query, search] = useState("");
   const [kind, filter] = useState("");
   const [oldest, sort] = useState(false);
   const [limit, show] = useState(40);
   const [selected, select] = useState("");
-  const [reading, read] = useState(false);
+  const [reading, read] = useState(!!topic);
   const [settings, configure] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const reader = useRef<HTMLElement>(null);
@@ -243,7 +244,7 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
           <span>{c==="all" && "全部 "}{counts[c]}{history.page.more && ["all","plans","stories"].includes(c) ? "+" : ""} 条</span>
         </button>)}
     </nav>}
-    {inBook && storiesPath && data ? <Memoirs key={storiesPath} path={storiesPath} paused={data.paused}
+    {inBook && storiesPath && data ? <Memoirs initialTopic={topic} key={storiesPath} path={storiesPath} paused={data.paused}
       revision={revision} onCount={countChapters}
       read={read} settings={()=>configure(true)}/> : <div className="archive-pages">
       <section className="archive-index" aria-label="目录">

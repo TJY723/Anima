@@ -6,9 +6,12 @@ import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse,
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
+export type WorkbenchPanel = "personality" | "settings" | "calibrate" | "package" | "channels";
+
 export type Route =
-  | { page: "overview" | "shared"; soulId?: string }
-  | { page: "home"; soulId?: string; playground?: boolean; create?: boolean }
+  | { page: "overview"; soulId?: string }
+  | { page: "shared"; soulId?: string; topic?: string; notes?: boolean }
+  | { page: "home"; soulId?: string; playground?: boolean; create?: boolean; panel?: WorkbenchPanel }
   | { page: "memories"; view: MemView; subject?: string }
   | { page: "knowledge" }
   | { page: "people"; soulId?: string; personId?: string }
@@ -33,12 +36,14 @@ function parse(): Route {
   });
   switch (p) {
     case "": case "me": return { page: "overview", soulId: a };
-    case "shared": return { page: "shared", soulId: a };
+    case "shared": return { page: "shared", soulId: a, notes: b === "notes",
+      topic: b === "book" ? raw.split("/")[3] || "" : undefined };
     case "home": if (!a) return { page: "overview" };
       return { page: "home", soulId: a.replace(/^(char|agent):/, ""), playground: b === "playground" };
     case "new-soul": return { page: "home", create: true };
     case "workbench": case "soul": case "souls": case "graph":
-      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined, playground: b === "playground" };
+      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined, playground: b === "playground",
+        panel: b === "settings" || b === "personality" || b === "calibrate" || b === "package" || b === "channels" ? b : undefined };
     case "memories": {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
       return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
@@ -154,6 +159,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch (e) { if (id === requestId.current) setError((e as Error).message); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // A mood can settle without a memory write. Refresh the desktop rail and mobile
+  // switcher together, using the existing owner summaries instead of private journals.
+  useEffect(() => {
+    if (!ready || route.page !== "overview") return;
+    let active = true, pending = false;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      const request = requestId.current;
+      try {
+        const souls = await api.get<SoulProfile[]>("/souls");
+        if (active && request === requestId.current) {
+          setData(previous => ({ ...previous, souls }));
+        }
+      } catch (e) {
+        if (active && request === requestId.current) setError((e as Error).message);
+      } finally { pending = false; }
+    };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [ready, route.page]);
   useEffect(() => {
     if (!ready) return;
     let active = true, checking = false;

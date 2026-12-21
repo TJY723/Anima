@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote } from "../bits";
 import { fmtRel, fmtTime, PLATFORM } from "../labels";
+import { moodLabel } from "../lib/soulHome";
 import { useApp } from "../store";
 import {
   arcPoints, cardText, displaySource, dispositions, pendingText, previewKey,
@@ -28,7 +29,7 @@ function Changes({ state }: { state: Feelings }) {
         now ? "font-semibold text-primary" : "text-muted-foreground")} aria-current={now ? "step" : undefined}>
         <span aria-hidden className={cn("mb-2 ml-2 block size-2 rounded-full", now ? "bg-primary ring-4 ring-primary/15" : "bg-primary/40")}/>
         {!now && <span aria-hidden className="absolute top-1 right-0 left-6 h-px bg-primary/30"/>}
-        <span title={point.at ? fmtTime(point.at) : undefined}>{point.mood}</span>
+        <span title={point.at ? fmtTime(point.at) : undefined}>{moodLabel(point.mood)}</span>
       </li>;
     })}
   </ol>;
@@ -265,7 +266,7 @@ export function FeelingJournal(props: Props) {
         <DialogTitle className="flex items-center gap-2 break-all text-xl">
           <img src="/anima-small.svg" className="soul-mark size-8 shrink-0" alt=""/>{soul}与{person}的相处
         </DialogTitle>
-        <DialogDescription className="text-pretty leading-6">此刻{state.mood} · {state.locked ? "已锁定，可在灵魂工作台校准。" :
+        <DialogDescription className="text-pretty leading-6">此刻{moodLabel(state.mood)} · {state.locked ? "已锁定，可在伙伴设置里校准。" :
           state.inferred ? "模型的推测，可以修正。" : "心情会随时间缓和，已发生的事仍会保留。"}</DialogDescription>
       </header>
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
@@ -273,7 +274,7 @@ export function FeelingJournal(props: Props) {
           className="min-h-10 rounded-lg text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
           onClick={() => setPage(p)}>{p === "history" ? "相处记录" : "试一句话"}</button>)}
       </div>
-      {page === "history" ? <History {...props}/> : <Experiment {...props}/>}
+      {page === "history" ? <><Changes state={state}/><History {...props}/></> : <Experiment {...props}/>}
       <ErrorNote error={error}/>
     </DialogContent>
   </Dialog>;

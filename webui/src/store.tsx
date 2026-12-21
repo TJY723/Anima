@@ -24,7 +24,7 @@ export type Route =
   | { page: "recall" }
   | { page: "timeline"; id?: string; eventId?: string }
   | { page: "import" }
-  | { page: "general" }
+  | { page: "general"; tools?: boolean }
   | { page: "settings" }
   | { page: "missing"; path: string };
 export type MemView = "owners" | "years" | "table";
@@ -58,7 +58,7 @@ function parse(): Route {
     case "recall": return { page: "recall" };
     case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };
-    case "general": return { page: "general" };
+    case "general": return { page: "general", tools: a === "tools" };
     case "settings": case "models": return { page: "settings" };
     default: return { page: "missing", path: raw };
   }

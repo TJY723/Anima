@@ -65,8 +65,8 @@ const TOOLS = [
   { key: "import", label: "导入聊天记录", icon: <FileUp /> },
   { key: "timeline", label: "对话时间线", icon: <History /> },
   { key: "recall", label: "召回效果对比", icon: <ScanSearch /> },
-  { key: "general", label: "通用设置", icon: <Cog /> },
-  { key: "settings", label: "模型与备份设置", icon: <Settings2 /> },
+  { key: "general", label: "系统设置", icon: <Cog /> },
+  { key: "settings", label: "模型与备份", icon: <Settings2 /> },
   { key: "setup", label: "新手引导", icon: <Flame /> },
 ];
 
@@ -252,7 +252,7 @@ function CommandMenu() {
           </CommandGroup>
         )}
         <CommandGroup heading="页面">
-          {[...NAV, ...TOOLS].map((n) => <CommandItem key={n.key} value={"页面 " + n.label} keywords={n.key === "general" ? ["开机自启动", "登录自启", "静默启动", "托盘", "外观", "深色模式", "服务状态"] : undefined} onSelect={() => pick(() => to(n.key))}>{n.icon}{n.label}</CommandItem>)}
+          {[...NAV, ...TOOLS].map((n) => <CommandItem key={n.key} value={"页面 " + n.label} keywords={n.key === "general" ? ["通用设置", "常规与外观", "开机自启动", "登录自启", "静默启动", "托盘", "外观", "深色模式", "服务状态"] : undefined} onSelect={() => pick(() => to(n.key))}>{n.icon}{n.label}</CommandItem>)}
         </CommandGroup>
       </CommandList>
     </CommandDialog>
@@ -294,7 +294,8 @@ export default function App() {
     }
   }, [ready, showIntro, overview, souls]);
   const intro = route.page === "setup" || (showIntro && route.page === "overview" && !location.hash);
-  const key = intro ? "setup" : route.page === "character" ? "c/" + route.id : route.page === "home"
+  // Both settings URLs share a page so drafts survive in-page navigation.
+  const key = intro ? "setup" : route.page === "settings" ? "general" : route.page === "character" ? "c/" + route.id : route.page === "home"
     ? ["workbench", route.soulId, route.playground, route.create, route.panel].join("/") : route.page === "shared" ? "shared/" + (route.topic ?? (route.notes ? "notes" : "all")) : route.page;
   const reduced = useReducedMotion();
   let body: ReactNode;
@@ -315,8 +316,8 @@ export default function App() {
     case "recall": body = <Recall />; break;
     case "timeline": body = <Timeline />; break;
     case "import": body = <Import />; break;
-    case "general": body = <General initialTab="general"><SystemTools/></General>; break;
-    case "settings": body = <General initialTab="models"><SystemTools/></General>; break;
+    case "general":
+    case "settings": body = <General><SystemTools/></General>; break;
     default: body = (
       <div className="mx-auto max-w-[680px] px-5 pt-16 text-center">
         <h1 className="text-[24px] font-light">没有这个页面</h1>

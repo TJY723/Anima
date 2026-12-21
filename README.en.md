@@ -43,7 +43,7 @@ For browser chat, review a selection under **在 ChatGPT 等网页使用** and p
 - **Work in progress.** A project has a sequence of stages, task progress, dates, requirements and a versioned handoff. An authorized client can read the latest state and propose an update against its current revision. A stale update is rejected. Code and files remain in their working directories.
 - **Boundaries.** About me, private spaces, projects and knowledge collections have separate grants. Revoke a client to stop future reads. Imported transcripts, data in backups and content already sent to a client require separate care. Optional cloud processing sends relevant text to the chosen provider and may incur charges.
 
-Before upgrading, download a full backup under **更多 → 模型与备份设置**. Backups contain private data and are unencrypted. The desktop app keeps a local recovery point before upgrading an existing database. Reauthorize legacy connections. After a restore, reconnect clients, review model settings and re-enter provider keys.
+Before upgrading, download a full backup under **系统设置 → 模型与备份**. Backups contain private data and are unencrypted. The desktop app keeps a local recovery point before upgrading an existing database. Reauthorize legacy connections. After a restore, reconnect clients, review model settings and re-enter provider keys.
 
 <a id="source"></a>
 

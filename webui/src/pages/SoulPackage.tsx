@@ -57,7 +57,7 @@ export default function SoulPackage({ id, name, upload }: { id: string; name: st
     <h2 className="text-[17px] font-semibold">带走「{name}」</h2>
     <p className="mt-1 text-[13px] leading-6 text-muted-foreground">
       私人包包含专属记忆、角色设定、与你相处的手动偏好及渠道信息。未加密，请只留给自己。
-      如需迁移全部对话、人物关系和项目，请在「模型与备份设置」下载整库备份。
+      如需迁移全部对话、人物关系和项目，请在「系统设置 → 模型与备份」下载整库备份。
     </p>
     <div className="mt-4 flex flex-wrap gap-2">
       <Button size="sm" onClick={() => void download(true)} disabled={act.busy}><LockKeyhole />下载私人包</Button>

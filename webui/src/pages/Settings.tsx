@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type CostSummary, type EgressEntry, type ModelPreset, type ModelProvider, type ModelsConfig, type ProviderKind } from "../api";
 import { useApp } from "../store";
-import { Callout, Empty, ErrorNote, H2, Loading, Page, Tag, mono, useAction } from "../bits";
+import { Callout, Empty, ErrorNote, H2, Loading, Tag, mono, useAction } from "../bits";
 import { fmtTime } from "../labels";
 import Recovery from "./Recovery";
 
@@ -26,7 +26,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   chat: "辅助对话",
 };
 
-export default function Settings({ embedded = false }: { embedded?: boolean }) {
+export default function Settings({ active }: { active: boolean }) {
   const { reload } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
@@ -58,7 +58,9 @@ export default function Settings({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (active) void load();
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyPreset = (p: ModelPreset) => {
     setForm({ name: p.name, kind: p.kind, base_url: p.base_url, api_key: "", model: p.suggested_model });
@@ -131,19 +133,16 @@ export default function Settings({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  if (!cfg) {
-    const emptyBody = (
-      <>
-        {act.error && <Recovery />}
-        <ErrorNote error={act.error} />
-        {act.error ? <Button variant="outline" onClick={() => void load()}>重新加载模型设置</Button> : <Loading />}
-      </>
-    );
-    return embedded ? <div className="space-y-4">{emptyBody}</div> : <Page title="设置与备份">{emptyBody}</Page>;
-  }
+  // Retain the draft in component state, never in storage or a hidden password field.
+  if (!active) return null;
+  if (!cfg) return <div className="space-y-4">
+    {act.error && <Recovery />}
+    <ErrorNote error={act.error} />
+    {act.error ? <Button variant="outline" onClick={() => void load()}>重新加载模型设置</Button> : <Loading />}
+  </div>;
 
-  const content = (
-    <>
+  return (
+    <div>
       <ErrorNote error={act.error} />
 
       {/* 0. Data Sovereignty & Full Backup + Cost Control Strip */}
@@ -507,17 +506,7 @@ export default function Settings({ embedded = false }: { embedded?: boolean }) {
           </table>
         </div>
       )}
-    </>
-  );
-
-  if (embedded) return <div>{content}</div>;
-  return (
-    <Page
-      title="模型与备份设置"
-      desc="保管你的记忆库，选择整理模型，查看用量和外发记录。模型密钥单独保存在本机，不随备份导出。"
-    >
-      {content}
-    </Page>
+    </div>
   );
 }
 

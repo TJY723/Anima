@@ -15,7 +15,7 @@ import { useApp } from "../store";
 import "./general.css";
 
 const SettingsPanel = lazy(() => import("./Settings"));
-type SettingsTab = "general" | "models" | "tools";
+const tabPaths = { general: "general", models: "settings", tools: "general/tools" };
 
 const hosts = { windows: "Windows 常用版", preview: "独立试用", source: "本地服务", server: "服务器版" };
 const notes = {
@@ -99,16 +99,14 @@ function Connections({ host, connections: c }: GeneralSettings) {
   </Section>;
 }
 
-export default function General({ initialTab = "general", children }: { initialTab?: SettingsTab; children?: ReactNode }) {
-  const { overview } = useApp();
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
+export default function General({ children }: { children?: ReactNode }) {
+  const { overview, go, route } = useApp();
+  const tab = route.page === "settings" ? "models" : route.page === "general" && route.tools ? "tools" : "general";
   const [info, setInfo] = useState<GeneralSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [checked, setChecked] = useState("");
   const running = useRef(false);
-
-  useEffect(() => { setTab(initialTab); }, [initialTab]);
 
   const refresh = useCallback(async () => {
     if (running.current) return;
@@ -170,7 +168,7 @@ export default function General({ initialTab = "general", children }: { initialT
           type="button"
           role="tab"
           aria-selected={tab === t.id}
-          onClick={() => setTab(t.id)}
+          onClick={() => go(tabPaths[t.id])}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-[14px] font-medium transition-colors",
             tab === t.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground",
@@ -208,7 +206,7 @@ export default function General({ initialTab = "general", children }: { initialT
         <div>
           {info && !error && <Connections {...info}/>}
           <Section title="快捷入口" icon={AppWindow}>
-            <button className="general-link" onClick={() => setTab("models")}>
+            <button className="general-link" onClick={() => go(tabPaths.models)}>
               <DatabaseBackup aria-hidden="true"/><span>模型接口与整库备份</span><ChevronRight aria-hidden="true"/>
             </button>
             <Row icon={MoonStar} title="自动整理" hint={conflicts > 0 ? conflicts + " 待确认" : undefined} to="dream"/>
@@ -219,11 +217,9 @@ export default function General({ initialTab = "general", children }: { initialT
       </div>
     </>}
 
-    {tab === "models" && (
-      <Suspense fallback={<Loading>正在加载模型与备份设置…</Loading>}>
-        <SettingsPanel embedded />
-      </Suspense>
-    )}
+    <Suspense fallback={tab === "models" ? <Loading>正在加载模型与备份…</Loading> : null}>
+      <SettingsPanel active={tab === "models"} />
+    </Suspense>
 
     {tab === "tools" && (
       <div className="rounded-2xl border bg-card p-5 shadow-xs">

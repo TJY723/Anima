@@ -21,7 +21,7 @@ uv run --locked --extra server python scripts/windows/build.py
 
 ## 托盘和登录启动
 
-安装后从托盘的「通用设置」或网页齿轮进入。默认不自启。开启后仅使用 [当前用户的启动文件夹](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)，无需管理员权限。`--login-quiet` 让本次登录只驻留托盘，`--login` 会请求打开网页。普通启动和双击已经运行的图标都能打开网页。退出保留下次登录偏好。
+安装后从托盘的「通用设置」或网页齿轮「系统设置 → 常规与外观」进入。默认不自启。开启后仅使用 [当前用户的启动文件夹](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)，无需管理员权限。`--login-quiet` 让本次登录只驻留托盘，`--login` 会请求打开网页。普通启动和双击已经运行的图标都能打开网页。退出保留下次登录偏好。
 
 [启动项管理](LoginShortcut.cs)仅操作当前用户启动文件夹里的 `Anima.lnk`。网页不能指定目标路径和启动参数。识别已有项目时核对目标版本目录、可执行文件名、说明、工作目录和参数。安装新版本时仅更新已确认归属的旧版条目。遇到同名冲突、目录链接或策略限制时不覆盖。Windows 可能另行禁用启动项，见[使用指南](../../docs/product/quick-start.md#startup)。
 

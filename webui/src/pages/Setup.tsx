@@ -275,7 +275,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     overview.remote_mode ? "可以连接 DSH，或先在服务器上核对私聊和群聊的区别。" :
       overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
     overview.remote_mode ? "从「连接应用」管理 AstrBot 和其他应用的权限。" :
-      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「通用设置 → 新手引导」调整连接。",
+      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「系统设置 → 常规与外观 → 新手引导」调整连接。",
   ];
   const busy = saving || act.busy || connecting || importing;
   const review = step === 1 && upload;

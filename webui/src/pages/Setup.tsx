@@ -178,7 +178,6 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const [name, setName] = useState("Anima");
   const [note, setNote] = useState("");
   const [savedId, setSavedId] = useState<string>();
-  const [privateNote, setPrivate] = useState(true);
   const [preference, setPreference] = useState<SavedPreference>();
   const [links, setLinks] = useState<DshLink[]>([]);
   const [dshError, setDshError] = useState("");
@@ -201,7 +200,6 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const { data, error } = useProgress(step >= 2, step);
   const change = (n: number) => {
     setupState(owner, String(n)); act.setError(null); setStep(n);
-    if (n === 1) setPrivate(false);
     document.querySelector("main")?.scrollTo(0, 0);
   };
   useEffect(() => {
@@ -229,7 +227,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     setupState(owner, done ? "done" : String(step));
     onLeave(); go("me" + (created.current ? "/" + created.current : ""));
   };
-  async function next() {
+  async function next(destination: "soul" | "global" = "soul") {
     if (saving || act.busy) return;
     setSaving(true);
     await act.run(async () => {
@@ -242,6 +240,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         await reload();
       }
       if (step === 1 && note.trim()) {
+        const privateNote = destination === "soul";
         const ns = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id;
         const scope = privateNote && currentSoul ? currentSoul.id : null;
         if (privateNote && (!ns || !scope)) throw new Error("正在读取角色，稍后请重试。");
@@ -302,7 +301,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
             <input autoComplete="off" maxLength={80} value={name} onChange={e => setName(e.target.value)}
               onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim()) void next(); }} />
           </label>
-          <p className="start-tip">先用 Anima 也可以。它能读取「关于我」，以后可在角色权限里调整。</p>
+          <p className="start-tip">先用 Anima 也可以。新灵魂默认只读自己的记忆，可在角色权限里调整。</p>
         </>}
         {step === 1 && !review && <>
           {result && <>
@@ -319,9 +318,6 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           </label>
           <div className="start-examples">{["先讲结论", "喜欢举例", "直说分歧"].map((label,i) =>
             <button key={label} onClick={() => setNote(examples[i])} aria-pressed={note === examples[i]}>{label}</button>)}</div>
-          <label className="start-share"><input type="checkbox" checked={privateNote} onChange={e => setPrivate(e.target.checked)}/>
-            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "存入角色专属空间，授权连接此角色的应用也可读取。" : "存入「关于我」，允许读取的应用会共享它。"}</small></span>
-          </label>
           {!result && <label className="start-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
             <FileUp size={21}/><span>{act.busy ? "读取中…" : "选择或拖入聊天记录"}<small>ChatGPT ZIP、酒馆 JSONL、JSON 或 TXT</small></span>
             <input type="file" className="sr-only" disabled={busy} accept=".zip,.json,.jsonl,.txt,.md" onChange={e => void pick(e.target.files?.[0])} />
@@ -339,11 +335,17 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         {step === 2 && !trial && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
         {step === 3 && <Result savedId={savedId} dsh={dsh} dshError={dshError} apps={apps} change={change} data={data} error={error}/>}
         <ErrorNote error={act.error}/>
-        {!review && <div className="start-actions">
+        {step === 1 && !review && note.trim() && <p className="start-tip" id="save-scope">
+          专属偏好供{currentSoul?.name || "当前灵魂"}和获准读取它的应用使用。「关于我」仅供另行授权的灵魂和应用读取。
+        </p>}
+        {!review && <div className="start-actions" data-choose={step === 1 && !!note.trim()}>
           {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
-          <button className="start-next" disabled={busy || (step === 0 && !name.trim())} onClick={() => void next()}>
-            {busy ? "正在处理…" : ["创建并继续", note.trim() ? (privateNote ? "存为专属并继续" : "存入「关于我」并继续") : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", stepAction, "进入 Anima"][step]} <ArrowRight size={18}/>
+          <button className="start-next" disabled={busy || (step === 0 && !name.trim())}
+            aria-describedby={step === 1 && note.trim() ? "save-scope" : undefined} onClick={() => void next()}>
+            {busy ? "正在处理…" : ["创建并继续", note.trim() ? "存为专属并继续" : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", stepAction, "进入 Anima"][step]} <ArrowRight size={18}/>
           </button>
+          {step === 1 && note.trim() && <button className="start-global" disabled={busy}
+            aria-describedby="save-scope" onClick={() => void next("global")}>存入「关于我」并继续</button>}
         </div>}
       </section>
     </section>

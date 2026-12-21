@@ -307,6 +307,12 @@ class Arc:
             remember("repair", "")
             if kind == "miss":
                 self._close("plan", topic, at)
+        elif kind in ("apology", "tentative") and not inferred:
+            # Acknowledgement changes the next conversation, without resetting
+            # the original deadline or claiming that the conflict was resolved.
+            pending = self.open.get(("repair", ""))
+            if pending and pending.live(at):
+                pending.cause = kind
         elif kind == "repair":
             self._close("repair", "", at)
             self._close("space", "", at)

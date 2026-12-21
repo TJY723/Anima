@@ -15,7 +15,7 @@ from anima.core.services.feelings import Disposition, Reading, correct, earlier_
 from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
-from anima.core.services.understanding import applicable, insights, learn, safe
+from anima.core.services.understanding import ONE_AT_A_TIME, PACE, applicable, insights, learn, safe
 from anima.core.services.voice import Voice
 
 
@@ -95,6 +95,27 @@ _SOURCES = (
 )
 
 
+def _methods(attitude: str | None, signals: list, rows: list) -> tuple[set[str], str]:
+    # Never interpolate raw source text into an action. Only fixed cues can
+    # select a method. An explicit attitude (including silence) replaces defaults.
+    if attitude is not None:
+        return {c.key for c in read_turn(attitude).requests}, ""
+    habits = {s["id"] for s in signals if not s["muted"]}
+    pace = ""
+    for item in rows:
+        if not item["active"] or item["term"] != PACE or item["category"] != "偏好":
+            continue
+        if item["meaning"] == ONE_AT_A_TIME:
+            pace = {
+                "temporary": "最近提到建议太多，只在这段时间放慢节奏。",
+                "reinforced": "不同时候都希望减少建议，先一次给一个。",
+            }.get(item["retention"], "按已经确认的建议节奏推进。")
+        else:
+            habits.update(c.key for c in read_turn(item["meaning"]).requests)
+        break
+    return habits, pace
+
+
 class RelationshipService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -137,15 +158,7 @@ class RelationshipService:
         voice = override or (Voice.model_validate_json(row["voice_json"]) if row else Voice())
         muted = set(json.loads(row["muted_json"])) if row else set()
         turn = read_turn(query) if isinstance(query, str) else query
-        direction = None
         state = feelings(self.db, person, soul, detail=detail, setting=disposition, voice=voice.model_dump())
-        replies = []
-        if not detail:
-            if sources and (voice.phrases or state["threads"]):
-                replies = self._recent_replies(person, soul)
-            direction = plan(state, query if isinstance(query, str) else "", turn, replies)
-            if direction.restrained:
-                turn = turn._replace(serious=True, no_phrases=True)
         history = self.db.query(
             "SELECT e.id,e.session_id,e.platform,e.occurred_at AS at,e.time_estimated,"
             " substr(e.content,1,501) AS content,r.excluded FROM relationship_sources r"
@@ -154,7 +167,9 @@ class RelationshipService:
             " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 128", pair,
         ) if len(sources) == WINDOW else []
         observations = insights(self.db, pair, detail=detail) if row else []
-        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, turn=turn, detail=detail,
+        episodic = {i["id"] for i in observations if i["retention"] in ("temporary", "past")}
+        auto = infer([(r["id"], r["content"]) for r in sources if r["id"] not in episodic],
+                     muted=muted, turn=turn, detail=detail,
                      history=[(r["id"], r["content"]) for r in history])
         evidence = auto.pop("evidence")
         signals = auto.pop("signals")
@@ -163,7 +178,11 @@ class RelationshipService:
         if not detail:
             # The host receives prose only. An explicitly empty field suppresses that observation.
             # A request to listen or step back takes priority over standing style notes for this turn.
-            assert direction is not None
+            replies = self._recent_replies(person, soul) if sources and (voice.phrases or state["threads"]) else []
+            habits, pace = _methods(manual["attitude"], signals, observations)
+            direction = plan(state, query if isinstance(query, str) else "", turn, replies, habits=habits, pace=pace)
+            if direction.restrained:
+                turn = turn._replace(serious=True, no_phrases=True)
             values = {k: auto[k] if v is None or turn.quiet else v for k, v in manual.items()}
             if direction.restrained:
                 values.update(impression="", attitude="")
@@ -179,13 +198,15 @@ class RelationshipService:
                 disposition=state["disposition"],
                 intent=direction.intent,
                 direction=direction.text,
+                method=direction.method,
+                step=direction.step if override is not None else "",
                 why=direction.why,
                 example=opening(direction.opening, state["disposition"], direction.subject)
                 if override is not None
                 else "",
                 hold_style=turn.no_phrases,
                 neutral_address=direction.neutral_address,
-                hold_mood=bool(direction.text or state["current"] or state["threads"] or turn.quiet),
+                hold_mood=bool(direction.method or direction.text or state["current"] or state["threads"] or turn.quiet),
             )
             values["understanding"] = applicable(observations, query) if isinstance(query, str) and not turn.quiet else ""
             values["current"] = current
@@ -253,6 +274,7 @@ class RelationshipService:
             f"{label}：{values[k]}"
             for k, label in (
                 ("direction", "这次怎么回应"),
+                ("method", "这次怎么解决"),
                 ("understanding", "默契线索"),
                 ("impression", "相处印象"),
                 ("attitude", "回应倾向"),

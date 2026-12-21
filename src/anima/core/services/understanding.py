@@ -80,6 +80,18 @@ _CONTEXTS = [
 ]
 
 
+# Canonicalise only an explicit objection to the *amount* of advice.
+_OVERLOAD = re.compile(
+    r"^(?:我(?:真|很|特别|一直|平时)?(?:讨厌|不喜欢|受不了)|(?:请)?(?:别|不要))"
+    r"(?:你|这样|再|一口气|一下子?|一次|就|给我|给|列出|列|提|发|这么|那么|太){0,9}"
+    r"(?:[三四五六七八九十百\d]+[条个]|一堆|一大堆|一长串|很多|太多|多)(?:的)?(?:建议|方案|办法)[。！!]*$"
+)
+PACE = "建议节奏"
+ONE_AT_A_TIME = "讨论办法时一次一个，先给最重要的一步"
+_STANDING = re.compile(r"一直|平时|通常|习惯|每次|以后|长期|一向|一般都")
+_RESPONSE = re.compile(r"解释|建议|方案|讲解|说教|提问|反问|追问|回答|回复|例子|催促|开玩笑|讲道理|安慰|批评|语气")
+
+
 def extract(text: str) -> Observation | None:
     if not safe(text):
         return None
@@ -87,6 +99,8 @@ def extract(text: str) -> Observation | None:
         return item
     if re.search(r'[「」“”"『』]|说[:：]|^>|^请.*记', text):
         return None
+    if _OVERLOAD.fullmatch(text):
+        return Observation("偏好", PACE, ONE_AT_A_TIME)
     line = text.strip(" 。！!")
     first, _, rest = re.split(r"([，,。])", line, maxsplit=1) if re.search(r"[，,。]", line) else (line, "", "")
     if (
@@ -178,9 +192,31 @@ def relevant(text: str, query: str) -> bool:
     return not item or matches(item.term, item.situation, query)
 
 
+def _pace(row: sqlite3.Row) -> bool:
+    # Classify old observations on read, including those indexed before 1.2.
+    return row["category"] == "偏好" and bool(_OVERLOAD.fullmatch(row["excerpt"]))
+
+
+def _situational(row: sqlite3.Row) -> bool:
+    line = row["excerpt"]
+    return (
+        row["category"] == "偏好" and not _STANDING.search(line)
+        and (_pace(row) or bool(row["strain"] and _RESPONSE.search(line)))
+    )
+
+
 def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]:
     rows = db.query(
         "SELECT i.*,r.excluded,r.spoken_at,e.occurred_at AS at,substr(e.content,1,220) AS excerpt,"
+        " julianday('now')-r.spoken_at AS age,"
+        " CASE WHEN i.category='偏好' THEN (SELECT COALESCE(m.correction,m.kind) IN"
+        " ('friction','care','loss','miss','mixed','distance','letdown')"
+        " FROM relationship_sources p JOIN relationship_moments m ON p.event_id=m.event_id"
+        " WHERE p.person_id=r.person_id AND p.soul_id=r.soul_id AND p.excluded=0"
+        " AND p.spoken_at BETWEEN r.spoken_at-0.25 AND r.spoken_at"
+        " AND (p.spoken_at<r.spoken_at OR p.seq<=r.seq)"
+        " AND (m.origin!='model' OR m.correction IS NOT NULL) AND COALESCE(m.correction,'')!='ignore'"
+        " ORDER BY p.spoken_at DESC,p.seq DESC LIMIT 1) END AS strain,"
         " (SELECT COUNT(*) FROM insight_mentions x JOIN relationship_sources m ON m.event_id=x.event_id"
         " WHERE x.definition_id=i.event_id AND m.excluded=0) AS mentions"
         " FROM relationship_sources r JOIN relationship_insights i ON i.event_id=r.event_id"
@@ -204,6 +240,14 @@ def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]
     for r in rows:
         if r["category"] == "待确认" and not r["excluded"]:
             support[r["term"], r["meaning"]].add(re.sub(r"[\W_]", "", r["excerpt"]))
+    # A burst of retries is one episode. Count only independent wording
+    # separated by at least six hours. A correction replaces its original vote.
+    episodes = defaultdict(list)
+    for r in rows:
+        if r["excluded"] or r["event_id"] in edits or r["age"] < 0 or not _situational(r):
+            continue
+        key = PACE if _pace(r) else r["meaning"]
+        episodes[key].append((r["spoken_at"], re.sub(r"[\W_]", "", r["excerpt"])))
     seen = set()
     result = []
     for r in rows:
@@ -213,20 +257,29 @@ def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]
         count = len(support[r["term"], r["meaning"]]) if tentative else r["mentions"]
         if tentative and count < 2 and not r["excluded"] and eid not in edits:
             continue
-        key = (category, r["term"].removesuffix("了"))
-        active = not r["excluded"] and (*key, "") not in seen and (*key, r["situation"]) not in seen
+        term = PACE if _pace(r) else r["term"]
+        key = (category, term.removesuffix("了"))
+        history = edits.get(eid, [])
+        retention = "confirmed" if history else "stated"
+        if not history and _situational(r):
+            line = re.sub(r"[\W_]", "", r["excerpt"])
+            votes = episodes[PACE if _pace(r) else r["meaning"]]
+            reinforced = any(r["spoken_at"] - at >= 0.25 and line != other for at, other in votes)
+            retention = "reinforced" if reinforced else "temporary" if 0 <= r["age"] < 1 else "past"
+        active = (not r["excluded"] and retention != "past" and (*key, "") not in seen
+                  and (*key, r["situation"]) not in seen)
         if active:
             seen.add((*key, r["situation"]))
-        if not active and not detail:
+        if not active and not detail and retention not in ("past", "temporary"):
             continue
-        history = edits.get(eid, [])
-        meaning = history[-1]["meaning"] if history else r["meaning"]
+        meaning = history[-1]["meaning"] if history else ONE_AT_A_TIME if _pace(r) else r["meaning"]
         result.append(
             dict(
                 id=eid,
                 category=category,
                 tentative=tentative and not history,
-                term=r["term"],
+                term=term,
+                retention=retention,
                 situation=r["situation"],
                 meaning=meaning,
                 original=r["meaning"],
@@ -239,7 +292,7 @@ def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]
             )
         )
     if detail:
-        counts = Counter(r["term"] for r in rows if not r["excluded"] and r["category"] != "待确认")
+        counts = Counter(PACE if _pace(r) else r["term"] for r in rows if not r["excluded"] and r["category"] != "待确认")
         for item in result:
             item["count"] = max(1, item["count"] + counts[item["term"]])
     return result
@@ -253,6 +306,8 @@ def applicable(items: list[dict], query: str) -> str:
         "我在 我想 我说 我的 我有 一个 上次 什么 就是 意思 有个 这个 我是 之前 时候 一下 我们 我不 喜欢 我最 这次".split()
     )
     for item in items:
+        if item.get("retention") in ("temporary", "past") or not item.get("active", True):
+            continue
         category, meaning = item["category"], item["meaning"]
         if category == "用语":
             if not matches(item["term"], item["situation"], query):

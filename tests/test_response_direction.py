@@ -203,3 +203,103 @@ def test_optional_agent_affect_is_observed_through_authenticated_mcp_only(a):
         a.souls.update_modules(agent, modules={"affect": False})
         reply = call("recall_memory", query="我回来了", mode="eco", audience="dm", include_history=False)
         assert "睡眠" not in reply["compiled_context"]["text"]
+
+
+TASK = "帮我修复登录报错"
+
+
+def test_repair_progress_survives_mood_but_not_resolution_or_withdrawal(a):
+    sid = a.characters.create("海湾")
+    say(a, sid, "你根本不听我说话。", hours=90)
+    assert "核对目标" in compiled(a, sid, TASK)
+    say(a, sid, "刚刚我说重了，对不起。", hours=72)
+    info = a.relationships.get(a.owner_id, sid)
+    assert not info["feelings"]["current"]
+    assert "道歉" in compiled(a, sid) and "后来道过歉" in compiled(a, sid, "还记得上次的事吗")
+    assert "可撤回" in compiled(a, sid, TASK)
+    assert "道歉" not in compiled(a, sid, TASK)
+    apology = info["feelings"]["timeline"][0]["id"]
+    a.relationships.edit(a.owner_id, sid, Correction(revision=info["revision"], source_id=apology, excluded=True))
+    assert "道歉" not in compiled(a, sid) and "核对目标" in compiled(a, sid, TASK)
+    say(a, sid, "我们和好了。")
+    assert "核对目标" not in compiled(a, sid, TASK)
+
+
+def test_mood_changes_how_to_work_and_explicit_requests_win(a):
+    sid = a.characters.create("清泉")
+    usual = preview(a, sid, TASK)
+    assert usual["method"] and usual["why"] and usual["step"] and not usual["example"]
+    say(a, sid, "我今天头疼。")
+    assert "最小一步" in compiled(a, sid, TASK)
+    assert "头疼" not in compiled(a, sid, TASK)
+    assert "分步骤" in compiled(a, sid, TASK + "，详细解释")
+    assert "最小一步" not in compiled(a, sid, TASK + "，详细解释")
+    assert preview(a, sid, TASK + "，先听我说")["intent"] == "listen"
+    other = a.characters.create("微光")
+    say(a, other, "我今天头疼。", hours=96)
+    assert preview(a, other, TASK)["method"] == usual["method"]
+    say(a, other, "新概念先举个例子，我会更好懂。")
+    say(a, other, "讲这个功能先看一个例子，再讲原理。")
+    assert "例子" in preview(a, other, TASK)["method"]
+    assert "例子" not in preview(a, other, TASK + "，别举例子")["method"]
+    a.relationships.edit(a.owner_id, other, Correction(revision=0, attitude="先说结论"))
+    assert "结论" in preview(a, other, TASK)["method"]
+
+
+def test_pacing_decays_requires_independent_support_and_replays_after_correction(a):
+    sid = a.characters.create("雾雨")
+    line = "我讨厌你这样一下给我十条建议。"
+    say(a, sid, line, hours=72)
+    say(a, sid, line, hours=48)
+    old = a.relationships.get(a.owner_id, sid)["insights"][0]
+    assert not old["active"] and old["retention"] == "past"
+    assert "十条" not in compiled(a, sid, "我的偏好是什么？")
+    say(a, sid, "别一下给我一堆建议。")
+    info = a.relationships.get(a.owner_id, sid)
+    row = info["insights"][0]
+    assert row["retention"] == "reinforced"
+    assert "一次一个" in compiled(a, sid, TASK)
+    a.relationships.edit(a.owner_id, sid, Correction(revision=info["revision"], insight_id=row["id"], meaning="先看例子"))
+    assert "例子" in preview(a, sid, TASK)["method"]
+    assert "一次一个" not in compiled(a, sid, TASK)
+
+
+def test_same_preference_after_strain_is_provisional_and_owner_can_confirm(a):
+    sid = a.characters.create("浮云")
+    other = a.characters.create("溪流")
+    say(a, sid, "你根本不听我说话。", hours=2)
+    for soul in (sid, other):
+        say(a, soul, "我不喜欢一大段解释。", hours=1)
+    record = a.relationships.get(a.owner_id, sid)
+    item = record["insights"][0]
+    assert item["retention"] == "temporary" and item["active"]
+    assert "一大段" not in compiled(a, sid, "我的偏好是什么？")
+    assert "一大段" in compiled(a, other, "我的偏好是什么？")
+    confirmed = a.relationships.edit(a.owner_id, sid, Correction(
+        revision=record["revision"], insight_id=item["id"], meaning=item["meaning"]
+    ))
+    assert confirmed["insights"][0]["retention"] == "confirmed"
+    assert "一大段" in compiled(a, sid, "我的偏好是什么？")
+    say(a, sid, "我一直喜欢先看例子。")
+    assert a.relationships.get(a.owner_id, sid)["insights"][0]["retention"] == "stated"
+
+
+def test_acute_mood_and_work_in_same_turn_do_not_derail_the_job(a):
+    sid = a.characters.create("潮汐")
+    task = "我今天头疼，帮我修复登录报错"
+    assert "最小一步" in compiled(a, sid, task)
+    assert preview(a, sid, task)["intent"] == "solve_small"
+    assert "分步骤" in compiled(a, sid, task + "，分步骤说明")
+    assert not a.relationships.get(a.owner_id, sid)["messages"]
+
+
+def test_retries_and_a_correction_do_not_become_habit_votes(a):
+    sid = a.characters.create("雾港")
+    say(a, sid, "别一下给我十条建议。", hours=3)
+    say(a, sid, "不要一下给我一堆建议。", hours=1)
+    item = a.relationships.get(a.owner_id, sid)["insights"][0]
+    assert item["retention"] == "temporary"
+    assert "一次一个" in preview(a, sid, TASK)["method"]
+    assert "一次一个" not in preview(a, sid, TASK + "，列出所有方案")["method"]
+    say(a, sid, "朋友说我讨厌你这样一下给我十条建议。")
+    assert len(a.relationships.get(a.owner_id, sid)["insights"]) == 2

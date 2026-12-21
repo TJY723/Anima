@@ -506,3 +506,35 @@ def test_converging_observations_require_independent_evidence(scene):
     a.relationships.edit(a.owner_id, sid, Correction(revision=survey["revision"], insight_id=obs["id"], meaning="先暂停"))
     assert "先暂停" in ask("先转舵") and "改个方向" not in ask("先转舵")
     assert "转舵" not in ask("你觉得这段话有意思吗")
+
+def test_authorized_mcp_handoff_visible_to_dsh_without_personal_context(scene):
+    from anima.core.services.projects import NewTask
+
+    a, c, sid = scene
+    agent = a.agents.create("项目助手", slug="project-assistant", platform="mcp")["id"]
+    pid = a.create_project_namespace("声音地图", [sid, agent])["id"]
+    a.projects.save(a.owner_id, pid, NewTask(title="录制", progress=35))
+    headers = auth(a.agents.issue_token(agent)["token"])
+    linked = auth(connect(c, sid, mode="soul", project_id=pid, project_write=True, write=True)[1])
+
+    def call(name, **kwargs):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": name, "arguments": kwargs}}
+        return c.post("/mcp", headers=headers, json=payload).raise_for_status().json()["result"]["structuredContent"]
+
+    assert "声音地图" in str(call("list_projects"))
+    task = call("get_project", project_id=pid)["tasks"][0]
+    call("update_project_task", project_id=pid, task_id=task["id"], revision=task["revision"],
+         progress=51, next_step="采集水声", handoff="准备完毕")
+    body = {"workspace": WORKSPACE}
+    current = c.post(API + "project", headers=linked, json=body).raise_for_status().json()["tasks"][0]
+    assert current["progress"] == 51 and current["next_step"] == "采集水声"
+    c.post(API + "capture", headers=linked, json={**TURN, "message": "你根本不听我说话。"}).raise_for_status()
+    response = c.post(API + "recall", headers=linked, json={**QUERY, "message": "帮我修复登录报错"}).raise_for_status()
+    assert "核对目标" in response.json()["context"]
+    patch = {**body, "task_id": task["id"], "progress": 60, "revision": current["revision"],
+             "next_step": "剪辑", "handoff": "采集完成"}
+    c.post(API + "progress", headers=linked, json=patch).raise_for_status()
+    updated = call("get_project", project_id=pid)
+    assert updated["tasks"][0]["progress"] == 60
+    assert not any(s in str(updated) for s in ("核对目标", "不听我说话", "茉莉花茶"))

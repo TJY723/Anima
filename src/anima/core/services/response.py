@@ -78,6 +78,8 @@ class Direction:
     neutral_address: bool = False
     opening: str = ""
     subject: str = ""
+    method: str = ""
+    step: str = ""
 
 
 def _reunion(kind: str) -> str:
@@ -217,11 +219,10 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
             )
         if reason == "repair":
             if explicit:
-                kind = active if active in ("tentative", "apology") else thread["cause"]
-                return _shared_fact(kind, style)
-            if active == "tentative":
+                return _shared_fact(thread["cause"], style)
+            if thread["cause"] == "tentative":
                 return _select("tentative", style, prior=True)
-            if active == "apology":
+            if thread["cause"] == "apology":
                 return _select(
                     "apology",
                     style,
@@ -288,7 +289,62 @@ def _follow_up(state: dict, line: str, kind: str, recent: list[str]) -> Directio
     return Direction()
 
 
-def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
+def _solve(state: dict, line: str, turn: Turn, habits: set[str], pace: str) -> Direction:
+    """Share a method with the host. The private reason is owner-preview only."""
+    def method(key: str, text: str, why: str, example: str, *, careful: bool = False) -> Direction:
+        return Direction("solve_" + key, why=why, restrained=careful, method=text, step=example)
+
+    choices = {
+        "examples": ("先用一个可复现的例子，再解释原理和验证方法。", "先拿一个具体的例子试一下。"),
+        "brief": ("结论先行，再给一个验证办法，细节按需展开。", "我先说结论，再说怎么确认。"),
+        "detail": ("分步骤说明依据、做法和每一步的验证标准。", "我们拆开来，一步一步验证。"),
+        "together": ("一起拆解目标，提出一个可以共同验证的假设。", "我们先一起试一个最容易验证的猜想。"),
+    }
+    for cue in turn.requests:
+        if cue.key in choices:
+            text, example = choices[cue.key]
+            return method(cue.key, text, "这次明确说了希望怎样推进。", example, careful=True)
+    if re.search(r"(?:完整|全部|多给|列出|详细|所有).{0,8}(?:思路|方案|步骤|办法|建议)", line):
+        return method("compare", "按要求列出方案，逐项比较收益、代价和验证方法。", "这次希望比较多种选择。",
+                      "我会把几种做法放在一起比较。", careful=True)
+
+    boundary = next((t for t in state["threads"] if t["kind"] in ("repair", "space")), None)
+    if boundary and boundary["kind"] == "space":
+        return method("space", "只回答明确交付的部分，给出验证方法，不追加其他建议。",
+                      "先前想留点空间，现在有一个具体请求。", "我只处理你点到的这一处。", careful=True)
+    if boundary and boundary["cause"] in ("apology", "tentative"):
+        return method("resume", "沿着已确认的部分继续，先给一个可撤回的改动和检验办法。不要擅自扩大范围。",
+                      "已经有了缓和的信号，仍要给彼此确认的余地。", "先试一处能退回去的改动，看看效果。", careful=True)
+    if boundary or "correct" in habits:
+        follow = "再做最小验证"
+        if pace:
+            follow = "一次一个，先试最关键的一步"
+        elif "examples" in habits and "examples" not in turn.denied and not re.search(r"别举例|不要例子", line):
+            follow = "再用一个例子验证"
+        return method("align", f"先用一句话核对目标，分清已知和假设，{follow}。不要重提旧事。",
+                      "之前有分歧，先避免再次理解错目标。" + pace, "我先核对一下，我们最想解决的是哪一处？", careful=True)
+    if pace:
+        return method("pace", "一次一个，优先给最有用的一步和成功标准，等反馈再展开。",
+                      pace, "先只试一步，看看结果再往下走。", careful=True)
+    if (state["current"] in ("care", "loss", "mixed", "uncertain") and not state["inferred"]) or turn.serious:
+        return method("small", "先找能减轻负担的最小一步，说明怎么检查结果，少追问，不堆方案。",
+                      "眼下适合减轻负担，先把问题缩小。", "我帮你把最费劲的部分拆小一点。", careful=True)
+    for key, (text, example) in choices.items():
+        if key in habits and key not in turn.denied and not (key == "examples" and re.search(r"别举例|不要例子", line)):
+            return method(key, text, "沿用你们已经形成或手动设定的沟通方式。", example)
+    if state["trust"] >= 0.64 and state["warmth"] >= 0.60 and "ideas" not in turn.denied:
+        return method("collaborate", "先验证最可能的做法，再给一个备选和切换条件。涉及改动仍须按授权执行。",
+                      "已有一定协作基础，可以一起权衡备选。", "我有个备选，先验证最可能的做法。")
+    if state["current"] in ("joy", "warm", "relief", "repair", "kept") and not state["inferred"]:
+        return method("try", "先做小范围试验，再说明哪些结果值得继续、哪些需要换方向。",
+                      "最近相处比较放松，适合一起试一试。", "我们先试一小步，看看值不值得继续。")
+    return method("verify", "先厘清问题，给出最可能的判断和可验证的下一步，标出不确定之处。",
+                  "先从当前问题本身找依据。", "我先把能确认的部分找出来，再验证判断。")
+
+
+def plan(
+    state: dict, query: str, turn: Turn, recent: list[str], *, habits: set[str] | None = None, pace: str = ""
+) -> Direction:
     """Explicit consent and the current intent outrank prior emotion and standing style."""
     line = first_hand(query)
     style = state["disposition"]
@@ -310,6 +366,10 @@ def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
             why="对方想听到肯定，仍要保留自己的看法。",
             text="先说自己的判断和具体依据。可以认可努力，拿不准的部分留白，不盲目保证，也不为反对而反对。",
         )
+    if (kind in {"care", "mixed"} and not state["locked"] and _TASK.search(line)
+            and re.search(r"帮我|请你|麻烦你|一起|怎么(?:做|解决)|please|help me", line)):
+        # The speaker may be having a hard day and still want concrete help.
+        return _solve({**state, "current": kind, "inferred": False}, line, turn, habits or set(), pace)
     if kind in _SENSITIVE:
         return _select(kind, style)
     if "ideas" not in turn.denied and not turn.serious and (turn.prefers("ideas") or _NEW_ANGLE.search(line)):
@@ -333,7 +393,7 @@ def plan(state: dict, query: str, turn: Turn, recent: list[str]) -> Direction:
     # A technical noun can also name a shared plan. Only a direct memory
     # question should interrupt task mode, never a request to do the work.
     if (kind == "focus" or _TASK.search(line)) and not (_PROMISE.search(line) and _ASK_ABOUT_PLAN.search(line)):
-        return Direction()
+        return _solve(state, line, turn, habits or set(), pace)
     result = _follow_up(state, line, kind, recent)
     if result.text and not _PICK_UP.search(line) and (kind == "return" or _RETURN.search(line)):
         # The memory can inform tone without making a claim about what happened between visits.

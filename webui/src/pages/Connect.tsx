@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type Agent, type AppToken, type DetectedVessel, type InfuseResult } from "../api";
+import { MobileTasks } from "./MobileTasks";
 import { AstrBotPanel } from "./AstrBot";
 import { DeepSeekHarness } from "./DeepSeekHarness";
 import { CapsulePicker } from "../components/CapsulePicker";
@@ -252,6 +253,16 @@ export default function Connect() {
       }
     >
       <ErrorNote error={act.error} />
+      <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+        <button className="text-primary" onClick={() => document.getElementById("prompt-editor")?.scrollIntoView({ block: "center" })}>
+          编辑 ChatGPT 提示词与记忆 →
+        </button>
+      </div>
+      {!overview.preview_mode && <MobileTasks active={tokens.map(t => t.principal_id)} setup={slug => {
+        if (slug) setSelectedSlug(slug);
+        setShowAdvanced(true);
+        requestAnimationFrame(() => document.getElementById("mcp-settings")?.scrollIntoView({ block: "start" }));
+      }}/>}
       {!overview.preview_mode && <DeepSeekHarness/>}
       {!overview.preview_mode && <AstrBotPanel legacy={vessels.some(v => v.id === "astrbot" && v.infused)}/>}
 
@@ -553,12 +564,12 @@ export default function Connect() {
 
       <H2>
         <span className="inline-flex items-center gap-1.5">
-          <Sparkles className="size-4 text-primary" />灵魂胶囊
+          <Sparkles className="size-4 text-primary" /><span id="prompt-editor">提示词与灵魂胶囊</span>
         </span>
       </H2>
       <div className="grid gap-4 rounded-2xl border bg-card p-5">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          在 ChatGPT、Claude 或其他网页端使用。先选范围，再勾选要带走的记忆。粘贴的是这一次的快照，之后的修改需要重新复制。
+          给 ChatGPT 写长期自定义指令，或为单次对话选记忆、编辑提示词。由你预览并粘贴，不会自动修改外部账号。
         </p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
           <Select value={capsuleScope} onValueChange={setCapsuleScope}>
@@ -576,7 +587,7 @@ export default function Connect() {
       </div>
 
       {/* 4. Collapsible Advanced / Remote Server MCP */}
-      <div className="mt-9 rounded-2xl border bg-card">
+      <div id="mcp-settings" className="mt-9 rounded-2xl border bg-card">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}

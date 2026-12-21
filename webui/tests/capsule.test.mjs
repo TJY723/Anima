@@ -28,3 +28,16 @@ test("改变所选条目的版本、可见性、归属、顺序或正文后必�
     assert.ok(!sameSelection(entries, updated, ids));
   }
 });
+
+test("permanent instructions never include selected memories, task prompts never include raw handoffs", async () => {
+  const { composePrompt, mobileTask } = await import("../src/lib/capsule.ts");
+  const picked = selectedText(entries, new Set(["a"]));
+  assert.equal(composePrompt("memory", "草稿", picked), picked);
+  assert.equal(composePrompt("standing", " 先听完 ", picked), "先听完");
+  assert.match(composePrompt("chat", "先听完", picked), /^先听完[\s\S]*个人日程/);
+  const read = mobileTask("下一步呢", false, "城市声音");
+  assert.match(read, /城市声音.*下一步呢/);
+  assert.match(read, /get_project/);
+  assert.doesNotMatch(read, /update_project_task|个人日程/);
+  assert.match(mobileTask("处理录音", true, "城市声音"), /update_project_task.*revision/);
+});

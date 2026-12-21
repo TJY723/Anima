@@ -5,14 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { api, type CapsuleItem, type SoulCapsule } from "../api";
 import { ErrorNote, Loading, useAction } from "../bits";
-import { initialCapsule, sameSelection, selectedText } from "../lib/capsule";
+import { composePrompt, type PromptMode, initialCapsule, sameSelection, selectedText } from "../lib/capsule";
 
 export function CapsulePicker({ principal, setup = false }: { principal?: string; setup?: boolean }) {
   const [open, setOpen] = useState(false);
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>
       <button type="button" className="inline-flex items-center justify-center gap-2 text-sm font-medium text-primary">
-        <Copy size={16}/>{setup ? "在 ChatGPT 等网页使用" : "选择要复制的记忆"}
+        <Copy size={16}/>{setup ? "在 ChatGPT 等网页使用" : "编辑提示词或选择记忆"}
       </button>
     </DialogTrigger>
     {open && <Review key={principal ?? "global"} principal={principal} close={() => setOpen(false)} />}
@@ -24,6 +24,12 @@ const read = (principal?: string) => api.get<SoulCapsule>("/vessels/capsule", { 
 function Review({ principal, close }: { principal?: string; close: () => void }) {
   const [items, setItems] = useState<CapsuleItem[]>();
   const [ids, select] = useState(new Set<string>());
+  const [mode, setMode] = useState<PromptMode>("memory");
+  const [drafts, setDrafts] = useState({
+    standing: "先理解我的目标。可以有自己的判断，分歧时说清依据。遇到不确定的隐喻先确认，不把一时的情绪当成长久偏好。",
+    chat: "这次请先听我说完，再一起找一个能验证的小步骤。",
+    memory: "",
+  });
   const [manual, setManual] = useState(false);
   const [reload, retry] = useState(0);
   const [problem, setProblem] = useState("");
@@ -39,7 +45,9 @@ function Review({ principal, close }: { principal?: string; close: () => void })
     }).catch(e => { if (active) setProblem(e.message); });
     return () => { active = false; mounted.current = false; };
   }, [principal, reload]);
-  const text = selectedText(items ?? [], ids);
+  const standing = mode === "standing";
+  const selected = standing ? "" : selectedText(items ?? [], ids);
+  const text = composePrompt(mode, drafts[mode], selected);
   const privateCount = items?.filter(i => i.visibility === "private" && ids.has(i.id)).length ?? 0;
 
   function change(next: Set<string>) {
@@ -48,11 +56,11 @@ function Review({ principal, close }: { principal?: string; close: () => void })
     act.setError(null);
   }
   async function copy() {
-    if (act.busy || !text || !items) return;
+    if (act.busy || !text || (!standing && !items)) return;
     await act.run(async () => {
-      const fresh = await read(principal);
+      const fresh = selected && items ? await read(principal) : null;
       if (!mounted.current) return;
-      if (!sameSelection(items, fresh.items, ids)) {
+      if (fresh && items && !sameSelection(items, fresh.items, ids)) {
         setItems(fresh.items);
         select(new Set());
         setManual(false);
@@ -66,17 +74,30 @@ function Review({ principal, close }: { principal?: string; close: () => void })
         return;
       }
       if (mounted.current) close();
-      toast("已复制 " + ids.size + " 条记忆，请粘贴到你选择的对话里。");
+      toast(standing ? "已复制，请在 ChatGPT 自定义指令中核对后保存" : "已复制，请粘贴到你选择的对话里。");
     });
   }
 
   return <DialogContent className="max-h-[90dvh] overflow-auto bg-card sm:max-w-xl [&>*]:min-w-0">
-    <DialogTitle className="flex items-center gap-2 pr-6"><Sparkles className="size-5 text-primary"/>选择要带走的记忆</DialogTitle>
+    <DialogTitle className="flex items-center gap-2 pr-6"><Sparkles className="size-5 text-primary"/>{mode === "memory" ? "选择要带走的记忆" : "编辑提示词"}</DialogTitle>
     <DialogDescription>
-      只默认勾选标为公开的内容。确认后复制到本机剪贴板，粘贴到其他应用后由对方处理。
+      {standing ? "ChatGPT 手机端进入设置 → 自定义 ChatGPT。电脑端进入设置 → 个性化。保存后影响所有对话。这里不会自动带入任何记忆。"
+        : "默认只勾选公开内容。复制后请粘贴到当前聊天，粘贴到其他应用后由对方处理。"}
     </DialogDescription>
-    {problem ? <div><ErrorNote error={problem} /><Button variant="outline" size="sm" onClick={() => retry(n => n + 1)}>重新加载</Button></div>
-      : !items ? <Loading /> : !items.length ? <p className="text-sm">这个范围还没有可用的记忆。先保存一条偏好，再回来选择。</p> :
+    <div className="flex flex-wrap gap-2">
+      {(["memory", "chat", "standing"] as const).map(m => <button type="button" key={m} disabled={act.busy}
+        className="rounded-lg border px-3 py-2 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+        aria-pressed={mode === m} onClick={() => { setMode(m); setManual(false); act.setError(null); }}>
+        {{ memory: "只选记忆", chat: "本次对话", standing: "长期指令" }[m]}
+      </button>)}
+    </div>
+    {mode !== "memory" && <label className="grid gap-2 text-sm">提示词 · 关闭窗口后不保留草稿
+      <textarea aria-label="编辑提示词" className="w-full resize-y rounded-xl border bg-muted/40 p-3 leading-relaxed"
+        rows={4} maxLength={1500} value={drafts[mode]} disabled={act.busy}
+        onChange={e => { setDrafts({...drafts, [mode]:e.target.value}); setManual(false); }}/>
+    </label>}
+    {standing ? null : problem ? <div><ErrorNote error={problem} /><Button variant="outline" size="sm" onClick={() => retry(n => n + 1)}>重新加载</Button></div>
+      : !items ? <Loading /> : !items.length ? <p className="text-sm">这个范围还没有可用的记忆。可单独编辑提示词。</p> :
       <>
         <div className="flex items-center justify-between gap-2 text-sm">
           <span>选中 {ids.size} / {items.length} 条</span>
@@ -100,16 +121,16 @@ function Review({ principal, close }: { principal?: string; close: () => void })
             </span>
           </label>)}
         </fieldset>
-        {text && <label className="grid gap-2 text-sm font-medium">即将复制的文字
+      </>}
+    {text && <label className="grid gap-2 text-sm font-medium">即将复制的文字
           <textarea ref={preview} readOnly value={text} rows={5} className="w-full resize-y rounded-xl border bg-muted/40 p-3 text-[13px] font-normal leading-relaxed" />
         </label>}
-        {privateCount > 0 && <p className="text-sm font-medium text-primary">包含 {privateCount} 条私密记忆，请确认可以分享。</p>}
+        {!standing && privateCount > 0 && <p className="text-sm font-medium text-primary">包含 {privateCount} 条私密记忆，请确认可以分享。</p>}
         {manual && <p role="status" className="text-sm">浏览器未允许自动复制。已为你选中文字，请手动复制。</p>}
-      </>}
     <ErrorNote error={act.error} />
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" onClick={close}>取消</Button>
-      <Button disabled={!text || act.busy} onClick={copy}><Copy />{act.busy ? "核对中…" : "复制所选记忆"}</Button>
+      <Button disabled={!text || act.busy || (!items && !standing)} onClick={copy}><Copy />{act.busy ? "核对中…" : mode === "memory" ? "复制所选记忆" : "复制提示词"}</Button>
     </div>
   </DialogContent>;
 }

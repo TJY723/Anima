@@ -112,8 +112,8 @@ function PeekBody({ id }: { id: string }) {
         </Callout>
       )}
       <div className="text-[13px] text-muted-foreground">{fmtTime(m.occurred_at ?? m.created_at, false)} · {kindLabel(m.kind)} · v{m.current_version}</div>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.max(2, Math.ceil(text.length / 22))}
-        className="mt-1 w-full resize-none bg-transparent text-[24px] font-light leading-[1.5] outline-none" aria-label="记忆内容（点击即可编辑）" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.min(18, Math.max(3, text.split("\n").length, Math.ceil(text.length / 27)))}
+        className={cn("mt-1 max-h-[56dvh] w-full resize-y bg-transparent leading-[1.75] outline-none", text.length > 100 ? "text-base" : "text-[22px] font-light")} aria-label="记忆内容（点击即可编辑）" />
       <p className="mb-5 text-[12.5px] text-faint">点击文字即可修改，离开输入框时保存为新版本。</p>
       {m.can_unmerge && <Callout className="mb-3">这条记忆由多条内容合并而来。再次编辑前可以一并恢复。
         <Button size="sm" variant="outline" className="ml-2" disabled={act.busy} onClick={() => void unmerge()}><RotateCcw />撤销合并</Button>
@@ -285,8 +285,8 @@ export function NewMemory() {
         <DialogTitle className="text-[20px] font-light">新建记忆</DialogTitle>
         <DialogDescription className="text-[13px]">写下一件值得记住的事。保存后可以随时修改，每次修改都留版本。</DialogDescription>
         <form className="mt-2 flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder={isProject ? "例如，河岸这一段需要重新试听左声道。" : "例如，我喜欢先看例子。"} aria-label="记忆内容"
-            className="w-full resize-none rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] outline-none focus:border-primary/60" />
+          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={f.kind === "note" ? 9 : 4} placeholder={f.kind === "note" ? "第一行写标题，换行写下想记住的细节…" : isProject ? "例如，河岸这一段需要重新试听左声道。" : "例如，我喜欢先看例子。"} aria-label="记忆内容"
+            className="max-h-[50dvh] w-full resize-y rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] leading-relaxed outline-none focus:border-primary/60" />
           <div className={row}><span className={lab}>放在哪里</span>
             <Select value={f.namespace_id} onValueChange={(v) => setF({ ...f, namespace_id: v, realm: "" })}>
               <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>

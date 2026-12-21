@@ -63,7 +63,7 @@ export function FeelingSummary({ state, open, compact = false }: { state: Feelin
   </div>;
 }
 
-function MomentRow({ item, data, save, busy, close }: Pick<Props, "data" | "save" | "busy" | "close"> & { item: Moment }) {
+export function MomentRow({ item, data, save, busy, close, inArchive }: Pick<Props, "data" | "save" | "busy" | "close"> & { item: Moment; inArchive?: boolean }) {
   const { go } = useApp();
   const [expanded, setExpanded] = useState(false);
   const [choice, setChoice] = useState(item.kind);
@@ -74,10 +74,14 @@ function MomentRow({ item, data, save, busy, close }: Pick<Props, "data" | "save
     if (await save({ reading: { id: item.id, kind } }, revision)) setExpanded(false);
   };
   const original = data.feelings.choices[item.original];
-  return <li className="relative min-w-0 pl-6 last:pb-0">
+  const toggle = () => { if (!expanded) reset(); setExpanded(!expanded); };
+  return <li className={cn("relative min-w-0 last:pb-0", !inArchive && "pl-6")}>
+    {inArchive ? <Button type="button" size="sm" variant="outline" aria-expanded={expanded} onClick={toggle}>
+      {expanded ? "收起修正" : "修正这段经历"}
+    </Button> : <>
     <span aria-hidden className={cn("absolute top-4 left-0 size-2 rounded-full", item.ignored || item.calibrated ? "bg-muted-foreground/40" : "bg-primary")}/>
     <button type="button" aria-expanded={expanded} className="flex min-h-12 w-full items-start gap-3 py-2 text-left hover:text-primary"
-      onClick={() => { if (!expanded) reset(); setExpanded(!expanded); }}>
+      onClick={toggle}>
       <span className="min-w-0 flex-1">
         <span className={cn("block text-sm font-medium", item.ignored && "text-muted-foreground")}>
           {item.label}{item.topic_label && " · " + item.topic_label}
@@ -90,16 +94,17 @@ function MomentRow({ item, data, save, busy, close }: Pick<Props, "data" | "save
       </span>
       <span className="shrink-0 text-sm text-primary">{expanded ? "收起" : "查看与修正"}</span>
     </button>
+    </>}
     {expanded && <div className="mb-3 space-y-3 rounded-xl bg-muted/60 p-4 text-sm">
-      <blockquote className="whitespace-pre-wrap break-words leading-6 [overflow-wrap:anywhere]">“{item.excerpt}{item.excerpt.length >= 140 ? "…" : ""}”</blockquote>
+      {!inArchive && <blockquote className="whitespace-pre-wrap break-words leading-6 [overflow-wrap:anywhere]">“{item.excerpt}{item.excerpt.length >= 140 ? "…" : ""}”</blockquote>}
       <p className="leading-6 text-muted-foreground">{item.reason}
         {item.correction && original && " 原先识别为「" + original.label + "」。"}
         {item.calibrated && " 这条在上次手动校准之前，保留记录，不再影响当前心境。"}
         {item.excluded && " 原话已从相处学习里排除，重新采用也会恢复说话习惯的学习。"}
       </p>
-      <button type="button" className="text-primary hover:underline" onClick={() => {
+      {!inArchive && <button type="button" className="text-primary hover:underline" onClick={() => {
         close(); go("timeline/" + item.session_id + "/" + item.id);
-      }}>回看这段对话 →</button>
+      }}>回看这段对话 →</button>}
       {outdated ? <div role="alert" className="space-y-2"><p>这段关系已更新。请核对最新记录，再决定如何修改。</p>
         <Button size="sm" variant="outline" onClick={reset}>重新核对</Button></div> :
         item.excluded ? <div><Button size="sm" disabled={busy} onClick={() => void save({ source_id:item.id, excluded:false }, revision)}>重新采用原话</Button></div> :

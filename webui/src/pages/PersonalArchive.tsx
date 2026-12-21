@@ -1,0 +1,315 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, ChevronLeft, ChevronRight, Feather, HeartHandshake, LockKeyhole, PencilLine, Pin, Search, Settings2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useApp } from "../store";
+import { api, type Memory } from "../api";
+import { EPISTEMIC, KIND, TEMPORAL, fmtTime, kindLabel, platformLabel } from "../labels";
+import { personalMemories } from "../lib/personal";
+import { archiveEntries, linkedTerms, attachHistory, bookPage, chapterOf, splitNote, type Entry, type HistoryPart, type Chapter } from "../lib/archive";
+import { displaySource, type FeelingPage, type Moment } from "../lib/feelings";
+import type { Relationship } from "./RelationshipPanel";
+import "../personal-archive.css";
+
+type Props = {
+  data?: Relationship; path?: string; children?: ReactNode;
+  correct?: (item: Relationship["insights"][number]) => ReactNode;
+  review?: (item: Moment) => ReactNode;
+};
+
+const chapters: Record<Chapter,string> = {
+  all: "全部", notes: "专属记忆", insights: "默契", plans: "约定", stories: "经历", about: "关于我",
+};
+
+function useMoments(data?: Relationship, path?: string) {
+  const [older, setOlder] = useState<HistoryPart>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const f = data?.feelings;
+  const head = f?.enabled ? f : { timeline: [], more: false };
+  const page = attachHistory(head, older, data?.revision ?? 0, path ?? "");
+  async function more() {
+    if (loading || !path || !data || !page.more) return;
+    const before = page.timeline.at(-1)?.id;
+    if (!before) return;
+    setLoading(true);
+    setError("");
+    try {
+      const next = await api.get<FeelingPage & {revision:number}>(path + "/moments", {before});
+      if (next.revision !== data.revision) throw new Error("相处记录刚刚更新，请刷新后再试。");
+      if (next.more && (!next.timeline.length || next.timeline.at(-1)?.id === before))
+        throw new Error("较早的记录无法继续加载，请重试。");
+      setOlder({ ...next, path, first:head.timeline[0].id, timeline:[...page.timeline, ...next.timeline] });
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }
+  return { page, loading, error, more };
+}
+
+function title(row: Entry) {
+  switch (row.type) {
+    case "memory": return row.item.content.trimStart().split(/\r?\n/,1)[0];
+    case "insight": return row.item.category === "用语" ? "「" + row.item.term + "」" : row.item.meaning;
+    case "moment": return row.item.label + (row.item.topic_label ? " · " + row.item.topic_label : "");
+  }
+}
+
+function label(row: Entry) {
+  switch (row.type) {
+    case "memory": return kindLabel(row.item.kind);
+    case "insight": return "默契 · " + row.item.category;
+    case "moment": return chapterOf(row) === "plans" ? "约定" : "相处经历";
+  }
+}
+
+function preview(row: Entry, query: string) {
+  const needle = query.trim().toLowerCase();
+  let text = row.type === "moment" ? row.item.excerpt : row.type === "insight" ?
+    row.item.category === "用语" ? row.item.meaning : row.item.excerpt : row.item.content.replace(/^[^\n]*\n+/, "");
+  if (needle && !title(row).toLowerCase().includes(needle)) {
+    const pos = row.text.toLowerCase().indexOf(needle);
+    text = (pos > 12 ? "…" : "") + row.text.slice(Math.max(0,pos-12));
+  }
+  return title(row) === text ? "" : text.slice(0,120);
+}
+
+function Note({ note, query }: { note: Memory; query: string }) {
+  const { setPeek } = useApp();
+  const { title, body } = splitNote(note.content);
+  const word = query.trim();
+  const at = word ? body.toLowerCase().indexOf(word.toLowerCase()) : -1;
+  const hit = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (hit.current) hit.current.scrollIntoView({ block:"nearest" });
+  }, [at, word]);
+  const edit = <button onClick={() => setPeek(note.id)}><PencilLine/>编辑与来源</button>;
+  return <>
+    <div className="archive-meta">
+      <span>{platformLabel(note.source_platform)}</span>
+      <span>{EPISTEMIC[note.epistemic]}</span>
+      {note.temporal !== "timeless" && <span>{TEMPORAL[note.temporal]}</span>}
+      {!!note.pinned && <span><Pin/>常驻</span>}
+      {!!note.locked && <span><LockKeyhole/>已锁定</span>}
+      <span>{Array.from(note.content).length.toLocaleString()} 字符</span>
+      {note.content.length > 360 && edit}
+    </div>
+    {title && <h2>{title}</h2>}
+    <div className="archive-prose">{at < 0 ? body : <>
+      {body.slice(0,at)}<mark ref={hit}>{body.slice(at,at+word.length)}</mark>{body.slice(at+word.length)}
+    </>}</div>
+    <div className="archive-origin">
+      <span>更新于 {fmtTime(note.updated_at)} · 版本 {note.current_version}</span>
+      {note.content.length <= 360 && edit}
+    </div>
+  </>;
+}
+
+function Experience({ row, review }: { row: Extract<Entry,{type:"moment"}>; review: Props["review"] }) {
+  const { go } = useApp();
+  const { item, plan } = row;
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  async function read() {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api.get<{events:{id:string;content:string;mine:boolean}[]}>(
+        "/sessions/" + encodeURIComponent(item.session_id) + "/window", {anchor:item.id,limit:1});
+      const source = result.events.find(e => e.id === item.id && e.mine);
+      if (!source) throw new Error("无法核对原话，请回看对话。");
+      setText(source.content);
+    } catch (e) { setError((e as Error).message); }
+    finally { setLoading(false); }
+  }
+  return <>
+    <div className="archive-meta">
+      <span>{platformLabel(item.platform)}</span><span>{displaySource(item)}</span>
+      <span>当时的心境 · {item.mood}</span>{item.calibrated && <span>校准前</span>}
+    </div>
+    <h2>{title(row)}</h2>
+    {plan && <p className="archive-plan">{plan.inferred && "推测 · "}{plan.status === "overdue" ? "结果待确认" : "计划中"}
+      {plan.due && " · 原定 " + fmtTime(plan.due,false)}</p>}
+    <blockquote className="archive-prose">{text || item.excerpt}</blockquote>
+    {!text && Array.from(item.excerpt).length >= 140 && <button onClick={read} disabled={loading}>
+      {loading ? "读取中…" : "展开完整原话"}</button>}
+    {error && <p role="alert">{error}</p>}
+    <button onClick={() => go("timeline/" + item.session_id + "/" + item.id)}>回看这段对话<ArrowUpRight/></button>
+    {review?.(item)}
+  </>;
+}
+
+function Reading({ row, query, correct, review }: Props & {row:Entry; query:string}) {
+  if (row.type === "memory") return <Note note={row.item} query={query}/>;
+  if (row.type === "moment") return <Experience row={row} review={review}/>;
+  const i = row.item;
+  return <>
+    <div className="archive-meta">
+      <span>{i.retention === "temporary" ? "暂时参考" : i.retention === "confirmed" ? "本人确认" :
+        i.tentative ? "推测" : i.retention === "reinforced" ? "多次印证" : "日常观察"}</span>
+      {i.count > 1 && <span>提及 {i.count} 次</span>}
+      {i.situation && <span>{i.situation}</span>}
+    </div>
+    {i.category === "用语" && <h2>「{i.term}」</h2>}
+    <div className="archive-prose">{i.meaning}</div>
+    <h3>我的原话{Array.from(i.excerpt).length >= 220 ? "摘录" : ""}</h3>
+    <blockquote className="archive-prose">{i.excerpt}</blockquote>
+    {correct?.(i)}
+  </>;
+}
+
+export function PersonalArchive({data, path, children, correct, review}: Props) {
+  const { currentSoul: soul, overview, mems, setCreating, go } = useApp();
+  const [tab, pick] = useState<Chapter>("all");
+  const [query, search] = useState("");
+  const [kind, filter] = useState("");
+  const [oldest, sort] = useState(false);
+  const [limit, show] = useState(40);
+  const [selected, select] = useState("");
+  const [reading, read] = useState(false);
+  const [settings, configure] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const reader = useRef<HTMLElement>(null);
+  const history = useMoments(data,path);
+  const globalId = overview.global_namespace_id;
+  const about = !soul || (tab === "about" && soul.share_global);
+  const chapter: Chapter = about ? "about" : tab === "about" ? "all" : tab;
+  useEffect(() => {
+    if (tab === "about" && !about) { pick("all"); search(""); filter(""); select(""); read(false); }
+  }, [tab, about]);
+  const privateNotes = useMemo(() => personalMemories(mems, soul, globalId), [mems,soul,globalId]);
+  const ownerNotes = useMemo(() => !soul || soul.share_global ? personalMemories(mems,undefined,globalId) : [], [mems,soul,globalId]);
+  const entries = useMemo(() => archiveEntries(privateNotes,data,history.page.timeline), [privateNotes,data,history.page.timeline]);
+  const ownerEntries = useMemo(() => archiveEntries(ownerNotes), [ownerNotes]);
+  const rows = useMemo(() => bookPage(about ? ownerEntries : entries,chapter,query,kind,oldest),
+    [entries,ownerEntries,about,chapter,query,kind,oldest]);
+  const idx = Math.max(0,rows.findIndex(e => e.key === selected));
+  const current = rows[idx];
+  const related = useMemo(() => current && !about ? linkedTerms(entries, current) : [], [entries,current,about]);
+  const mobileOpen = !!current && reading && selected === current.key;
+  const notes = about ? ownerNotes : privateNotes;
+  const shown = Math.max(limit,idx+1);
+  const counts = { all:entries.length, notes:privateNotes.length, plans:0, stories:0, insights:0, about:ownerNotes.length };
+  for (const row of entries) {
+    const ch = chapterOf(row);
+    if (ch !== "notes") counts[ch]++;
+  }
+  const hasOlder = !about && history.page.more && !["notes","insights"].includes(chapter) && !kind;
+  function reset() {
+    read(false);
+    show(40);
+    select("");
+    if (list.current) list.current.scrollTop=0;
+  }
+  function open(entry: Entry, linked = false) {
+    if (linked) {
+      pick(entry.type === "insight" ? "insights" : "notes");
+      filter("");
+      search("");
+    }
+    select(entry.key);
+    read(true);
+    if (linked) show(40);
+    requestAnimationFrame(() => {
+      list.current?.querySelector("[aria-current=true]")?.scrollIntoView({block:"nearest"});
+      if (window.matchMedia("(max-width: 760px)").matches) reader.current?.focus({preventScroll:true});
+    });
+  }
+  const writing = about && soul ? "note" : kind && Object.hasOwn(KIND, kind) ? kind :
+    chapter === "plans" ? "agreement" : chapter === "stories" ? "event" : "note";
+  const action = about && soul ? "写专属手记" : writing === "note" ? "写手记" : "记" + kindLabel(writing);
+  return <div className="personal-archive soul-wrap" data-reading={mobileOpen}>
+    <header className="archive-head">
+      <div>
+        <div className="archive-byline"><BookMarked/>{soul ? "专属档案" : "个人档案"}</div>
+        <h1>{soul ? "我与" + soul.name : "关于我"}</h1>
+      </div>
+      <div className="archive-actions">
+        {children && <Button variant="outline" onClick={() => configure(true)}><Settings2/>相处设置</Button>}
+        <Button variant="outline" onClick={() => go("memories")}>管理全部空间<ArrowUpRight/></Button>
+        <Button onClick={() => setCreating(true,writing)}>
+          <Feather/>{action}
+        </Button>
+      </div>
+    </header>
+    {soul && <nav className="archive-tabs" aria-label="档案分类">
+      {(Object.keys(chapters) as Chapter[]).filter(c => c !== "about" || soul.share_global).map(c =>
+        <button key={c} aria-pressed={chapter===c} onClick={() => {pick(c);filter("");if (about !== (c === "about")) search("");reset();}}>
+          {c === "about" && <LockKeyhole/>}{chapters[c]}
+          <span>{counts[c]}{history.page.more && ["all","plans","stories"].includes(c) ? "+" : ""}</span>
+        </button>)}
+    </nav>}
+    <div className="archive-pages">
+      <section className="archive-index" aria-label="目录">
+        <div className="archive-search">
+          <Search/>
+          <input type="search" value={query} aria-label="搜索共同记忆" placeholder="搜索正文、用语、原话摘录…" onChange={e=>{search(e.target.value);reset();}}/>
+          {query && <button aria-label="清空搜索" onClick={()=>{search("");reset();}}><X/></button>}
+        </div>
+        <div className="archive-tools">
+          {["all","notes","about"].includes(chapter) && <select value={kind} aria-label="记忆类型" onChange={e=>{filter(e.target.value); reset();}}>
+            <option value="">全部类型</option><option value="pinned">常驻</option>
+            {[...new Set(notes.map(n=>n.kind))].map(k=><option key={k} value={k}>{kindLabel(k)}</option>)}
+          </select>}
+          <select value={oldest ? "old" : "new"} aria-label="时间顺序" onChange={e=>{sort(e.target.value==="old");reset();}}>
+            <option value="new">从新到旧</option><option value="old">从旧到新</option>
+          </select>
+          <span role="status">{rows.length}{hasOlder && "+"} 项</span>
+        </div>
+        <div ref={list} className="archive-list">
+          {rows.slice(0,shown).map(row => {
+            const excerpt=preview(row,query);
+            return <button key={row.key} className="archive-item" aria-current={row===current} onClick={()=>open(row)}>
+              <span className="archive-stamp">
+                {row.type === "memory" && !!row.item.pinned && <Pin/>}
+                {label(row)}<time dateTime={row.at}>{fmtTime(row.at,false)}</time>
+              </span>
+              <strong>{title(row).slice(0,140)}</strong>
+              {excerpt && <span className="archive-excerpt">{excerpt}</span>}
+            </button>;
+          })}
+          {!rows.length && <p className="archive-empty">{query || kind ? "没有匹配的记录" : "还没有这类记录"}</p>}
+          {shown < rows.length && <Button variant="ghost" onClick={()=>show(shown+40)}>加载更多 · 还有 {rows.length-shown} 项</Button>}
+          {hasOlder && <Button variant="ghost" disabled={history.loading} onClick={history.more}>
+            {history.loading ? "读取中…" : "加载更早的相处记录"}</Button>}
+          {history.error && hasOlder && <p role="alert">{history.error}</p>}
+        </div>
+      </section>
+      <section className="archive-reader" aria-label="阅读全文" tabIndex={-1} ref={reader}>
+        {current ? <>
+          <div className="archive-bar">
+            <button className="archive-back" onClick={()=>{read(false); requestAnimationFrame(()=>list.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus());}}><ArrowLeft/>目录</button>
+            <span>{about ? "关于我 · " + label(current) : label(current)} · {fmtTime(current.at,false)}</span>
+            <div>
+              <button aria-label="上一篇" disabled={idx===0} onClick={()=>open(rows[idx-1])}><ChevronLeft/></button>
+              <span>{idx+1} / {rows.length}</span>
+              <button aria-label="下一篇" disabled={idx+1===rows.length} onClick={()=>open(rows[idx+1])}><ChevronRight/></button>
+            </div>
+          </div>
+          <article key={current.key} tabIndex={0} aria-label="档案正文">
+            <Reading row={current} query={query} correct={correct} review={review}/>
+            {related.length > 0 && <div className="archive-links">
+              <h3>{current.type === "insight" ? "提到这个说法的记忆" : "文中的默契"}</h3>
+              {related.map(link => <button key={link.key} onClick={() => open(link,true)}>
+                <span>{title(link).slice(0,80)}</span>
+                {link.type === "insight" ? <span>{link.item.meaning}</span> : <time>{fmtTime(link.at, false)}</time>}
+                <ArrowUpRight/>
+              </button>)}
+            </div>}
+          </article>
+        </> : <div className="archive-blank"><BookMarked/>
+          {query || kind ? <Button variant="outline" onClick={()=>{filter("");search("");reset();}}>清除筛选</Button>
+            : <Button variant="outline" onClick={()=>setCreating(true,writing)}>{about && soul ? "写专属手记" : "记一件事"}</Button>}
+        </div>}
+      </section>
+    </div>
+    {children && <Dialog open={settings} onOpenChange={configure}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogTitle><HeartHandshake className="mr-2 inline size-5"/>相处设置</DialogTitle>
+        <DialogDescription className="sr-only">印象、语气、称呼和学习记录</DialogDescription>
+        <div className="aside-impression">{children}</div>
+        <Button variant="outline" onClick={()=>{configure(false);go("people/"+soul?.id);}}>设置不同场合的称呼<ArrowRight/></Button>
+      </DialogContent>
+    </Dialog>}
+  </div>;
+}

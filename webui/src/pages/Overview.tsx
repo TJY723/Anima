@@ -9,13 +9,12 @@ import {
   FolderOpen,
   LockKeyhole,
   Plus,
-  Search,
 } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PersonalArchive } from "./PersonalArchive";
 import { ErrorNote, Loading } from "../bits";
-import { fmtRel, fmtTime, kindLabel, KIND } from "../labels";
+import { fmtRel, fmtTime, kindLabel } from "../labels";
 import { useApp } from "../store";
 import { api, type DetectedVessel, type Memory } from "../api";
 import { deadline } from "../lib/deadlines";
@@ -191,6 +190,7 @@ export function OverviewPage() {
   const { currentSoul: soul, overview, go, setCreating } = useApp();
   const notes = usePersonalNotes();
   const projects = useProjects();
+  const ownCount = notes.filter(m => m.namespace_id !== overview.global_namespace_id).length;
   const active = projects.rows && !projects.error ? nextWork(projects.rows) : undefined;
   const [legacy, setLegacy] = useState<string[]>([]);
   useEffect(() => {
@@ -281,12 +281,10 @@ export function OverviewPage() {
       </div>
       </details>
       <footer className="soul-wrap front-foot">
-        <span>
-          <LockKeyhole />
-          {soul?.share_global ? "当前灵魂的专属记忆和已授权的「关于我」" : soul ? "当前灵魂的专属记忆" : "关于我的记忆"}
-        </span>
+        <button onClick={() => go("shared/" + (soul?.id ?? ""))}>
+          <LockKeyhole />{soul ? (ownCount ? "专属档案 · " + ownCount + " 条记忆" : "查看专属档案") : "关于我"}<ArrowRight/>
+        </button>
         <div className="flex flex-wrap items-center gap-4">
-          <button onClick={() => go("shared/" + (soul?.id ?? ""))}>共同记忆<ArrowRight /></button>
           <button onClick={() => go("vessels")}>连接应用<ArrowRight /></button>
           <button onClick={() => go("vessels/dsh")}>连接 DSH <ArrowRight /></button>
           <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
@@ -299,110 +297,10 @@ export function OverviewPage() {
 }
 
 export function SharedPage() {
-  const { currentSoul, overview, go, setCreating } = useApp();
-  const notes = usePersonalNotes();
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("");
-  const [limit, setLimit] = useState(40);
-  useEffect(() => {
-    setKind("");
-    setQuery("");
-    setLimit(40);
-  }, [currentSoul?.id]);
-  const matches = notes.filter(
-    (n) => (!kind || n.kind === kind) && n.content.toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  return (
-    <div className="soul-wrap shared-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1>共同记忆</h1>
-          <p className="break-all text-muted-foreground">
-            {currentSoul ? "我与" + currentSoul.name : "关于我"} · {notes.length} 条
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => go("memories")}>
-          管理全部空间
-          <ArrowRight />
-        </Button>
-      </div>
-      <div className="journal">
-        <section className="journal-notes">
-          <label className="relative block">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="搜索共同记忆"
-              placeholder="按内容查找…"
-              value={query}
-              className="bg-card pl-9"
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setLimit(40);
-              }}
-            />
-          </label>
-          <div className="front-panel">
-            <div className="note-filters" role="group" aria-label="记忆类型">
-              {[...new Set(["", "preference", "habit", "address", "note", ...notes.map((m) => m.kind)])].map(
-                (k) => (
-                  <button
-                    key={k}
-                    aria-pressed={kind === k}
-                    onClick={() => {
-                      setKind(k);
-                      setLimit(40);
-                    }}
-                  >
-                    {k ? kindLabel(k) : "全部"}
-                  </button>
-                ),
-              )}
-            </div>
-            {matches.slice(0, limit).map((n) => (
-              <NoteRow key={n.id} note={n} />
-            ))}
-            {!matches.length && (
-              <div className="quiet-empty">
-                <p>{query.trim() ? "没有符合条件的记忆" : kind ? "还没有这类记忆" : "还没有记忆"}</p>
-                <Button
-                  onClick={() => {
-                    setQuery("");
-                    setCreating(true, kind in KIND ? kind : "fact");
-                  }}
-                >
-                  <Plus />
-                  记一件事
-                </Button>
-              </div>
-            )}
-          </div>
-          {limit < matches.length && (
-            <Button className="my-4" variant="outline" onClick={() => setLimit((n) => n + 40)}>
-              加载更多
-            </Button>
-          )}
-        </section>
-        {currentSoul && (
-          <aside>
-            <PairMemory
-              featured="aside"
-              key={currentSoul.id}
-              soul={currentSoul.name}
-              person="我"
-              path={"/people/" + overview.owner_id + "/relationships/" + currentSoul.id}
-              chat={() => go("workbench/" + currentSoul.id + "/playground")}
-            />
-            <button
-              className="flex items-center gap-2 py-4 text-sm text-primary"
-              onClick={() => go("people/" + currentSoul.id)}
-            >
-              <AtSign className="size-4" />
-              设置不同场合的称呼
-              <ArrowRight className="size-4" />
-            </button>
-          </aside>
-        )}
-      </div>
-    </div>
-  );
+  const { currentSoul, overview, go } = useApp();
+  return currentSoul ? <PairMemory
+    featured="archive" key={currentSoul.id} soul={currentSoul.name} person="我"
+    path={"/people/" + overview.owner_id + "/relationships/" + currentSoul.id}
+    chat={() => go("workbench/" + currentSoul.id + "/playground")}
+  /> : <PersonalArchive/>;
 }

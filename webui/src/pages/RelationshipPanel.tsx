@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { homeAttitude } from "../lib/present";
 import { SoulHome, retentionText } from "./SoulHome";
-import { FeelingJournal, FeelingSummary } from "./FeelingJournal";
+import { PersonalArchive } from "./PersonalArchive";
+import { FeelingJournal, FeelingSummary, MomentRow } from "./FeelingJournal";
 import { cardText, type Disposition, type Feelings } from "../lib/feelings";
 import { VoiceStudio, type Signal, type Voice } from "./VoiceStudio";
 import { Waves, ChevronLeft, ChevronRight, MessagesSquare, PencilLine, Quote, CirclePause, CirclePlay, Feather, HeartHandshake, History, Pencil, RotateCcw, Sparkles } from "lucide-react";
@@ -36,7 +37,7 @@ export type Correction = Partial<Overrides> & {
   disposition?: Disposition; reading?: { id: string; kind: string };
   insight_id?: string; meaning?: string; voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
-export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "aside"; chat?: () => void }) {
+export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "archive"; chat?: () => void }) {
   const [data, setData] = useState<Relationship>();
   const [problem, setProblem] = useState("");
   const sequence = useRef(0);
@@ -70,13 +71,13 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
   return <>
     {problem && <div><ErrorNote error={problem} /><Button variant="outline" size="sm" onClick={() => void load()}>重试</Button></div>}
     {data ? <RelationshipPanel key={path} path={path} person={person} soul={soul} busy={act.busy} data={data} error={act.error} chat={chat} featured={featured}
-      save={save} clearError={() => act.setError(null)} /> : !problem && <Loading />}
+      save={save} clearError={() => act.setError(null)} /> : problem ? (featured === "archive" && <PersonalArchive/>) : <Loading />}
   </>;
 }
 
 function RelationshipPanel({ path, person, soul, data: source, busy, error, save, clearError, chat, featured }: {
   path: string; person: string; soul: string; data: Relationship; busy: boolean; error: string | null;
-  featured?: boolean | "aside"; chat?: () => void;
+  featured?: boolean | "archive"; chat?: () => void;
   save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void;
 }) {
   // Keep the homepage and its edit/fix controls on the same reading.
@@ -112,12 +113,14 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
       </div>;
   const hasPattern = !!data.automatic.impression;
   const edit = () => { clearError(); setDraft({ values: data.manual, original: data.manual, revision: data.revision }); };
-  return <section className={featured === "aside" ? "aside-impression" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
+  return <section className={featured === "archive" ? "min-w-0" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
-      {featured === "aside" ? <>
+      {featured === "archive" ? <PersonalArchive data={data} path={path}
+        correct={item => <Understanding single data={{ ...data, insights:[item] }} busy={busy} error={error} save={save} soul={soul}/>}
+        review={item => <><ul><MomentRow inArchive item={item} busy={busy} data={data} save={save} close={clearError}/></ul><ErrorNote error={error}/></>}>
         <Impression journal={openJournal} speak={speak} compact data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
         <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
-      </> : <SoulHome path={path} data={data} soul={soul} journal={openJournal} speak={speak} edit={edit}
+      </PersonalArchive> : <SoulHome path={path} data={data} soul={soul} journal={openJournal} speak={speak} edit={edit}
         inspect={() => setSources(true)} chat={chat} busy={busy}>
         <Understanding compact data={data} busy={busy} error={error} save={save} soul={soul} />
       </SoulHome>}
@@ -290,8 +293,8 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, jou
   </div>;
 }
 
-function Understanding({ data, soul, busy, save, error, compact }: {
-  compact?: boolean;
+function Understanding({ data, soul, busy, save, error, compact, single }: {
+  compact?: boolean; single?: boolean;
   data: Relationship; soul: string; busy: boolean; error: string | null;
   save: (changes: Correction, revision: number) => Promise<boolean>;
 }) {
@@ -305,7 +308,8 @@ function Understanding({ data, soul, busy, save, error, compact }: {
   const rows = filter === "历史" ? data.insights.filter(i => !i.active || i.history.length)
     : current.filter(i => filter === "全部" || i.category === filter);
   return <>
-    {compact ? <button className="soul-understand" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
+    {single ? <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Pencil/>核对与纠正</Button>
+      : compact ? <button className="soul-understand" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
       查看与纠正 <ChevronRight/>
     </button> : <button type="button" onClick={() => setOpen(true)}
       className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
@@ -323,11 +327,11 @@ function Understanding({ data, soul, busy, save, error, compact }: {
         <DialogDescription className="break-all leading-relaxed">
           只有{soul}和你之间的私聊会影响这里。线索只在相关时带入对话，有误可以纠正或忽略。
         </DialogDescription>
-        <div className="flex flex-wrap gap-1.5">
+        {!single && <div className="flex flex-wrap gap-1.5">
           {categories.map(label => <button key={label} disabled={!!draft} aria-pressed={filter === label}
             className="rounded-full border px-3 py-1.5 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
             onClick={() => { setFilter(label); setLimit(10); }}>{label}</button>)}
-        </div>
+        </div>}
         <ErrorNote error={error}/>
         {!rows.length && <p className="rounded-xl bg-muted/50 p-5 text-sm leading-relaxed">
           {filter === "历史" ? "纠正或忽略过的线索会留在这里。" : "例如，聊到「我说收帆，就是想安静一会儿」。下次再提收帆，角色就有机会理解你的意思。"}

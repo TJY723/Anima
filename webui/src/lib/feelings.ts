@@ -99,11 +99,19 @@ export function arcPoints(f: Feelings) {
   if (!f.locked && f.enabled) {
     if (f.trajectory) result.push(...f.trajectory.slice().reverse());
     else for (const item of f.timeline) {
-      if (!item.ignored && !item.calibrated && result.at(-1)?.mood !== item.mood)
+      if (!item.ignored && !item.excluded && !item.calibrated && result.at(-1)?.mood !== item.mood)
         result.push({ mood: item.mood, at: item.at });
       if (result.length >= 4) break;
     }
   }
   if (result[0]?.mood === f.mood) result.shift();
   return [...result.slice(0, 3).reverse(), { mood: f.mood, at: f.last_at }];
+}
+
+// An arc can span more than the loaded page. Never open a neighbouring quote as its source.
+export function arcSource(f: Feelings, point: { mood: string; at: string | null }) {
+  if (!f.enabled || f.locked || !point.at) return;
+  const matches = f.timeline.filter(item => !item.ignored && !item.excluded && !item.calibrated &&
+    item.mood === point.mood && item.at === point.at);
+  return matches.length === 1 ? matches[0] : undefined;
 }

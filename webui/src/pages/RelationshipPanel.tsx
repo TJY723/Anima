@@ -93,8 +93,8 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
   const { go } = useApp();
   const [sources, setSources] = useState(false);
   const [voice, setVoice] = useState(false);
-  const [journal, setJournal] = useState(false);
-  const openJournal = () => { clearError(); setJournal(true); };
+  const [journal, setJournal] = useState<{ moment?: string }>();
+  const openJournal = () => { clearError(); setJournal({}); };
   const speak = () => { clearError(); setVoice(true); };
   const change = (key: Key, value: string | null) => {
     if (draft) setDraft({ ...draft, values: { ...draft.values, [key]: value } });
@@ -124,7 +124,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
         review={item => <><ul><MomentRow inArchive item={item} busy={busy} data={data} save={save} close={clearError}/></ul><ErrorNote error={error}/></>}>
         <Impression journal={openJournal} speak={speak} compact data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
         <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
-      </PersonalArchive> : <SoulHome path={path} data={data} journal={openJournal} speak={speak} edit={edit}
+      </PersonalArchive> : <SoulHome path={path} data={data} journal={moment => { clearError(); setJournal({ moment }); }} speak={speak} edit={edit}
         inspect={() => setSources(true)} busy={busy}>
         <Understanding compact data={data} busy={busy} error={error} save={save} soul={soul} />
       </SoulHome>}
@@ -196,8 +196,8 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
       {sources && evidence}
     </div>
     </>}
-    {journal && <FeelingJournal data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
-      close={() => { setJournal(false); clearError(); }}/>}
+    {journal && <FeelingJournal moment={journal.moment} data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
+      close={() => { setJournal(undefined); clearError(); }}/>}
     {voice && <VoiceStudio data={data} person={person} soul={soul} path={path} busy={busy} error={error} save={save}
       close={() => { setVoice(false); clearError(); }} />}
     <Dialog open={!!draft} onOpenChange={show => { if (!show && !busy) { setDraft(undefined); clearError(); } }}>

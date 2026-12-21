@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arcPoints, cardText, pendingText, displaySource, previewKey } from "../src/lib/feelings.ts";
+import { arcPoints, arcSource, cardText, pendingText, displaySource, previewKey } from "../src/lib/feelings.ts";
 
 const event=(mood, id=mood)=>({id,mood,at:"2026-06-01",excerpt:"私人原话",origin:"local"});
 const basic={ current:"care", mood:"挂念", enabled:true, last_at:"2026-06-01", pending:{kind:"care",topic_label:"睡眠"},
@@ -58,4 +58,20 @@ test("a calmer moment preserves repair progress and refreshes the decision previ
   assert.match(pendingText({...pending,cause:"tentative"}),/和好/);
   const key=feelings=>previewKey("/one",{revision:1,messages:3,feelings});
   assert.notEqual(key(calm),key(next));
+});
+
+test("mood links require one exact, visible source", () => {
+  const point = { mood:"动容", at:"2026-01-04" };
+  const record = {...point, id:"a"};
+  const state = {...basic, timeline:[record]};
+  assert.equal(arcSource(state, point), record);
+  for (const flag of ["excluded", "calibrated", "ignored"]) {
+    const hidden = {...record, [flag]:true};
+    assert.equal(arcSource({...state, timeline:[hidden]}, point), undefined);
+    assert.equal(arcPoints({...state, timeline:[hidden]}).length, 1);
+  }
+  assert.equal(arcSource({...state, timeline:[record, {...record, id:"b"}]}, point), undefined);
+  assert.equal(arcSource(state, {...point, mood:"平静"}), undefined);
+  assert.equal(arcSource(state, {...point, at:"2026-01-05"}), undefined);
+  assert.equal(arcSource({...state, locked:true}, point), undefined);
 });

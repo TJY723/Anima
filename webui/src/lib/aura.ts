@@ -38,3 +38,25 @@ export function auraFor(f: Reading) {
 }
 
 export type AuraState = ReturnType<typeof auraFor>;
+
+// Use the same palette for today's feeling and its points in the recent timeline.
+const moodHues: Record<string, number> = {
+  愉悦: 34, 开心: 34, 高兴: 34, 欣慰: 42, 期待: 28,
+  温暖: 16, 安心: 162, 释然: 162, 专注: 204,
+  失落: 246, 低落: 249, 难过: 249, 委屈: 258, 愧疚: 268,
+  挂念: 196, 心疼: 326, 动容: 234, 感慨: 288, 在意: 222,
+  生气: 8, 烦躁: 8, 不满: 8, 平静: 178, 克制: 208, 体谅: 169,
+};
+export function moodHue(mood: string, fallback = 216) {
+  return Object.hasOwn(moodHues, mood) ? moodHues[mood] : fallback;
+}
+
+// Temperament sets the gesture. Only the server's reading sets the intensity.
+export function gestureFor(style: Feelings["disposition"], aura: AuraState) {
+  const [pace, sway, lift] = {
+    gentle: [1.13, 3.5, 6], frank: [.97, 1.1, 5], calm: [1.24, 1.6, 4],
+    playful: [.83, 4.4, 9], balanced: [1, 2.3, 6],
+  }[style];
+  const energy = aura.moving ? (.62 + aura.level * .55) * (aura.form === "low" ? .67 : 1) : 0;
+  return { seconds: Math.max(4, aura.seconds * pace), angle: sway * energy, lift: lift * energy };
+}

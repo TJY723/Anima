@@ -33,7 +33,16 @@
 .companion-tools h3 { font-size: 12px; font-weight: 600; color: var(--faint); padding: 0 12px 6px; }
 .companion-heading { margin: 0 0 20px; justify-content: space-between; gap: 16px; }
 .companion-title { min-width: 0; gap: 12px; }
-.companion-title .soul-avatar { width: 48px; height: 48px; border-radius: 16px; }
+.companion-title .soul-avatar {
+  width: 50px; height: 50px; border-radius: 16px; position: relative;
+  background: linear-gradient(149deg, var(--wash) 12%, color-mix(in srgb, currentColor 24%, var(--card)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 11%, transparent);
+}
+.companion-title .soul-avatar::after {
+  content: ""; position: absolute; top: 14%; right: 16%; width: 8px; height: 8px;
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  background: currentColor;
+}
 .companion-title > div { min-width: 0; }
 .companion-title strong { min-width: 0; font-size: 26px; line-height: 1.3; font-weight: 620; overflow-wrap: anywhere; }
 .companion-title small {
@@ -66,46 +75,65 @@
 .profile-main .soul-home h2 > svg, .profile-main .soul-insight b, .profile-main .soul-facets b { color: var(--primary); }
 .soul-moment { display: flex; flex-direction: column; }
 .profile-main .soul-now {
-  min-height: 196px; flex: 1; padding: 20px 24px;
-  background: radial-gradient(ellipse 50% 100% at 78% 48%, hsl(var(--soul-hue) 68% 72% / calc(.12 + .16 * var(--strength))), transparent), var(--card);
+  min-height: 216px; flex: 1; padding: 20px 24px;
+  --soul-light: hsl(var(--soul-hue) 70% 62%);
+  --vista: color-mix(in srgb, var(--primary) 75%, var(--soul-light));
+  background:
+    radial-gradient(ellipse 36% 82% at 79% 49%, hsl(var(--soul-hue) 84% 70% / calc(.18 + .15 * var(--strength))), transparent),
+    linear-gradient(108deg, var(--card) 12%, var(--wash) 57%, color-mix(in srgb, var(--primary) 15%, var(--card)));
 }
-.profile-main .soul-now-text { width: 64%; }
+.profile-main .soul-now-text { width: 59%; }
 .profile-main .soul-kicker { letter-spacing: normal; max-width: none; }
 .profile-main .soul-kicker > span:first-child { color: var(--muted-foreground); }
-.profile-main .soul-aura { width: 108%; right: 20%; mask-image: linear-gradient(90deg, transparent 28%, black 55%); }
-/* The label and reason carry the meaning even with animation or color disabled. */
-.soul-moment:is([data-mood="愉悦"], [data-mood="开心"], [data-mood="高兴"], [data-mood="欣慰"], [data-mood="期待"]) { --soul-hue: 34; }
-.soul-moment:is([data-mood="温暖"], [data-mood="安心"], [data-mood="释然"]) { --soul-hue: 164; }
-.soul-moment:is([data-mood="失落"], [data-mood="低落"], [data-mood="难过"], [data-mood="委屈"]) { --soul-hue: 253; }
-.soul-moment:is([data-mood="生气"], [data-mood="烦躁"], [data-mood="不满"]) { --soul-hue: 8; }
+.profile-main .soul-aura {
+  width: 112%; right: 20%;
+  mask-image: linear-gradient(90deg, transparent 20%, rgb(0 0 0 / .08) 39%, black 60%);
+}
+.soul-landscape { color: var(--vista); }
+.dark .soul-landscape { opacity: .62; }
 .profile-main .soul-moment { --soul-ink: hsl(var(--soul-hue) 48% 34%); }
 .dark .profile-main .soul-moment { --soul-ink: hsl(var(--soul-hue) 76% 81%); }
 .profile-main .soul-now h1 { font-size: 40px; font-weight: 600; margin: 10px 0; max-width: none; }
 .profile-main .soul-reading > p { font-size: 16px; margin-top: 4px; font-weight: 450; }
 .profile-main .soul-reading > p.soul-other { font-size: 14px; color: var(--muted-foreground); }
 .soul-arc {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  margin-top: 12px; font-size: 12.5px; color: var(--muted-foreground);
+  display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px;
+  margin: 14px 0 0 -5px; padding: 0; list-style: none;
 }
-.soul-arc-label {
-  padding: 1px 7px; border-radius: 999px; background: var(--wash);
-  font-size: 11.5px; color: var(--muted-foreground);
+.soul-arc li { display: flex; align-items: center; min-width: 0; }
+.soul-arc li + li::before {
+  content: ""; width: 14px; height: 1px; background: var(--input); flex-shrink: 0;
 }
-.soul-arc-step { display: inline-flex; align-items: center; gap: 5px; }
-.soul-arc-step i { font-style: normal; opacity: .55; }
-.soul-arc-step b { font-weight: 450; }
-.soul-arc-step[data-current] b {
-  font-weight: 600; color: var(--soul-ink);
-  padding: 1px 8px; border-radius: 999px;
-  background: hsl(var(--soul-hue) 68% 72% / .18);
+.soul-home .soul-arc button {
+  color: var(--muted-foreground); padding: 0 6px; border-radius: 9px;
+  min-height: 32px; font-size: 12.5px; gap: 5px; line-height: 1.4;
+}
+.soul-arc button::before {
+  content: ""; border-radius: 50%; width: 7px; height: 7px; flex: none;
+  background: hsl(var(--step-hue) 56% 56%);
+}
+.soul-arc li[aria-current] button {
+  color: var(--soul-ink); font-weight: 650;
+}
+.soul-arc [aria-current] button::before { box-shadow: 0 0 0 3px hsl(var(--step-hue) 58% 56% / .15); }
+.soul-home .soul-arc button:hover { background: var(--card); text-decoration: none; }
+.soul-voice b { white-space: nowrap; }
+.soul-voice .voice-phrase { color: var(--primary); display: inline-block; max-width: 100%; }
+.soul-voice > span:not(.voice-phrase) {
+  color: var(--muted-foreground); font-size: 13px;
 }
 .profile-main .soul-links { padding: 6px 20px; border-top: 1px solid var(--border); margin-top: 0; gap: 4px 16px; }
 .profile-main .soul-links button { gap: 6px; min-height: 36px; }
 .profile-main .soul-links button.soul-try { background: transparent; color: var(--primary); box-shadow: none; padding: 0; }
 .profile-main .soul-links button:last-child { margin-left: auto; }
 .profile-main .soul-now button.soul-still { right: 8px; top: 8px; bottom: auto; border: none; background: transparent; }
-.profile-main .soul-moment .soul-choice { margin-top: 0; border-radius: 0; border: none; border-top: 1px solid var(--border); }
-.profile-main .soul-moment:has(.soul-choice) .soul-now { flex: none; }
+.profile-main .soul-home .soul-choice {
+  margin-top: 0; grid-column: 1 / -1; display: grid;
+  grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 24px;
+  padding-block: 18px;
+}
+.profile-main .soul-choice .soul-examples { margin-bottom: 0; }
+.profile-main .soul-choice .soul-response { align-self: center; }
 .mood-disabled { flex: 1; padding: 24px; color: var(--muted-foreground); }
 .bond-levels { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px; margin-bottom: 8px; }
 .bond-levels dt { font-size: 14px; justify-content: space-between; }
@@ -167,6 +195,8 @@
   .profile-main .soul-links { padding-inline: 12px; gap: 8px; }
   .profile-main .soul-links button { gap: 4px; }
   .profile-main .soul-now h1 { font-size: 34px; }
+  .soul-arc li + li::before { width: 9px; }
+  .soul-home .soul-arc button { padding-inline: 5px; }
 }
 @media (max-width: 900px) {
   .profile-shell { margin-top: 16px; display: block; }
@@ -183,8 +213,10 @@
   .companion-actions button { padding: 6px 10px; font-size: 13px; gap: 4px; }
   .companion-actions .partner-menu { padding-left: 0; margin-right: auto; }
   .profile-main .soul-now { min-height: 164px; padding: 16px; }
-  .profile-main .soul-aura { top: 50%; width: min(96%, 436px); }
+  .profile-main .soul-aura { top: 50%; width: min(110%, 515px); }
   .profile-main .soul-kicker { font-size: 12px; }
+  .profile-main .soul-now-text { width: 60%; }
+  .soul-arc { margin-top: 10px; margin-right: -20%; }
   .profile-main .soul-links { justify-content: space-between; }
   .profile-main .soul-now button.soul-still { right: 4px; top: 4px; }
   .profile-main .soul-moment { border-radius: 16px; }
@@ -194,6 +226,8 @@
   .profile-main .soul-reading > p { font-size: 15px; }
   .profile-main .soul-bond .soul-facets > div { grid-template-columns: 54px minmax(0,1fr) 32px; gap: 4px; }
   .profile-main .soul-insights { grid-row: 3; }
+  .profile-main .soul-home .soul-choice { grid-template-columns: minmax(0,1fr); grid-row: 2; gap: 16px; }
+  .profile-main .soul-choice ~ .soul-insights { grid-row: 4; }
   .profile-main .soul-insight { font-size: 14px; }
 }
 @media (max-width: 379px) {

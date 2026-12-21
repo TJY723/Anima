@@ -1,4 +1,6 @@
 import { useId } from "react";
+import type { SoulTone } from "../components/SoulAvatar";
+import { SoulLandscape } from "./SoulLandscape";
 import type { AuraState } from "../lib/aura";
 
 // The same faceted centre as the Anima mark, with a different silhouette
@@ -23,20 +25,23 @@ const counter = {
 const sparks = [[-123, 8, 3], [-85,-68,5], [-47,-81,2], [42,-95,3], [92,-34,6], [123,31,2],
   [-163, -40, 2], [152,-79,3], [-194,21,5], [173,7,4], [-73,54,2], [76,41,3]];
 
-export function SoulFlame({ aura }: { aura: AuraState }) {
+export function SoulFlame({ aura, tone }: { aura: AuraState; tone: SoulTone }) {
   const id = useId();
   const paint = (name: string) => "url(#" + id + name + ")";
   const { form, level } = aura;
   const shape = form === "fixed" || form === "off" || form === "unsure" ? "rest" : form;
-  const wave = form === "open" ? 98 : form === "low" ? 15 : 42 + level * 44;
-  return <div className="soul-aura" aria-hidden="true">
+  return <div className="soul-aura" aria-hidden="true" data-scene={tone}>
     <svg viewBox="-560 -140 800 280" fill="none">
       <defs>
-        <linearGradient id={id + "tide"} x1="0" y1="0" x2="1" y2="0">
-          <stop stopColor="var(--soul-light)" stopOpacity="0"/>
-          <stop offset=".43" stopColor="var(--soul-light)" stopOpacity=".48"/>
-          <stop offset=".7" stopColor="var(--ice)"/>
-          <stop offset="1" stopColor="var(--violet)"/>
+        <linearGradient id={id + "land"} gradientUnits="userSpaceOnUse" x1="0" y1="-46" x2="0" y2="137">
+          <stop stopColor="var(--vista)"/>
+          <stop offset=".48" stopColor="var(--vista)" stopOpacity=".56"/>
+          <stop offset="1" stopColor="var(--vista)" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id={id + "orbit"} x1="0" y1="0" x2=".6" y2="1">
+          <stop stopColor="var(--primary)" stopOpacity=".4"/>
+          <stop offset=".4" stopColor="var(--card)" stopOpacity=".75"/>
+          <stop offset="1" stopColor="var(--primary)" stopOpacity=".12"/>
         </linearGradient>
         <linearGradient id={id + "flame"} x1="0" y1="1" x2=".95" y2="0">
           <stop stopColor="var(--deep)"/><stop offset=".44" stopColor="var(--soul-light)"/>
@@ -52,13 +57,13 @@ export function SoulFlame({ aura }: { aura: AuraState }) {
         </radialGradient>
       </defs>
       {form !== "off" && <>
-        <g className="soul-tide" stroke={paint("tide")}>
-          {Array.from({length: 8}, (_, i) => <path key={i} opacity={.42 - i * .042}
-            d={`M-560 ${83+i*6} C-311 ${181-i*18} -279 ${-wave+i*13} -156 ${26+i*4} S31 ${116-i*4} 145 ${32-i*5} T346 ${-wave+i*13}`}/>)}
-          <path opacity=".17" fill={paint("tide")}
-            d={`M-560 106 C-317 184 -268 ${-wave} -156 35 S39 116 145 42 T360 -15 L360 21 C149 -12 120 90 -40 76 S-223 5 -304 56 T-560 106`}/>
-          <path stroke="white" opacity=".82" d="M-435 98Q-259 1-148 50T80 65T304 7"/>
+        <SoulLandscape tone={tone} paint={paint}/>
+        <g stroke={paint("orbit")}>
+          <circle r="92" strokeDasharray="259 35 118 42"/>
+          <circle r="102" strokeDasharray="1.5 7" strokeWidth="1.6"/>
+          <path d="M-70-76A103 103 0 0 1 69-77"/>
         </g>
+        <path d="M0-116Q1-104 9-103Q1-102 0-90Q-1-102-9-103Q-1-104 0-116" fill="var(--primary)" opacity=".7"/>
         <ellipse cx="0" cy="85" rx="144" ry="20" fill={paint("light")} opacity=".8"/>
         <g stroke="var(--soul-light)">
           <ellipse cx="0" cy="84" rx="80" ry="7" opacity=".58"/>
@@ -67,7 +72,7 @@ export function SoulFlame({ aura }: { aura: AuraState }) {
       </>}
       <g className="soul-billow">
         <g className="soul-height">
-          <path d={contours[shape]} fill={paint("flame")}/>
+          <path d={contours[shape]} fill={paint("flame")} stroke="white" strokeWidth="1" strokeOpacity=".64"/>
           <path d={counter[shape]} fill={paint("tail")}/>
           <path d="M-7 63Q-54 17-10-17C-33 23 11 50 36 22Q30 57-7 63" fill={paint("tail")}/>
           <path d="M-7 63Q-60 27-10-17Q-47 10-7 63" fill="white" opacity=".72"/>
@@ -75,13 +80,15 @@ export function SoulFlame({ aura }: { aura: AuraState }) {
         </g>
         <circle className="soul-halo" r="55" fill={paint("light")} cy="12"/>
         <g className="soul-jewel">
+          <path d="M0-25 21 9 0 44-21 9Z" fill="none" stroke="white" opacity=".85"/>
           <path d="M0-17 14 9 0 37-14 9Z" fill={paint("flame")} stroke="#fff"/>
           <path d="M0 14 14 9 0 37-14 9Z" fill="var(--deep)"/>
+          <path d="M0-17 14 9 0 14Z" fill="var(--primary)" opacity=".67"/>
           <path d="M0-17 0 14-14 9Z" fill="white" opacity=".64"/>
           <path d="M-14 9 0 14 0 37Z" fill="var(--violet)"/>
         </g>
       </g>
-      {aura.moving && <g className="soul-sparks">
+      {aura.moving && <g className="soul-sparks" strokeWidth="0">
         {sparks.slice(0, 6 + Math.round(level * 6)).map(([x,y,r], i) =>
           <path key={i} transform={`translate(${x} ${y}) scale(${r})`} fill={i%2 ? "var(--deep)" : "#fff"}
             d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4"/>)}

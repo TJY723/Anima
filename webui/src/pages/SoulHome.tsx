@@ -4,8 +4,10 @@ import { Input } from "@/components/ui/input";
 import { useApp } from "../store";
 import { presentState, visibleInsights } from "../lib/present";
 import { SoulFlame } from "./SoulFlame";
-import { auraFor } from "../lib/aura";
-import { arcPoints, dispositions } from "../lib/feelings";
+import { auraFor, gestureFor, moodHue } from "../lib/aura";
+import { toneOf } from "../components/SoulAvatar";
+import { fmtTime } from "../labels";
+import { arcPoints, arcSource, dispositions } from "../lib/feelings";
 import { useResponsePreview } from "./FeelingJournal";
 import type { Relationship } from "./RelationshipPanel";
 import { bondPercent, moodLabel, profileParts } from "../lib/soulHome";
@@ -14,7 +16,16 @@ import "../soul-home.css";
 import "../soul-flame.css";
 import "../profile.css";
 
-const examples = ["我回来了", "帮我修复登录报错", "先听我说完", "换个角度想想"];
+// These are optional user prompts, never attributed to either participant.
+function prompts(data: Relationship) {
+  const f = data.feelings;
+  const concern = f.enabled && !f.locked && !f.inferred && f.threads.find(t => !t.inferred);
+  const line = concern && ({
+    care: "今天好多了", repair: "刚才那件事，我想再聊聊",
+    plan: "还记得我们的约定吗？", space: "我想再安静一会儿",
+  })[concern.kind];
+  return ["我回来了", line || "换个角度想想", "先听我说完", "帮我修复登录报错"];
+}
 const actions: Record<string, string> = {
   solve_align: "核对目标", solve_resume: "先做可撤回的改动", solve_space: "只做约好的部分",
   solve_examples: "用例子验证", solve_brief: "先说结论", solve_detail: "分步说明",
@@ -30,15 +41,18 @@ export const retentionText = {
 };
 
 function Decision({ data, path }: { data: Relationship; path: string }) {
+  const examples = prompts(data);
   const [question, ask] = useState(examples[0]);
   const result = useResponsePreview(data, path, question, data.feelings.setting);
   const reply = result?.value;
   return <article className="soul-choice">
-    <h2><MessagesSquare/>试一句话<small>本地预览 · 不写入</small></h2>
-    <Input aria-label="预演一句话" maxLength={500} value={question} onChange={e => ask(e.target.value)}
-      placeholder="输入一句你平时会说的话"/>
-    <div className="soul-examples">
-      {examples.map(line => <button key={line} aria-pressed={line === question} onClick={() => ask(line)}>{line}</button>)}
+    <div>
+      <h2><MessagesSquare/>试一句话<small>{dispositions[data.feelings.disposition]} · 本地预览 · 不写入</small></h2>
+      <Input aria-label="预演一句话" maxLength={500} value={question} onChange={e => ask(e.target.value)}
+        placeholder="输入一句你平时会说的话"/>
+      <div className="soul-examples">
+        {examples.map(line => <button key={line} aria-pressed={line === question} onClick={() => ask(line)}>{line}</button>)}
+      </div>
     </div>
     <div aria-live="polite" className="soul-response">
       {!question.trim() ? "写一句话，看看会怎么回应。" : result?.error ? <p role="alert">{result.error}</p> : !reply ? "正在读取相处记录…" : <>
@@ -55,7 +69,7 @@ function Decision({ data, path }: { data: Relationship; path: string }) {
 
 type Props = {
   data: Relationship; path: string; busy: boolean; children: ReactNode;
-  journal: () => void; edit: () => void; speak: () => void; inspect: () => void;
+  journal: (moment?: string) => void; edit: () => void; speak: () => void; inspect: () => void;
 };
 
 function Bond({ label, level, meaning }: { label: string; level: number; meaning: string }) {
@@ -73,6 +87,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
   const f = data.feelings;
   const live = f.enabled && !f.locked;
   const aura = auraFor(f);
+  const gesture = gestureFor(f.disposition, aura);
   const [still, setStill] = useState(false);
   const { currentSoul, go } = useApp();
   const [experiment, setExperiment] = useState(false);
@@ -83,24 +98,33 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
   const impression = data.manual.impression ?? data.automatic.impression;
   const insights = visibleInsights(data.insights, "用语");
   const voice = data.voice;
+  const style = voice.tone === "auto" && f.setting === "auto" && typeof persona?.speaking_style === "string"
+    ? persona.speaking_style.trim() : "";
+  const initiative = { auto: "", listen: "多听一会", idea: "主动分享灵感", opinion: "独立判断" }[voice.initiative];
   const speaking = {
     gentle: "说话温和，给你留出思考的时间。", frank: "有自己的判断，愿意直说理由。",
     calm: "话不多，愿意听你慢慢讲。", playful: "语气轻快，合适时会开个小玩笑。",
     balanced: "跟着你的语气和节奏聊。"
   }[f.disposition];
   const attitude = data.manual.attitude ?? data.automatic.attitude;
+  const showVoiceDetail = voice.phrases.length > 0 || !!initiative || style.length > 40;
+  const showSummary = f.enabled && !!lead && !!summary && summary !== lead;
+  const hasDetails = others.length > 1 || showSummary || showVoiceDetail || voice.avoid.length > 0;
   const arc = f.enabled ? arcPoints(f) : [];
   const showBond = f.enabled && parts?.affect;
   const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
   const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
+  const tone = toneOf(profile?.name ?? "");
+  const hue = live && !f.inferred ? moodHue(f.mood, aura.hue) : aura.hue;
   const colors = {
-    "--soul-hue": aura.hue, "--strength": aura.level, "--height": aura.height, "--cycle": aura.seconds + "s",
+    "--soul-hue": hue, "--strength": aura.level, "--height": aura.height, "--cycle": gesture.seconds + "s",
+    "--sway": gesture.angle + "deg", "--lift": -gesture.lift + "px",
   } as CSSProperties;
   return <div className="soul-home" style={colors}>
     <section className="soul-moment" data-mood={live && !f.inferred ? f.mood : undefined}>
       {!f.enabled && <div className="mood-disabled">心境已关闭</div>}
       {f.enabled && <div className="soul-now" data-form={aura.form} data-motion={!aura.moving ? "static" : still ? "paused" : "live"}>
-        <SoulFlame aura={aura}/>
+        <SoulFlame aura={aura} tone={tone}/>
         <div className="soul-now-text">
           <div className="soul-kicker">
             <span>此刻心境</span>
@@ -115,18 +139,20 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
             <h1>{moodLabel(f.mood)}</h1>
             {(lead || f.reason || f.current) && <p>{lead || summary}</p>}
             {others.slice(0,1).map(line => <p className="soul-other" key={line}>{line}</p>)}
-            {arc.length >= 2 && (
-              <div className="soul-arc" aria-label="近期心情变化">
-                <span className="soul-arc-label">近期</span>
-                {arc.map((pt, idx) => (
-                  <span key={`${pt.mood}-${idx}`} className="soul-arc-step" data-current={idx === arc.length - 1 || undefined}>
-                    {idx > 0 && <i aria-hidden="true">→</i>}
-                    <b>{moodLabel(pt.mood)}</b>
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
+          {arc.length >= 2 && <ol className="soul-arc" aria-label="近期心情变化">
+            {arc.map((pt, idx) => {
+              const now = idx === arc.length - 1;
+              const source = arcSource(f, pt);
+              const label = moodLabel(pt.mood);
+              const hint = source ? fmtTime(source.at) + " · " + source.label : "查看相处记录";
+              return <li key={idx} aria-current={now ? "step" : undefined}
+                style={{ "--step-hue": now ? hue : moodHue(pt.mood) } as CSSProperties}>
+                <button type="button" title={hint} aria-label={(now ? "当前" : "此前") + label + "，" + hint}
+                  onClick={() => journal(source?.id)}>{label}</button>
+              </li>;
+            })}
+          </ol>}
         </div>
         {aura.moving && <button type="button" className="soul-still" onClick={() => setStill(!still)}
           aria-label={still ? "播放心境动效" : "暂停心境动效"} title={still ? "播放心境动效" : "暂停心境动效"}>
@@ -137,12 +163,11 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
         <button className="soul-try" aria-expanded={experiment} onClick={() => setExperiment(!experiment)}>
           <MessagesSquare/>{experiment ? "收起预演" : "试一句话"}
         </button>
-        <button onClick={journal}><History/>相处记录与修正</button>
+        <button onClick={() => journal()}><History/>相处记录与修正</button>
         {showBond && profile && <button onClick={() => go("workbench/" + profile.id + "/calibrate")}>
           <SlidersHorizontal/>校准
         </button>}
       </div>
-      {experiment && <Decision path={path} data={data}/>}
     </section>
     <article className="soul-bond">
       <h2><HeartHandshake/>我们之间<button onClick={inspect}>查看依据<ArrowUpRight/></button></h2>
@@ -166,18 +191,24 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
         </div>}
         <div>
           <dt>说话方式</dt>
-          <dd><b>{dispositions[f.disposition]}</b>{voice.phrases.map(phrase => <span key={phrase}>「{phrase}」</span>)}</dd>
+          <dd className="soul-voice">
+            <b>{dispositions[f.disposition]}</b>
+            {initiative && <span>{initiative}</span>}
+            {voice.phrases.map(phrase => <span className="voice-phrase" key={phrase}>「{phrase}」</span>)}
+            {!voice.phrases.length && !initiative && <span>{style && style.length <= 40 ? style : speaking}</span>}
+          </dd>
           <button onClick={speak} disabled={busy} aria-label="说话方式"><Waves/></button>
         </div>
       </dl>
-      <details className="soul-bond-more">
+      {hasDetails && <details className="soul-bond-more">
         <summary>相处细节</summary>
         {others.slice(1).map(line => <p key={line}>{line}</p>)}
-        {f.enabled && !!lead && summary !== lead && <p>{summary}</p>}
-        <p>{voice.tone === "auto" && f.setting === "auto" && persona?.speaking_style ? persona.speaking_style : speaking}</p>
+        {showSummary && <p>{summary}</p>}
+        {showVoiceDetail && <p>{style || speaking}</p>}
         {voice.avoid.length > 0 && <p>避开　{voice.avoid.join("、")}</p>}
-      </details>
+      </details>}
     </article>
+    {experiment && <Decision path={path} data={data}/>}
     {profile && <>
       <RecentNotes soul={profile} revision={data.revision + "/" + data.messages}/>
       <ProfileTraits soul={profile}/>

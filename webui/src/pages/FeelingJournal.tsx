@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api } from "../api";
@@ -15,6 +16,7 @@ import {
 import type { Correction, Relationship } from "./RelationshipPanel";
 
 type Props = {
+  moment?: string;
   path: string; data: Relationship; soul: string; person: string; busy: boolean; error: string | null;
   save: (changes: Correction, revision: number) => Promise<boolean>; close: () => void;
 };
@@ -64,9 +66,18 @@ export function FeelingSummary({ state, open, compact = false }: { state: Feelin
   </div>;
 }
 
-export function MomentRow({ item, data, save, busy, close, inArchive }: Pick<Props, "data" | "save" | "busy" | "close"> & { item: Moment; inArchive?: boolean }) {
+export function MomentRow({ item, data, save, busy, close, inArchive, initial = false }: Pick<Props, "data" | "save" | "busy" | "close"> & { item: Moment; inArchive?: boolean; initial?: boolean }) {
   const { go } = useApp();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initial);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!initial) return;
+    const frame = requestAnimationFrame(() => {
+      trigger.current?.focus({ preventScroll: true });
+      trigger.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initial]);
   const [choice, setChoice] = useState(item.kind);
   const [revision, setRevision] = useState(data.revision);
   const outdated = data.revision !== revision;
@@ -81,12 +92,12 @@ export function MomentRow({ item, data, save, busy, close, inArchive }: Pick<Pro
       {expanded ? "收起修正" : "修正这段经历"}
     </Button> : <>
     <span aria-hidden className={cn("absolute top-4 left-0 size-2 rounded-full", item.ignored || item.calibrated ? "bg-muted-foreground/40" : "bg-primary")}/>
-    <button type="button" aria-expanded={expanded} className="flex min-h-12 w-full items-start gap-3 py-2 text-left hover:text-primary"
+    <button ref={trigger} type="button" aria-expanded={expanded} className="flex min-h-12 scroll-mt-4 w-full items-start gap-3 py-2 text-left hover:text-primary"
       onClick={toggle}>
       <span className="min-w-0 flex-1">
         <span className={cn("block text-sm font-medium", item.ignored && "text-muted-foreground")}>
           {item.label}{item.topic_label && " · " + item.topic_label}
-          {!item.ignored && <span className="ml-2 text-primary">{item.mood}</span>}
+          {!item.ignored && <span className="ml-2 text-primary">{moodLabel(item.mood)}</span>}
         </span>
         <span className="mt-1 block text-xs leading-5 text-muted-foreground">
           <time dateTime={item.at}>{fmtTime(item.at)}</time> · {PLATFORM[item.platform] ?? item.platform} · {displaySource(item)}
@@ -111,13 +122,18 @@ export function MomentRow({ item, data, save, busy, close, inArchive }: Pick<Pro
         item.excluded ? <div><Button size="sm" disabled={busy} onClick={() => void save({ source_id:item.id, excluded:false }, revision)}>重新采用原话</Button></div> :
         <>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-0 flex-1 space-y-2"><span className="block font-medium">这句话更像什么</span>
-              <select className="h-10 w-full min-w-0 rounded-lg border bg-card px-2" disabled={busy}
-                value={choice} onChange={e => setChoice(e.target.value)}>
-                {Object.entries(data.feelings.choices).map(([key, v]) =>
-                  <option key={key} value={key}>{v.label} · {v.mood}</option>)}
-              </select>
-            </label>
+            <div className="min-w-[min(100%,165px)] flex-1 space-y-2">
+              <span className="block font-medium">这句话更像什么</span>
+              <Select disabled={busy} value={choice} onValueChange={setChoice}>
+                <SelectTrigger aria-label="这句话更像什么" className="h-10 w-full bg-card">
+                  <SelectValue/>
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(data.feelings.choices).map(([key, v]) =>
+                    <SelectItem key={key} value={key}>{v.label} · {moodLabel(v.mood)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <Button disabled={busy || (choice === item.kind && !item.ignored && item.origin !== "model")} onClick={() => void apply(choice)}>
               {item.origin === "model" && item.kind === choice ? "确认解读" : "保存修正"}
             </Button>
@@ -132,7 +148,7 @@ export function MomentRow({ item, data, save, busy, close, inArchive }: Pick<Pro
   </li>;
 }
 
-function History({ path, data, busy, save, close }: Props) {
+function History({ path, data, busy, save, close, moment }: Props) {
   const [anchors, setAnchors] = useState<string[]>([]);
   const [previous, setPrevious] = useState<FeelingPage & { revision: number; anchor: string }>();
   const [problem, setProblem] = useState("");
@@ -172,7 +188,7 @@ function History({ path, data, busy, save, close }: Props) {
     {!problem && (!page || changed) && <p role="status" className="text-sm text-muted-foreground">正在核对这段经历…</p>}
     {!problem && page && !changed && (page.timeline.length ?
       <ol className="grid min-w-0 divide-y">
-        {page.timeline.map(item => <MomentRow key={item.id} item={item} data={data} close={close} save={save} busy={busy}/>)}
+        {page.timeline.map(item => <MomentRow key={item.id} initial={moment === item.id && !item.excluded && !item.ignored && !item.calibrated} item={item} data={data} close={close} save={save} busy={busy}/>)}
       </ol> :
       <div className="space-y-2 rounded-xl bg-muted/60 p-4 text-sm leading-6">
         <h3 className="font-medium">先从一次真实的私聊开始</h3>
@@ -261,10 +277,10 @@ export function FeelingJournal(props: Props) {
   const state = data.feelings;
   const [page, setPage] = useState<"history" | "preview">("history");
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-    <DialogContent className="max-h-[90dvh] min-w-0 gap-4 overflow-y-auto overscroll-contain rounded-2xl bg-card p-4 sm:max-w-xl sm:p-6 [&>*]:min-w-0">
+    <DialogContent className="flex max-h-[90dvh] min-w-0 flex-col gap-3 overflow-hidden rounded-2xl bg-card p-4 sm:max-w-xl sm:p-6 [&>*]:min-w-0">
       <header className="space-y-2 pr-6">
         <DialogTitle className="flex items-center gap-2 break-all text-xl">
-          <img src="/anima-small.svg" className="soul-mark size-8 shrink-0" alt=""/>{soul}与{person}的相处
+          <img src="/anima-small.svg" className="soul-mark size-8 shrink-0" alt=""/><span className="line-clamp-2">{soul}与{person}的相处</span>
         </DialogTitle>
         <DialogDescription className="text-pretty leading-6">此刻{moodLabel(state.mood)} · {state.locked ? "已锁定，可在伙伴设置里校准。" :
           state.inferred ? "模型的推测，可以修正。" : "心情会随时间缓和，已发生的事仍会保留。"}</DialogDescription>
@@ -274,7 +290,9 @@ export function FeelingJournal(props: Props) {
           className="min-h-10 rounded-lg text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
           onClick={() => setPage(p)}>{p === "history" ? "相处记录" : "试一句话"}</button>)}
       </div>
-      {page === "history" ? <><Changes state={state}/><History {...props}/></> : <Experiment {...props}/>}
+      <div key={page} className="scroll-thin -mx-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1">
+        {page === "history" ? <><Changes state={state}/><History {...props}/></> : <Experiment {...props}/>}
+      </div>
       <ErrorNote error={error}/>
     </DialogContent>
   </Dialog>;

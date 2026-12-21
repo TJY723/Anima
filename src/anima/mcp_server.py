@@ -74,12 +74,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "remember",
-        "description": "实时保存一条值得长期记住的记忆。scope='agent' 存入当前工具对我的专属记忆（默认）；scope='about_me' 需要公用写入权限，存入「关于我」供已获授权的工具读取。",
+        "description": "实时保存一条值得长期记住的记忆。scope='agent' 存入当前工具对我的专属记忆（默认）；scope='about_me' 需要公用写入权限，存入「关于我」供已获授权的工具读取。项目笔记请指定 scope='project' 和 project_id。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "content": {"type": "string", "description": "一句清晰独立可读的记忆陈述"},
-                "scope": {"type": "string", "enum": ["agent", "about_me"], "default": "agent"},
+                "scope": {"type": "string", "enum": ["agent", "about_me", "project"], "default": "agent"},
+                "project_id": {"type": "string"},
                 "kind": {
                     "type": "string",
                     "enum": ["fact", "preference", "event", "agreement", "relationship", "profile", "plan"],
@@ -318,6 +319,8 @@ class McpDispatcher:
             slim = lambda items: [  # noqa: E731
                 {
                     "id": m["id"],
+                    "namespace_id": m["namespace_id"],
+                    "namespace_title": m.get("namespace_title") or m.get("namespace"),
                     "content": m["content"],
                     "kind": m["kind"],
                     "temporal": m["temporal"],
@@ -337,6 +340,7 @@ class McpDispatcher:
                 "query": query,
                 "compiled_context": grouped["compiled_context"],
                 "about_me": slim(grouped["about_me"]),
+                "project_memories": slim(grouped["project_memories"]),
                 "own_memories": slim(grouped["own_memories"]),
                 "knowledge": [
                     {"document": k["document_title"], "collection": k["collection_title"],
@@ -360,6 +364,7 @@ class McpDispatcher:
                 pid,
                 content,
                 scope=scope,
+                project_id=args.get("project_id"),
                 platform=plat,
                 kind=str(args.get("kind") or "fact"),
                 temporal=str(args.get("temporal") or "timeless"),

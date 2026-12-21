@@ -131,6 +131,11 @@ class MemoryCreate(BaseModel):
     source_channel: str = ""
 
 
+class Transfer(BaseModel):
+    namespace_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=1, strict=True)
+
+
 class MemoryUpdate(BaseModel):
     revision: int | None = Field(None, ge=1, strict=True)
     changes: dict[str, Any]
@@ -710,6 +715,14 @@ def create_app(
     def dsh_capture(request: Request, body: dsh.Turn):
         return harness.capture(request.state.token_principal["id"], body)
 
+    @app.post("/api/v1/dsh/project")
+    def dsh_project(request: Request, body: dsh.Workspace):
+        return harness.project(request.state.token_principal["id"], body)
+
+    @app.post("/api/v1/dsh/progress")
+    def dsh_progress(request: Request, body: dsh.Progress):
+        return harness.progress(request.state.token_principal["id"], body)
+
     @app.post("/api/v1/dsh/disconnect")
     def disconnect_dsh(request: Request, body: dsh.Workspace):
         return harness.disconnect(request.state.token_principal["id"], body)
@@ -1017,6 +1030,34 @@ def create_app(
         detail = get_memory(mid)
         jr.digests.refresh_for_namespace(detail["namespace_id"], use_llm=False)
         return detail
+
+    @app.post("/api/memories/{mid}/transfer")
+    def transfer_memory(mid: str, body: Transfer):
+        with jr.db.tx() as c:
+            previous = jr.memories.get(jr.owner_id, mid)
+            source, dest = previous["namespace_id"], body.namespace_id
+            if previous["revision"] != body.revision:
+                raise Conflict("内容已更新，请刷新后重试")
+            if previous["locked"] or previous["temporal"] == "expired" or previous["realm"] != "reality":
+                raise PolicyViolation("只能转移有效、未锁定的现实记忆")
+            rows = c.execute(
+                "SELECT kind,owner_principal_id AS owner FROM namespaces WHERE id IN (?,?)", (source, dest),
+            ).fetchall()
+            allowed = {"project" if n["kind"] == "project" and n["owner"] == jr.owner_id else
+                       "personal" if n["kind"] in ("character", "project") else "" for n in rows}
+            if "project" not in allowed or "" in allowed or len(rows) != 2:
+                raise PolicyViolation("请选择专属空间与项目，或两个不同的项目")
+            # Transfer the current text alone, keeping private history, source links and author IDs in place.
+            new = jr.memories.add(
+                jr.owner_id, dest, previous["content"], kind=previous["kind"], temporal=previous["temporal"],
+                epistemic=previous["epistemic"], importance=previous["importance"], occurred_at=previous["occurred_at"],
+                valid_from=previous["valid_from"], valid_to=previous["valid_to"], reason="本人转入当前内容",
+            )
+            jr.memories.update(jr.owner_id, mid, {"temporal": "expired", "pinned": False},
+                               revision=body.revision, reason="已转移，原版本仅保留在历史中")
+            for ns in (source, dest):
+                jr.digests.refresh_for_namespace(ns, use_llm=False)
+            return get_memory(new)
 
     @app.put("/api/memories/{mid}/lock")
     def lock_memory(mid: str, body: LockFlag):

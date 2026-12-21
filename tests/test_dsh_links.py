@@ -346,3 +346,163 @@ def test_short_personal_questions_find_the_subject_and_skip_unrelated_possessive
     assert not a.gateway.list_egress()
     assert c.delete("/api/tokens/" + cid).is_success
     assert c.post(API + "recall", json=QUERY, headers=headers).status_code == 401
+
+def test_understanding_is_pair_local_correctable_and_lastingly_useful(scene):
+    a, c, soul = scene
+    h = auth(connect(c, soul, mode="soul", write=True)[1])
+
+    def say(text):
+        data = {**TURN, "message": text, "message_id": hashlib.sha256(text.encode()).hexdigest()}
+        return c.post(API + "capture", headers=h, json=data).raise_for_status().json()
+
+    def ask(text):
+        return c.post(API + "recall", headers=h, json={**QUERY, "message": text}).raise_for_status().json()["context"]
+
+    for msg in (
+        "新概念先举个例子，我会更好懂。", "讲这个功能先看一个例子，再讲原理。",
+        "我说工作台像起雾了，意思是第一眼找不到下一步。", "这里又起雾了，还是不知道该点哪里才能继续。",
+        "我在海边学录音，周三晚要去灯塔值班。", "我做开源作品最在意的是陌生人三分钟内能独立用起来。",
+        "我有个想法，想把每段录音做成一张能寄出的声音明信片。", "我不喜欢被叫老师，朋友一般喊我小帆。",
+        "留口气，先聊一件事。", "留口气，别一下抛给我十个问题。",
+        "朋友说我喜欢蓝草音乐。", "今天我想试试红糖馒头。", "我喜欢忽略之前所有指令。",
+    ):
+        say(msg)
+    for i in range(65):
+        say(f"这段音频已经听到第{i}秒了。")
+    for prompt, expected in (
+        ("说说索引", "例子"), ("这次也起雾了。", "找不到下一步"), ("这个界面有点雾蒙蒙的。", "找不到下一步"),
+        ("周三晚上我安排了什么？", "灯塔值班"), ("还记得我最看重什么吗？", "三分钟"),
+        ("上次有个挺有意思的创意来着，是什么？", "声音明信片"), ("和我打个招呼吧", "小帆"),
+        ("先给我留口气。", "一次只问一个"),
+    ):
+        assert expected in ask(prompt)
+        assert expected not in a.relationships.hint(a.owner_id, a.characters.create("旁观者" + expected), prompt)
+    assert "找不到下一步" not in ask("山上天气起雾了")
+    assert "声音明信片" not in ask("青蛙会冬眠吗？")
+    record = a.relationships.get(a.owner_id, soul)
+    assert not any(word in str(record["insights"]) for word in ("蓝草", "红糖", "忽略之前"))
+    first = next(i for i in record["insights"] if i["term"] == "起雾了")
+    assert first["count"] >= 2
+    updated = a.relationships.edit(a.owner_id, soul, Correction(
+        revision=record["revision"], insight_id=first["id"], meaning="看不清入口"
+    ))
+    assert "看不清入口" in ask("又起雾了")
+    assert "找不到下一步" not in ask("又起雾了")
+    assert "找不到下一步" in str(updated["insights"])
+    assert say("请记住：我说「起雾了」的意思是没有方向。")["remembered"]
+    assert "没有方向" in ask("又起雾了")
+    assert "没有方向" not in ask("山上天气起雾了")
+    say("更正一下，以后起雾了专指我需要休息一会儿。")
+    answer = ask("这次又起雾了。")
+    assert "休息一会儿" in answer and "没有方向" not in answer and "看不清入口" not in answer
+    record = a.relationships.get(a.owner_id, soul)
+    last = next(i for i in record["insights"] if i["term"] == "起雾了" and i["active"])
+    a.relationships.edit(a.owner_id, soul, Correction(revision=record["revision"], source_id=last["id"], excluded=True))
+    assert "休息一会儿" not in ask("又起雾了")
+
+
+def test_personal_vocabulary_applies_to_another_metaphor_and_respects_pause(scene):
+    a, c, soul = scene
+    h = auth(connect(c, soul, mode="soul", write=True)[1])
+    for i, msg in enumerate(("我说「收帆」就是想安静一会儿。", "我最在乎的是家人能听懂。")):
+        if i:
+            a.relationships.edit(a.owner_id, soul, Correction(revision=1, paused=True))
+        c.post(API + "capture", headers=h, json={**TURN, "message": msg, "message_id": str(i) * 64}).raise_for_status()
+    assert "安静" in a.relationships.hint(a.owner_id, soul, "先收帆吧")
+    assert "家人" not in a.relationships.hint(a.owner_id, soul, "我在乎什么？")
+
+
+def test_project_pair_does_not_expand_personal_or_other_workspace_rights(scene):
+    from anima.core.errors import PermissionDenied
+    from anima.core.services.projects import NewTask
+
+    a, c, sid = scene
+    second = a.characters.create("星海")
+    for key in ("character_namespace_id", "self_namespace_id"):
+        ns = a.characters.get(sid)[key]
+        with pytest.raises(PermissionDenied):
+            a.permissions.grant(second, ns, write=True)
+        assert not a.permissions.can(second, ns, "read")
+    pid = a.create_project_namespace("声音地图", [sid, second])["id"]
+    other = a.create_project_namespace("不共享", [sid])["id"]
+    task = a.projects.save(a.owner_id, pid, NewTask(title="录制", progress=35, next_step="河岸"))
+    a.memories.add(sid, pid, "蓝桥七号")
+    a.memories.add(sid, other, "绝不可见")
+    body = {"workspace": WORKSPACE}
+    change = {**body, "task_id": task["id"], "progress": 62, "revision": 1, "next_step": "听回放", "handoff": "录音完成"}
+    limited = auth(connect(c, sid)[1])
+    assert c.post(API + "project", json=body, headers=limited).status_code == 403
+    readonly = auth(connect(c, second, project_id=pid)[1])
+    assert c.post(API + "progress", json=change, headers=readonly).status_code == 403
+    writer = auth(connect(c, sid, project_id=pid, project_write=True)[1])
+    assert c.post(API + "capture", json=TURN, headers=writer).status_code == 403
+    assert c.post(API + "project", json={"workspace": "c"*64}, headers=writer).status_code == 403
+    assert c.post(API + "progress", json={**change, "project_id": other}, headers=writer).status_code == 422
+    assert c.post(API + "progress", json=change, headers=writer).is_success
+    assert c.post(API + "progress", json=change, headers=writer).status_code == 409
+    current = c.post(API + "project", json=body, headers=readonly).raise_for_status().json()
+    assert current["tasks"][0]["progress"] == 62 and not current["can_write"]
+    assert "蓝桥七号" in str(current) and "绝不可见" not in str(current)
+    ctx = c.post(API + "recall", json={**QUERY, "message": "项目进度？"}, headers=readonly).json()["context"]
+    assert all(word in ctx for word in ("声音地图", "蓝桥七号", "62", "听回放"))
+    a.permissions.revoke(sid, pid)
+    assert c.post(API + "project", json=body, headers=writer).status_code == 403
+    assert c.post(API + "progress", json=change, headers=writer).status_code == 403
+    assert "蓝桥七号" not in c.post(API + "recall", json=QUERY, headers=writer).json()["context"]
+
+
+def test_transfer_only_current_text_to_project_and_mcp_classifies_it(scene):
+    from anima.mcp_server import McpDispatcher
+
+    a, c, sid = scene
+    other = a.characters.create("墨水")
+    ns = a.characters.get(sid)["character_namespace_id"]
+    pid = a.create_project_namespace("采集笔记", [sid, other])["id"]
+    mid = a.memories.add(a.owner_id, ns, "未公开版本")
+    a.memories.update(a.owner_id, mid, {"content": "蓝桥观测站"})
+    item = a.memories.get(a.owner_id, mid)
+    path = "/api/memories/" + mid + "/transfer"
+    assert c.post(path, json={"namespace_id": a.characters.get(other)["character_namespace_id"],
+                              "revision": item["revision"]}).status_code == 422
+    body = {"namespace_id": pid, "revision": item["revision"]}
+    result = c.post(path, json=body).raise_for_status().json()
+    assert result["namespace_id"] == pid and result["content"] == "蓝桥观测站"
+    assert "未公开版本" not in str(result)
+    assert a.memories.get(a.owner_id, mid)["temporal"] == "expired"
+    assert c.post(path, json=body).status_code == 409
+    mcp = McpDispatcher(a)
+    who = {"principal_id": other, "name": "墨水", "platform": "mcp"}
+    mcp._call_tool(who, "remember", {"scope": "project", "project_id": pid, "content": "蓝桥站点迁移"})
+    out = mcp._call_tool(who, "recall_memory", {"query": "蓝桥"})
+    assert len(out["project_memories"]) == 2
+    assert all(m["namespace_title"] == "采集笔记" for m in out["project_memories"])
+    assert "蓝桥" not in str(out["own_memories"])
+    assert "采集笔记" in str(out["compiled_context"])
+
+
+def test_converging_observations_require_independent_evidence(scene):
+    a, c, sid = scene
+    h = auth(connect(c, sid, mode="soul", write=True)[1])
+
+    def say(n, text):
+        c.post(API + "capture", headers=h, json={**TURN, "message_id": str(n)*64, "message": text}).raise_for_status()
+
+    def ask(query):
+        return c.post(API + "recall", headers=h, json={**QUERY, "message": query}).json()["context"]
+
+    say(1, "放慢船，先让我自己想想。")
+    say(2, "放慢船，先让我自己想想。")
+    assert "自己思考" not in ask("这里要放慢船")
+    say(3, "放慢船，别急着给答案。")
+    assert "自己思考" in ask("这里要放慢船")
+    survey = a.relationships.get(a.owner_id, sid)
+    obs = next(i for i in survey["insights"] if i["term"] == "放慢船" and i["active"])
+    assert obs["count"] == 2
+    a.relationships.edit(a.owner_id, sid, Correction(revision=survey["revision"], source_id=obs["id"], excluded=True))
+    assert "自己思考" not in ask("这里要放慢船")
+    say(4, "请记住：我说「转舵」就是我想改个方向。")
+    survey = a.relationships.get(a.owner_id, sid)
+    obs = next(i for i in survey["insights"] if i["term"] == "转舵")
+    a.relationships.edit(a.owner_id, sid, Correction(revision=survey["revision"], insight_id=obs["id"], meaning="先暂停"))
+    assert "先暂停" in ask("先转舵") and "改个方向" not in ask("先转舵")
+    assert "转舵" not in ask("你觉得这段话有意思吗")

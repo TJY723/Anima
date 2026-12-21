@@ -40,6 +40,8 @@ def personal_memories(
     include_global: bool,
     fits: Callable[[list[str]], bool],
 ) -> list[str]:
+    from anima.core.services.understanding import relevant
+
     scopes = [a.characters.get(soul)["character_namespace_id"]]
     if include_global and a.permissions.can(soul, a.global_namespace_id, "read"):
         scopes.append(a.global_namespace_id)
@@ -57,9 +59,16 @@ def personal_memories(
     notes: list[str] = []
     shown = []
     for hit in hits.values():
+        if a.db.query_one(
+            "SELECT 1 FROM memory_sources s JOIN relationship_sources r ON r.event_id=s.source_id"
+            " JOIN relationship_insights i ON i.event_id=r.event_id"
+            " WHERE s.memory_id=? AND s.source_kind='event' AND (r.excluded=1 OR EXISTS"
+            " (SELECT 1 FROM insight_revisions WHERE event_id=r.event_id))", (hit["id"],),
+        ):
+            continue
         # Inspect the whole record, including opt-outs after the excerpt. Only log
         # records that fit the adapter's encoded output, never search candidates.
-        if private_chat_text(hit["content"]):
+        if private_chat_text(hit["content"]) or not relevant(hit["content"], message):
             continue
         candidate = [*notes, hit["content"][:360]]
         if fits(candidate):

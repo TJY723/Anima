@@ -16,6 +16,13 @@ Action = Literal["read", "propose", "write"]
 _COLUMNS = {"read": "can_read", "propose": "can_propose", "write": "can_write"}
 
 
+# A grant cannot turn another character's or tool's memory into a shared project.
+_PRIVATE_SPACE = (
+    "SELECT n.id FROM namespaces n JOIN principals p ON p.id=n.owner_principal_id"
+    " WHERE p.kind IN ('character','agent','app') AND n.kind IN ('character','character_self','project')"
+)
+
+
 class PermissionService:
     def __init__(self, db: Database, owner_id: str) -> None:
         self.db = db
@@ -26,6 +33,10 @@ class PermissionService:
         """Replace any active grant of this principal on this namespace."""
         if not self.db.query_one("SELECT 1 FROM namespaces WHERE id=?", (namespace_id,)):
             raise NotFound(namespace_id)
+        if principal_id != self.owner_id and self.db.query_one(
+            _PRIVATE_SPACE + " AND n.id=? AND p.id!=?", (namespace_id, principal_id)
+        ):
+            raise PermissionDenied("专属空间只能由所属灵魂使用。共同工作请选项目空间。")
         gid = new_id("grant")
         now = utcnow()
         with self.db.tx() as c:
@@ -56,8 +67,8 @@ class PermissionService:
             return [r["id"] for r in self.db.query("SELECT id FROM namespaces")]
         rows = self.db.query(
             "SELECT DISTINCT target_id FROM grants WHERE principal_id=? AND target_kind='namespace'"
-            " AND revoked_at IS NULL AND can_read=1",
-            (principal_id,),
+            " AND revoked_at IS NULL AND can_read=1 AND target_id NOT IN (" + _PRIVATE_SPACE + " AND p.id!=?)",
+            (principal_id, principal_id),
         )
         return [r["target_id"] for r in rows]
 
@@ -138,8 +149,8 @@ class PermissionService:
         column = _COLUMNS[action]
         row = self.db.query_one(
             "SELECT 1 FROM grants WHERE principal_id=? AND target_kind='namespace' AND target_id=?"
-            f" AND revoked_at IS NULL AND {column}=1",
-            (principal_id, namespace_id),
+            f" AND revoked_at IS NULL AND {column}=1 AND target_id NOT IN (" + _PRIVATE_SPACE + " AND p.id!=?)",
+            (principal_id, namespace_id, principal_id),
         )
         return row is not None
 

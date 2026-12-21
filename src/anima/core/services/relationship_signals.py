@@ -319,9 +319,14 @@ def known_key(key: str) -> bool:
     return key in {c.key for c in _CUES} or key == "habit" or bool(re.fullmatch("phrase_[0-9a-f]{16}", key))
 
 
+def durable_style(text: str) -> bool:
+    return bool(_clean(text) and not _TEMPORARY.search(text)
+                and any(cue.axis != "topic" and rule.search(text) for cue, rule in _RULES))
+
+
 def infer(
     messages: list[tuple[str, str]], *, muted: set[str] | None = None, query: str = "", detail: bool = True,
-    turn: Turn | None = None,
+    turn: Turn | None = None, history: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Newest first. Only supported, explicitly scoped observations become response hints."""
     muted = muted or set()
@@ -364,6 +369,23 @@ def infer(
             if cue.axis != "topic":
                 chosen.setdefault(cue.axis, cue)
             votes[cue].append(event_id)
+
+    # Old style evidence can sustain a preference but cannot inflate current phrase frequency.
+    past_seen = seen.copy()
+    for event_id, text in history or []:
+        key = re.sub(r"[\W_]+", "", text).casefold()
+        if key in past_seen:
+            continue
+        past_seen.add(key)
+        for cue, rule in _RULES:
+            if cue.axis == "topic" or cue in denied or chosen.get(cue.axis, cue) != cue:
+                continue
+            if match := rule.search(text):
+                if _negative(text[:match.start()]):
+                    denied.add(cue)
+                else:
+                    chosen.setdefault(cue.axis, cue)
+                    votes[cue].append(event_id)
 
     supported = [cue for cue, ids in votes.items() if len(ids) >= 2]
     supported.sort(key=lambda cue: (cue.axis == "topic", -len(votes[cue])))

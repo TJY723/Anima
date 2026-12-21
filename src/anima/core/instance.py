@@ -145,6 +145,7 @@ class Anima:
         content: str,
         *,
         scope: str = "agent",
+        project_id: str | None = None,
         platform: str = "mcp",
         kind: str = "fact",
         temporal: str = "timeless",
@@ -158,7 +159,15 @@ class Anima:
     ) -> dict[str, Any]:
         """Write a real-time memory from an agent, plugin, or character, with dedupe & auto-digest."""
         clean_platform = normalize_platform(platform)
-        ns_id, realm, actor = self._resolve_write_target(principal_id, scope)
+        if scope == "project":
+            if not project_id:
+                raise PolicyViolation("请选择一个已授权的项目")
+            project = self.projects.get(principal_id, project_id)
+            ns_id, realm, actor = project["id"], "reality", principal_id
+        elif project_id:
+            raise PolicyViolation("请指定项目保存范围")
+        else:
+            ns_id, realm, actor = self._resolve_write_target(principal_id, scope)
 
         self.permissions.require(principal_id, ns_id, "write")
         # Deduplicate exact normalized matches in the target namespace so repeated MCP calls stay clean.

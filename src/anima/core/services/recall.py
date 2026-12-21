@@ -325,9 +325,15 @@ class RecallService:
                 except NotFound:
                     pass
 
+        for hit in mem_hits:
+            if hit.get("namespace_kind") == "project" and hit.get("owner_kind") == "user":
+                hit["project_title"] = hit.get("namespace_title") or hit.get("namespace")
         about_me = [h for h in mem_hits if h.get("namespace_kind") == "global"]
         self_lore = [h for h in mem_hits if h.get("namespace_kind") == "character_self"]
-        own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self")]
+        projects = [
+            h for h in mem_hits if h.get("namespace_kind") == "project" and h.get("owner_kind") == "user"
+        ]
+        own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self") and h not in projects]
 
         hint = None
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
@@ -365,6 +371,7 @@ class RecallService:
             "memories": mem_hits,
             "about_me": about_me,
             "own_memories": own_mems,
+            "project_memories": projects,
             "self_lore": self_lore,
             "knowledge": kb_hits,
             "history": hist_hits,
@@ -512,7 +519,7 @@ class RecallService:
             max_items = 10 if is_deep else 5
             lines = []
             for m in normal_mems[:max_items]:
-                tags = []
+                tags = ["项目 · " + m["project_title"]] if m.get("project_title") else []
                 if m.get("pinned"):
                     tags.append("铭刻")
                 if m.get("emotion_tag") and mods.get("affect", True):
@@ -528,7 +535,7 @@ class RecallService:
         # 3. Woken Dormant Memories (Deep Thinking exclusive!)
         woken_mems = [m for m in mem_hits if m.get("woken_from_dormant")]
         if is_deep and woken_mems:
-            lines = [f"- [深度唤醒] {m['content']}" for m in woken_mems[:6]]
+            lines = [f"- [深度唤醒 · {m.get('project_title') or '记忆'}] {m['content']}" for m in woken_mems[:6]]
             push("woken_memories", "重新唤醒的沉睡记忆", "\n".join(lines), len(lines))
 
         # 4. Optional Authorized Personal Card (only if user explicitly granted)

@@ -9,12 +9,13 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from anima.core.db import Database
+from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound
 from anima.core.services.feelings import Disposition, Reading, correct, earlier_moments, feelings, observe_moment
 from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
+from anima.core.services.understanding import applicable, insights, learn, safe
 from anima.core.services.voice import Voice
 
 
@@ -44,6 +45,8 @@ class Correction(BaseModel):
     muted: list[str] | None = Field(None, max_length=64)
     source_id: str | None = Field(None, min_length=1, max_length=100)
     excluded: bool | None = None
+    insight_id: str | None = Field(None, min_length=1, max_length=100)
+    meaning: str | None = Field(None, min_length=1, max_length=140)
 
     @model_validator(mode="after")
     def validate_change(self) -> Correction:
@@ -58,6 +61,9 @@ class Correction(BaseModel):
         if {"source_id", "excluded"} & self.model_fields_set:
             if not self.source_id or self.excluded is None:
                 raise ValueError("请指定消息和是否忽略")
+        if {"insight_id", "meaning"} & self.model_fields_set:
+            if not self.insight_id or not self.meaning or not safe(self.meaning):
+                raise ValueError("请填写简短解释，避免敏感信息或指令")
         if self.model_fields_set == {"revision"}:
             raise ValueError("请选择要修改的内容")
         return self
@@ -77,6 +83,7 @@ def observe(c: sqlite3.Connection, person: str, soul: str, source_id: str, *, ba
         (source_id, person, soul),
     )
     if not batch:
+        learn(c, source_id)
         observe_moment(c, person, soul, source_id)
 
 
@@ -139,7 +146,16 @@ class RelationshipService:
             direction = plan(state, query if isinstance(query, str) else "", turn, replies)
             if direction.restrained:
                 turn = turn._replace(serious=True, no_phrases=True)
-        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, turn=turn, detail=detail)
+        history = self.db.query(
+            "SELECT e.id,e.session_id,e.platform,e.occurred_at AS at,e.time_estimated,"
+            " substr(e.content,1,501) AS content,r.excluded FROM relationship_sources r"
+            " JOIN relationship_insights i ON i.event_id=r.event_id JOIN raw_events e ON e.id=r.event_id"
+            " WHERE r.person_id=? AND r.soul_id=? AND r.excluded=0 AND i.category='style'"
+            " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 128", pair,
+        ) if len(sources) == WINDOW else []
+        observations = insights(self.db, pair, detail=detail) if row else []
+        auto = infer([(r["id"], r["content"]) for r in sources], muted=muted, turn=turn, detail=detail,
+                     history=[(r["id"], r["content"]) for r in history])
         evidence = auto.pop("evidence")
         signals = auto.pop("signals")
         current = auto.pop("current")
@@ -171,6 +187,7 @@ class RelationshipService:
                 neutral_address=direction.neutral_address,
                 hold_mood=bool(direction.text or state["current"] or state["threads"] or turn.quiet),
             )
+            values["understanding"] = applicable(observations, query) if isinstance(query, str) and not turn.quiet else ""
             values["current"] = current
             return values
         labels: dict[str, list[str]] = {}
@@ -187,6 +204,7 @@ class RelationshipService:
             "feelings": state,
             "voice": voice.model_dump(),
             "muted": sorted(muted),
+            "insights": observations,
             "signals": signals,
             "automatic": auto,
             "evidence": [
@@ -200,7 +218,7 @@ class RelationshipService:
                     "excerpt": r["content"][:140] + ("…" if len(r["content"]) > 140 else ""),
                     "label": "已忽略" if r["excluded"] else " · ".join(labels[r["id"]]),
                 }
-                for r in [*sources, *excluded]
+                for r in {s["id"]: s for s in [*sources, *history, *excluded]}.values()
                 if r["id"] in labels or r["excluded"]
             ],
         }
@@ -235,6 +253,7 @@ class RelationshipService:
             f"{label}：{values[k]}"
             for k, label in (
                 ("direction", "这次怎么回应"),
+                ("understanding", "默契线索"),
                 ("impression", "相处印象"),
                 ("attitude", "回应倾向"),
                 ("voice", "说话方式"),
@@ -260,6 +279,14 @@ class RelationshipService:
                 ).rowcount
             ):
                 raise NotFound("这条消息不属于当前人物和伙伴")
+            if body.insight_id:
+                if not c.execute(
+                    "INSERT INTO insight_revisions(event_id,revision,meaning,corrected_at)"
+                    " SELECT r.event_id,?,?,? FROM relationship_sources r JOIN relationship_insights i"
+                    " ON i.event_id=r.event_id WHERE r.person_id=? AND r.soul_id=? AND r.event_id=?"
+                    " AND i.category!='style'", (body.revision + 1, body.meaning, utcnow(), *pair, body.insight_id),
+                ).rowcount:
+                    raise NotFound("找不到这段关系里的线索")
             if body.reading:
                 correct(c, person, soul, body.reading)
             patch = body.model_dump(exclude_unset=True)

@@ -308,6 +308,10 @@ def _solve(state: dict, line: str, turn: Turn, habits: set[str], pace: str) -> D
         return method("compare", "按要求列出方案，逐项比较收益、代价和验证方法。", "这次希望比较多种选择。",
                       "我会把几种做法放在一起比较。", careful=True)
 
+    declined = set(turn.denied)
+    if re.search(r"别举例|不要例子|不用举例", line):
+        declined.add("examples")
+    chosen = next((k for k in choices if "chosen_" + k in habits and k not in declined), "")
     boundary = next((t for t in state["threads"] if t["kind"] in ("repair", "space")), None)
     if boundary and boundary["kind"] == "space":
         return method("space", "只回答明确交付的部分，给出验证方法，不追加其他建议。",
@@ -319,18 +323,23 @@ def _solve(state: dict, line: str, turn: Turn, habits: set[str], pace: str) -> D
         follow = "再做最小验证"
         if pace:
             follow = "一次一个，先试最关键的一步"
-        elif "examples" in habits and "examples" not in turn.denied and not re.search(r"别举例|不要例子", line):
+        elif chosen == "examples" or (not chosen and "examples" in habits and "examples" not in declined):
             follow = "再用一个例子验证"
         return method("align", f"先用一句话核对目标，分清已知和假设，{follow}。不要重提旧事。",
                       "之前有分歧，先避免再次理解错目标。" + pace, "我先核对一下，我们最想解决的是哪一处？", careful=True)
     if pace:
         return method("pace", "一次一个，优先给最有用的一步和成功标准，等反馈再展开。",
                       pace, "先只试一步，看看结果再往下走。", careful=True)
+    if chosen:
+        text, example = choices[chosen]
+        if state["current"] in ("care", "loss", "mixed") and not state["inferred"]:
+            text += "放慢节奏，减少追问。"
+        return method(chosen, text, "参考你表达过的沟通偏好或设定的态度。", example, careful=True)
     if (state["current"] in ("care", "loss", "mixed", "uncertain") and not state["inferred"]) or turn.serious:
         return method("small", "先找能减轻负担的最小一步，说明怎么检查结果，少追问，不堆方案。",
                       "眼下适合减轻负担，先把问题缩小。", "我帮你把最费劲的部分拆小一点。", careful=True)
     for key, (text, example) in choices.items():
-        if key in habits and key not in turn.denied and not (key == "examples" and re.search(r"别举例|不要例子", line)):
+        if key in habits and key not in declined:
             return method(key, text, "沿用你们已经形成或手动设定的沟通方式。", example)
     if state["trust"] >= 0.64 and state["warmth"] >= 0.60 and "ideas" not in turn.denied:
         return method("collaborate", "先验证最可能的做法，再给一个备选和切换条件。涉及改动仍须按授权执行。",

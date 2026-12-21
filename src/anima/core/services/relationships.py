@@ -15,7 +15,7 @@ from anima.core.services.feelings import Disposition, Reading, correct, earlier_
 from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
-from anima.core.services.understanding import ONE_AT_A_TIME, PACE, applicable, insights, learn, safe
+from anima.core.services.understanding import ONE_AT_A_TIME, PACE, applicable, insights, learn, method_cue, safe
 from anima.core.services.voice import Voice
 
 
@@ -95,24 +95,26 @@ _SOURCES = (
 )
 
 
-def _methods(attitude: str | None, signals: list, rows: list) -> tuple[set[str], str]:
+def _methods(attitude: str | None, signals: list, rows: list, muted: set[str]) -> tuple[set[str], str]:
     # Never interpolate raw source text into an action. Only fixed cues can
     # select a method. An explicit attitude (including silence) replaces defaults.
     if attitude is not None:
-        return {c.key for c in read_turn(attitude).requests}, ""
+        return {"chosen_" + c.key for c in read_turn(attitude).requests}, ""
     habits = {s["id"] for s in signals if not s["muted"]}
     pace = ""
     for item in rows:
-        if not item["active"] or item["term"] != PACE or item["category"] != "偏好":
+        if not item["active"] or item["category"] != "偏好":
             continue
-        if item["meaning"] == ONE_AT_A_TIME:
+        if item["term"] == PACE and item["meaning"] == ONE_AT_A_TIME:
             pace = {
                 "temporary": "最近提到建议太多，只在这段时间放慢节奏。",
                 "reinforced": "不同时候都希望减少建议，先一次给一个。",
             }.get(item["retention"], "按已经确认的建议节奏推进。")
-        else:
-            habits.update(c.key for c in read_turn(item["meaning"]).requests)
-        break
+            break
+        cue = method_cue(item["meaning"])
+        if cue and cue not in muted:
+            habits.add("chosen_" + cue)
+            break
     return habits, pace
 
 
@@ -179,7 +181,7 @@ class RelationshipService:
             # The host receives prose only. An explicitly empty field suppresses that observation.
             # A request to listen or step back takes priority over standing style notes for this turn.
             replies = self._recent_replies(person, soul) if sources and (voice.phrases or state["threads"]) else []
-            habits, pace = _methods(manual["attitude"], signals, observations)
+            habits, pace = _methods(manual["attitude"], signals, observations, muted)
             direction = plan(state, query if isinstance(query, str) else "", turn, replies, habits=habits, pace=pace)
             if direction.restrained:
                 turn = turn._replace(serious=True, no_phrases=True)

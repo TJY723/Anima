@@ -303,3 +303,23 @@ def test_retries_and_a_correction_do_not_become_habit_votes(a):
     assert "一次一个" not in preview(a, sid, TASK + "，列出所有方案")["method"]
     say(a, sid, "朋友说我讨厌你这样一下给我十条建议。")
     assert len(a.relationships.get(a.owner_id, sid)["insights"]) == 2
+
+
+def test_durable_collaboration_survives_quiet_and_not_a_new_soul(a):
+    sid = a.characters.create("山川")
+    say(a, sid, "明天一起写完文档。", hours=900)
+    say(a, sid, "我如约带来了文档。", hours=875)
+    assert "备选" in compiled(a, sid, TASK)
+    assert "备选" not in compiled(a, a.characters.create("风声"), TASK)
+    assert "备选" not in compiled(a, sid, TASK + "，这次只说结论")
+
+
+def test_temporary_response_preference_applies_now_not_as_a_trait(a):
+    sid = a.characters.create("晴海")
+    say(a, sid, "我今天头疼。", hours=2)
+    say(a, sid, "我不喜欢一大段解释。", hours=1)
+    assert "结论" in preview(a, sid, TASK)["method"]
+    assert "一大段" not in compiled(a, sid, TASK)
+    assert "分步骤" in compiled(a, sid, TASK + "，分步骤说明")
+    say(a, sid, "我一直喜欢先看例子。")
+    assert "例子" in preview(a, sid, TASK)["method"]

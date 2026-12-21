@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from anima.core.db import Database
 from anima.core.services.chat_scope import private_chat_text
-from anima.core.services.relationship_signals import durable_style
+from anima.core.services.relationship_signals import durable_style, read_turn
 
 _UNSAFE = re.compile(
     r"[\r\n<>@]|https?://|转发|聊天记录|引用|假如|假设|比如|举例|代码示例|他说|她说|(?:朋友|同学|同事|别人|老师)说|"
@@ -197,6 +197,20 @@ def _pace(row: sqlite3.Row) -> bool:
     return row["category"] == "偏好" and bool(_OVERLOAD.fullmatch(row["excerpt"]))
 
 
+def method_cue(text: str) -> str:
+    if re.search(r"^我(?:真的|很|一直|特别|通常|平时)?(?:不喜欢|讨厌)(?:听)?(?:一大段|大段|长篇|冗长的?)解释", text):
+        return "brief"
+    if re.search(r"不喜欢|讨厌|不想|不再|不希望|别|不要", text):
+        return ""
+    return next((c.key for c in read_turn(text).requests if c.key in ("examples", "brief", "detail")), "")
+
+
+def _episode_key(row: sqlite3.Row) -> str:
+    if _pace(row):
+        return PACE
+    return method_cue(row["meaning"]) or row["meaning"]
+
+
 def _situational(row: sqlite3.Row) -> bool:
     line = row["excerpt"]
     return (
@@ -246,7 +260,7 @@ def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]
     for r in rows:
         if r["excluded"] or r["event_id"] in edits or r["age"] < 0 or not _situational(r):
             continue
-        key = PACE if _pace(r) else r["meaning"]
+        key = _episode_key(r)
         episodes[key].append((r["spoken_at"], re.sub(r"[\W_]", "", r["excerpt"])))
     seen = set()
     result = []
@@ -263,7 +277,7 @@ def insights(db: Database, pair: tuple[str, str], *, detail: bool) -> list[dict]
         retention = "confirmed" if history else "stated"
         if not history and _situational(r):
             line = re.sub(r"[\W_]", "", r["excerpt"])
-            votes = episodes[PACE if _pace(r) else r["meaning"]]
+            votes = episodes[_episode_key(r)]
             reinforced = any(r["spoken_at"] - at >= 0.25 and line != other for at, other in votes)
             retention = "reinforced" if reinforced else "temporary" if 0 <= r["age"] < 1 else "past"
         active = (not r["excluded"] and retention != "past" and (*key, "") not in seen

@@ -507,6 +507,7 @@ def test_converging_observations_require_independent_evidence(scene):
     assert "先暂停" in ask("先转舵") and "改个方向" not in ask("先转舵")
     assert "转舵" not in ask("你觉得这段话有意思吗")
 
+
 def test_authorized_mcp_handoff_visible_to_dsh_without_personal_context(scene):
     from anima.core.services.projects import NewTask
 

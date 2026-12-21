@@ -27,6 +27,7 @@ export function CompanionRail() {
     </div>
     <button className="companion-new" onClick={() => go("new-soul")}><Plus/>新建灵魂</button>
     <div className="companion-tools">
+      <h3>个人空间</h3>
       <button onClick={() => go("workbench/owner_card")}><ContactRound/>我的基础名片<small>{count} 条</small></button>
       <button onClick={() => go("people/" + (currentSoul?.id ?? ""))}><Users/>人物与友人</button>
       <button onClick={() => go("knowledge")}><BookOpen/>资料库</button>

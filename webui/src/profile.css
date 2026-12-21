@@ -29,7 +29,8 @@
 .companions small { color: var(--muted-foreground); margin-left: auto; flex-shrink: 0; max-width: 42%; }
 .companion-list [aria-current] small { color: var(--primary); }
 .companion-new { margin-top: 8px; }
-.companion-tools { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.companion-tools { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.companion-tools h3 { font-size: 12px; font-weight: 600; color: var(--faint); padding: 0 12px 6px; }
 .companion-heading { margin: 0 0 20px; justify-content: space-between; gap: 16px; }
 .companion-title { min-width: 0; gap: 12px; }
 .companion-title .soul-avatar { width: 48px; height: 48px; border-radius: 16px; }
@@ -73,15 +74,31 @@
 .profile-main .soul-kicker > span:first-child { color: var(--muted-foreground); }
 .profile-main .soul-aura { width: 108%; right: 20%; mask-image: linear-gradient(90deg, transparent 28%, black 55%); }
 /* The label and reason carry the meaning even with animation or color disabled. */
-.soul-moment:is([data-mood="愉悦"], [data-mood="欣慰"], [data-mood="期待"]) { --soul-hue: 34; }
+.soul-moment:is([data-mood="愉悦"], [data-mood="开心"], [data-mood="高兴"], [data-mood="欣慰"], [data-mood="期待"]) { --soul-hue: 34; }
 .soul-moment:is([data-mood="温暖"], [data-mood="安心"], [data-mood="释然"]) { --soul-hue: 164; }
-.soul-moment:is([data-mood="失落"], [data-mood="低落"], [data-mood="委屈"]) { --soul-hue: 253; }
+.soul-moment:is([data-mood="失落"], [data-mood="低落"], [data-mood="难过"], [data-mood="委屈"]) { --soul-hue: 253; }
 .soul-moment:is([data-mood="生气"], [data-mood="烦躁"], [data-mood="不满"]) { --soul-hue: 8; }
 .profile-main .soul-moment { --soul-ink: hsl(var(--soul-hue) 48% 34%); }
 .dark .profile-main .soul-moment { --soul-ink: hsl(var(--soul-hue) 76% 81%); }
 .profile-main .soul-now h1 { font-size: 40px; font-weight: 600; margin: 10px 0; max-width: none; }
 .profile-main .soul-reading > p { font-size: 16px; margin-top: 4px; font-weight: 450; }
 .profile-main .soul-reading > p.soul-other { font-size: 14px; color: var(--muted-foreground); }
+.soul-arc {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 12px; font-size: 12.5px; color: var(--muted-foreground);
+}
+.soul-arc-label {
+  padding: 1px 7px; border-radius: 999px; background: var(--wash);
+  font-size: 11.5px; color: var(--muted-foreground);
+}
+.soul-arc-step { display: inline-flex; align-items: center; gap: 5px; }
+.soul-arc-step i { font-style: normal; opacity: .55; }
+.soul-arc-step b { font-weight: 450; }
+.soul-arc-step[data-current] b {
+  font-weight: 600; color: var(--soul-ink);
+  padding: 1px 8px; border-radius: 999px;
+  background: hsl(var(--soul-hue) 68% 72% / .18);
+}
 .profile-main .soul-links { padding: 6px 20px; border-top: 1px solid var(--border); margin-top: 0; gap: 4px 16px; }
 .profile-main .soul-links button { gap: 6px; min-height: 36px; }
 .profile-main .soul-links button.soul-try { background: transparent; color: var(--primary); box-shadow: none; padding: 0; }

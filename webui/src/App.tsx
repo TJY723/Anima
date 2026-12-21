@@ -30,7 +30,6 @@ const Recall = lazy(() => import("./pages/Recall"));
 const Timeline = lazy(() => import("./pages/Timeline"));
 const Dream = lazy(() => import("./pages/Dream"));
 const General = lazy(() => import("./pages/General"));
-const Settings = lazy(() => import("./pages/Settings"));
 const Connect = lazy(() => import("./pages/Connect"));
 const Knowledge = lazy(() => import("./pages/Knowledge"));
 const People = lazy(() => import("./pages/People"));
@@ -124,17 +123,17 @@ function SystemTools() {
 
 function SystemMenu() {
   const { overview, route, go } = useApp();
-  const active = route.page === "general" ? "page" : undefined;
+  const active = route.page === "general" || route.page === "settings" ? "page" : undefined;
   const gear = <><Cog/>{overview.stats.conflict_candidates > 0 && <i className="alert-dot"/>}</>;
   return <>
-    <button className="nav-general" aria-current={active} aria-label="通用设置" title="系统设置"
+    <button className="nav-general" aria-current={active} aria-label="系统设置" title="系统设置"
       onClick={() => go("general")}>{gear}</button>
     <DropdownMenu>
       <DropdownMenuTrigger className="mobile-settings" aria-label="更多" title="系统设置">{gear}</DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>系统设置</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => go("general")}><Cog/>通用设置<span className="text-xs text-muted-foreground" aria-hidden>与工具</span></DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => go("settings")}><Settings2/>模型与备份设置</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go("general")}><Cog/>常规与外观</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go("settings")}><Settings2/>模型与备份</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => go("setup")}><Flame/>新手引导</DropdownMenuItem>
         <DropdownMenuSeparator/>
         <DropdownMenuItem onSelect={() => void lockSession()}><LockKeyhole/>锁定当前窗口</DropdownMenuItem>
@@ -316,8 +315,8 @@ export default function App() {
     case "recall": body = <Recall />; break;
     case "timeline": body = <Timeline />; break;
     case "import": body = <Import />; break;
-    case "general": body = <General><SystemTools/></General>; break;
-    case "settings": body = <Settings />; break;
+    case "general": body = <General initialTab="general"><SystemTools/></General>; break;
+    case "settings": body = <General initialTab="models"><SystemTools/></General>; break;
     default: body = (
       <div className="mx-auto max-w-[680px] px-5 pt-16 text-center">
         <h1 className="text-[24px] font-light">没有这个页面</h1>

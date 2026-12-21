@@ -5,7 +5,7 @@ import { useApp } from "../store";
 import { presentState, visibleInsights } from "../lib/present";
 import { SoulFlame } from "./SoulFlame";
 import { auraFor } from "../lib/aura";
-import { dispositions } from "../lib/feelings";
+import { arcPoints, dispositions } from "../lib/feelings";
 import { useResponsePreview } from "./FeelingJournal";
 import type { Relationship } from "./RelationshipPanel";
 import { bondPercent, moodLabel, profileParts } from "../lib/soulHome";
@@ -89,6 +89,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
     balanced: "跟着你的语气和节奏聊。"
   }[f.disposition];
   const attitude = data.manual.attitude ?? data.automatic.attitude;
+  const arc = f.enabled ? arcPoints(f) : [];
   const showBond = f.enabled && parts?.affect;
   const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
   const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
@@ -114,6 +115,17 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
             <h1>{moodLabel(f.mood)}</h1>
             {(lead || f.reason || f.current) && <p>{lead || summary}</p>}
             {others.slice(0,1).map(line => <p className="soul-other" key={line}>{line}</p>)}
+            {arc.length >= 2 && (
+              <div className="soul-arc" aria-label="近期心情变化">
+                <span className="soul-arc-label">近期</span>
+                {arc.map((pt, idx) => (
+                  <span key={`${pt.mood}-${idx}`} className="soul-arc-step" data-current={idx === arc.length - 1 || undefined}>
+                    {idx > 0 && <i aria-hidden="true">→</i>}
+                    <b>{moodLabel(pt.mood)}</b>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
         {aura.moving && <button type="button" className="soul-still" onClick={() => setStill(!still)}

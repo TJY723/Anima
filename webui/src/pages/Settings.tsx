@@ -26,7 +26,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   chat: "辅助对话",
 };
 
-export default function Settings() {
+export default function Settings({ embedded = false }: { embedded?: boolean }) {
   const { reload } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
@@ -131,17 +131,19 @@ export default function Settings() {
     }
   };
 
-  if (!cfg) return <Page title="设置与备份">
-    {act.error && <Recovery />}
-    <ErrorNote error={act.error} />
-    {act.error ? <Button variant="outline" onClick={() => void load()}>重新加载模型设置</Button> : <Loading />}
-  </Page>;
+  if (!cfg) {
+    const emptyBody = (
+      <>
+        {act.error && <Recovery />}
+        <ErrorNote error={act.error} />
+        {act.error ? <Button variant="outline" onClick={() => void load()}>重新加载模型设置</Button> : <Loading />}
+      </>
+    );
+    return embedded ? <div className="space-y-4">{emptyBody}</div> : <Page title="设置与备份">{emptyBody}</Page>;
+  }
 
-  return (
-    <Page
-      title="模型与备份设置"
-      desc="保管你的记忆库，选择整理模型，查看用量和外发记录。模型密钥单独保存在本机，不随备份导出。"
-    >
+  const content = (
+    <>
       <ErrorNote error={act.error} />
 
       {/* 0. Data Sovereignty & Full Backup + Cost Control Strip */}
@@ -505,6 +507,16 @@ export default function Settings() {
           </table>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) return <div>{content}</div>;
+  return (
+    <Page
+      title="模型与备份设置"
+      desc="保管你的记忆库，选择整理模型，查看用量和外发记录。模型密钥单独保存在本机，不随备份导出。"
+    >
+      {content}
     </Page>
   );
 }

@@ -209,12 +209,12 @@ export function Memoirs({path, paused, revision, read, settings, onCount, initia
       </div>
       <div className="archive-tools">
         <button className="memoir-learning" data-paused={paused} title="打开相处设置" onClick={settings}>{paused ? "已暂停学习" : "私聊学习中"}</button>
-        <span>{singles>0 && singles+" 条线索待成篇"}</span>
+        <span>{singles>0 && singles+" 条待成篇线索"}</span>
         <button aria-label="刷新回忆" title="刷新回忆" disabled={loading} onClick={()=>moveTo({...latest.current})}><RefreshCw/></button>
       </div>
       <div ref={list} className="archive-list">
         {filtered.map(ch=><button key={ch.id} className="archive-item" aria-current={current===ch} onClick={()=>open(ch.id)}>
-          <span className="archive-stamp">{ch.count===1 ? "线索" : ch.count+" 条片段"}<time>{ch.end ? fmtTime(ch.end,false) : "时间不详"}</time></span>
+          <span className="archive-stamp">{ch.count===1 ? "待成篇线索" : ch.count+" 条片段"}<time>{ch.end ? fmtTime(ch.end,false) : "时间不详"}</time></span>
           <strong>{ch.title}</strong><span className="archive-excerpt">{ch.preview}</span>
         </button>)}
         {error && <p role="alert">{error}</p>}

@@ -31,6 +31,11 @@
 .writer-meta svg, .writer-credit svg { width: 13px; height: 13px; }
 .writer-meta [data-active=true] { color: var(--primary); }
 .writer-meta [data-active=true]::before { content: ""; border-radius: 50%; background: currentColor; width: 5px; height: 5px; }
+.writer-metaphor-pill {
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 550;
+  background: var(--tag-yellow); color: var(--tag-yellow-fg);
+}
+.writer-metaphor-pill:hover { filter: brightness(.96); }
 .writer-row { margin-top: 18px; color: var(--muted-foreground); gap: 5px; font-size: 13px; }
 .writer-row:empty { display: none; }
 .writer-row button { min-height: 34px; border-radius: 9px; padding: 4px 9px; }

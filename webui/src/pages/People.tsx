@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type SimulateResult } from "../api";
 import { Empty, ErrorNote, Loading, Page, Tag, useAction } from "../bits";
@@ -99,13 +100,17 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
             {person.is_owner && <Tag color="green">本人</Tag>}
             <Button size="sm" variant="ghost" onClick={() => open("rename")}><Pencil />改备注</Button>
           </div>
-          {soul && <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          {soul && <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
             <span className="shrink-0">伙伴视角</span>
-            <select className={cn(selectStyle, "min-w-0 max-w-56 flex-1 font-medium text-foreground")} aria-label="选择伙伴"
-              value={soul.id} onChange={e => select(person.id, e.target.value)}>
-              {souls.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>}
+            <Select value={soul.id} onValueChange={v => select(person.id, v)}>
+              <SelectTrigger aria-label="选择伙伴" className="h-9 min-w-[150px] max-w-56 bg-card font-medium text-foreground">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {souls.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>}
         </div>
         {soul && <PairMemory key={person.id + soul.id} person={person.name} soul={soul.name}
           chat={person.is_owner ? () => go("home/" + soul.id + "/playground") : undefined}

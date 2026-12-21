@@ -31,6 +31,7 @@ function BookLink({ id, revision }: { id: string; revision: string }) {
 export function RecentNotes({ soul, revision = "" }: { soul?: SoulProfile; revision?: string }) {
   const { mems, overview, go, setPeek, setCreating } = useApp();
   const notes = useMemo(() => personalMemories(mems, soul, overview.global_namespace_id), [mems, soul, overview]);
+  const simple = soul ? profileParts(soul.modules).simple : false;
   return <article className="profile-notes">
     <h2><BookOpen/>{soul ? "专属记忆" : "关于我"}
       <button onClick={() => go(soul ? "shared/" + soul.id + "/notes" : "shared")}>全部 {notes.length} 条<ChevronRight/></button>
@@ -50,7 +51,7 @@ export function RecentNotes({ soul, revision = "" }: { soul?: SoulProfile; revis
         <button onClick={() => setCreating(true)}>记第一件事<ArrowRight/></button>
       </div>}
     </div>
-    {soul && <BookLink key={soul.id} id={soul.id} revision={[revision, notes.length, notes[0]?.updated_at].join("/")}/>}
+    {soul && !simple && <BookLink key={soul.id} id={soul.id} revision={[revision, notes.length, notes[0]?.updated_at].join("/")}/>}
   </article>;
 }
 

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { deadline, localDate } from "@/lib/deadlines";
 import { api } from "../api";
@@ -85,13 +86,18 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
           </div>
           <Button variant="ghost" size="icon-sm" aria-label="刷新项目" title="刷新项目" onClick={() => void refresh()}><RefreshCw /></Button>
         </div>
-        <label className="flex items-center gap-3 text-sm md:hidden">
+        <div className="flex items-center gap-3 text-sm md:hidden">
           <span className="shrink-0 text-muted-foreground">切换项目</span>
-          <select value={selected?.id ?? ""} className={selectStyle} onChange={e => pick(projects.get(e.target.value))}>
-            <option value="">全部项目</option>
-            {all.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-          </select>
-        </label>
+          <Select value={selected?.id ?? "__all__"} onValueChange={v => pick(v === "__all__" ? undefined : projects.get(v))}>
+            <SelectTrigger aria-label="切换项目" className="h-9 flex-1 bg-card text-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">全部项目</SelectItem>
+              {all.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <div className="hidden gap-1 overflow-auto md:flex md:max-h-[66vh] md:flex-col">
           {[undefined, ...all].map(p => <button key={p?.id ?? "all"} aria-pressed={selected === p} onClick={() => pick(p)}
             className={cn("flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-sm",

@@ -24,19 +24,28 @@
   }
 }
 .archive-head h1 { font: 620 26px/1.3 var(--font-sans); }
-.archive-tabs { gap: 4px 21px; flex-wrap: wrap; margin-bottom: 14px; }
-.archive-tabs button {
-  min-height: 40px; font-size: 14px; font-weight: 500; padding: 4px 2px;
-  border-bottom: 2px solid transparent; color: var(--muted-foreground);
+.archive-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 14px; }
+.archive-mode-bar {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+  border-radius: 13px; background: var(--card); border: 1px solid var(--border);
 }
-.archive-tabs button span { font-size: 12px; font-weight: 450; }
-.archive-tabs button:hover { color: var(--primary); }
-.archive-tabs button:nth-child(2) { position: relative; }
-.archive-tabs button:nth-child(2)::before {
-  content: ""; position: absolute; left: -11px; height: 14px; border-left: 1px solid var(--input);
+.archive-mode-bar button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  padding: 5px 14px; border-radius: 9px; font-size: 14px; font-weight: 500;
+  color: var(--muted-foreground); transition: background-color .15s, color .15s;
 }
-.archive-tabs button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); font-weight: 650; }
-.archive-tabs button[aria-pressed=true] span { color: var(--lilac); }
+.archive-mode-bar button span { font-size: 12px; opacity: .82; }
+.archive-mode-bar button:hover { color: var(--foreground); }
+.archive-mode-bar button[aria-pressed=true] { background: var(--selection); color: var(--primary); font-weight: 620; }
+.archive-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.archive-subtabs button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px;
+  padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  color: var(--muted-foreground); background: transparent; transition: background-color .15s, color .15s;
+}
+.archive-subtabs button span { font-size: 11.5px; opacity: .75; }
+.archive-subtabs button:hover { background: var(--wash); color: var(--foreground); }
+.archive-subtabs button[aria-pressed=true] { background: var(--card); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 24, 33, .08); font-weight: 600; }
 .archive-pages {
   display: grid;
   grid-template-columns: minmax(295px, 32%) minmax(0,1fr);
@@ -127,7 +136,7 @@
   .archive-search { margin: 11px 12px 0; }
   .archive-tools { padding-block: 4px; }
   .personal-archive[data-reading=false] .archive-reader { display: none; }
-  .personal-archive[data-reading=true] :is(.archive-index,.archive-head,.archive-tabs) { display: none; }
+  .personal-archive[data-reading=true] :is(.archive-index,.archive-head,.archive-nav) { display: none; }
   .personal-archive[data-reading=true] .archive-pages { height: max(350px, calc(100dvh - 150px)); }
   .archive-reader .archive-bar button.archive-back { display: flex; flex: none; gap: 2px; }
   .archive-bar { padding: 8px 11px; gap: 6px; font-size: 12px; }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, ChevronDown, ChevronLeft, ChevronRight, Feather, HeartHandshake, LockKeyhole, PencilLine, Pin, Search, Settings2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, BookOpen, ChevronLeft, ChevronRight, Feather, HeartHandshake, LockKeyhole, PencilLine, Pin, Search, Settings2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApp } from "../store";
 import { api, type Memory } from "../api";
 import { EPISTEMIC, KIND, TEMPORAL, fmtTime, kindLabel, platformLabel } from "../labels";
@@ -19,7 +20,7 @@ type Props = {
 };
 
 const chapters: Record<Chapter,string> = {
-  all: "零散记忆", notes: "专属记忆", insights: "默契", plans: "约定", stories: "经历", about: "关于我",
+  all: "全部", notes: "专属记忆", insights: "默契", plans: "约定", stories: "经历", about: "关于我",
 };
 
 function useMoments(data?: Relationship, path?: string) {
@@ -236,14 +237,28 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
         </Button>
       </div>
     </header>
-    {soul && <nav className="archive-tabs" aria-label="档案分类">
-      {path && data && <button aria-pressed={inBook} onClick={()=>{memoir(true);reset();}}><BookMarked/>长篇回忆{total!==undefined && <span>{total} 篇</span>}</button>}
-      {(Object.keys(chapters) as Chapter[]).filter(c => c !== "about" || soul.share_global).map(c =>
-        <button key={c} aria-pressed={!inBook && chapter===c} onClick={() => {memoir(false);pick(c);filter("");if (about !== (c === "about")) search("");reset();}}>
-          {c === "about" && <LockKeyhole/>}{chapters[c]}
-          <span>{c==="all" && "全部 "}{counts[c]}{history.page.more && ["all","plans","stories"].includes(c) ? "+" : ""} 条</span>
-        </button>)}
-    </nav>}
+    {soul && <div className="archive-nav">
+      <div className="archive-mode-bar" role="tablist" aria-label="浏览方式">
+        <button type="button" role="tab" aria-selected={!inBook} aria-pressed={!inBook} onClick={() => { memoir(false); reset(); }}>
+          <BookOpen/>日常记录<span>{counts.all}{history.page.more ? "+" : ""} 条</span>
+        </button>
+        {path && data && (
+          <button type="button" role="tab" aria-selected={inBook} aria-pressed={inBook} onClick={() => { memoir(true); reset(); }}>
+            <BookMarked/>长篇回忆{total !== undefined && <span>{total} 篇</span>}
+          </button>
+        )}
+      </div>
+      {!inBook && (
+        <nav className="archive-subtabs" aria-label="日常记录分类">
+          {(Object.keys(chapters) as Chapter[]).filter(c => c !== "about" || soul.share_global).map(c => (
+            <button key={c} type="button" aria-pressed={chapter === c} onClick={() => { pick(c); filter(""); if (about !== (c === "about")) search(""); reset(); }}>
+              {c === "about" && <LockKeyhole/>}{chapters[c]}
+              <span>{counts[c]}{history.page.more && ["all","plans","stories"].includes(c) ? "+" : ""}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>}
     {inBook && storiesPath && data ? <Memoirs initialTopic={topic} key={storiesPath} path={storiesPath} paused={data.paused}
       revision={revision} onCount={countChapters}
       read={read} settings={()=>configure(true)}/> : <div className="archive-pages">
@@ -254,19 +269,27 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
           {query && <button aria-label="清空搜索" onClick={()=>{search("");reset();}}><X/></button>}
         </div>
         <div className="archive-tools">
-          {["all","notes","about"].includes(chapter) && <label className="archive-filter">
-            <select value={kind} aria-label="记忆类型" onChange={e=>{filter(e.target.value); reset();}}>
-              <option value="">全部类型</option><option value="pinned">常驻</option>
-              {[...new Set(notes.map(n=>n.kind))].map(k=><option key={k} value={k}>{kindLabel(k)}</option>)}
-            </select>
-            <ChevronDown/>
-          </label>}
-          <label className="archive-filter">
-            <select value={oldest ? "old" : "new"} aria-label="时间顺序" onChange={e=>{sort(e.target.value==="old");reset();}}>
-              <option value="new">从新到旧</option><option value="old">从旧到新</option>
-            </select>
-            <ChevronDown/>
-          </label>
+          {["all","notes","about"].includes(chapter) && (
+            <Select value={kind || "__all__"} onValueChange={v => { filter(v === "__all__" ? "" : v); reset(); }}>
+              <SelectTrigger size="sm" aria-label="记忆类型" className="h-8 min-w-[104px] bg-card text-[12.5px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部类型</SelectItem>
+                <SelectItem value="pinned">常驻</SelectItem>
+                {[...new Set(notes.map(n=>n.kind))].map(k=><SelectItem key={k} value={k}>{kindLabel(k)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          <Select value={oldest ? "old" : "new"} onValueChange={v => { sort(v === "old"); reset(); }}>
+            <SelectTrigger size="sm" aria-label="时间顺序" className="h-8 min-w-[104px] bg-card text-[12.5px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="new">从新到旧</SelectItem>
+              <SelectItem value="old">从旧到新</SelectItem>
+            </SelectContent>
+          </Select>
           <span role="status">{rows.length}{hasOlder && "+"} 条</span>
         </div>
         <div ref={list} className="archive-list">

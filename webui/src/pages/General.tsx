@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AppWindow, Bot, LockKeyhole, ChevronRight, DatabaseBackup, Feather, Monitor, MoonStar, Palette, PlugZap, Power, RotateCw,
-  Sun, Waypoints, type LucideIcon,
+  SlidersHorizontal, Sun, Waypoints, Wrench, type LucideIcon,
 } from "lucide-react";
 import { lockSession } from "../access";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote, Loading, Page } from "../bits";
 import { startupChoice, type GeneralSettings, type StartupMode } from "../lib/general";
 import { useApp } from "../store";
 import "./general.css";
+
+const SettingsPanel = lazy(() => import("./Settings"));
+type SettingsTab = "general" | "models" | "tools";
 
 const hosts = { windows: "Windows 常用版", preview: "独立试用", source: "本地服务", server: "服务器版" };
 const notes = {
@@ -95,12 +99,16 @@ function Connections({ host, connections: c }: GeneralSettings) {
   </Section>;
 }
 
-export default function General({ children }: { children: ReactNode }) {
+export default function General({ initialTab = "general", children }: { initialTab?: SettingsTab; children?: ReactNode }) {
+  const { overview } = useApp();
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [info, setInfo] = useState<GeneralSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [checked, setChecked] = useState("");
   const running = useRef(false);
+
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
 
   const refresh = useCallback(async () => {
     if (running.current) return;
@@ -139,41 +147,88 @@ export default function General({ children }: { children: ReactNode }) {
     }
   }
 
-  return <Page title="通用设置" actions={<div className="general-refresh">
-    {checked && !error && <small>上次检查 {checked}</small>}
-    <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>
-      <RotateCw aria-hidden="true"/>{busy ? "同步中" : "刷新状态"}
-    </Button>
-  </div>}>
-    <ErrorNote error={error}/>
-    {!info && !error && <Loading>正在读取运行状态…</Loading>}
-    <div className="general-layout">
-      <div>
-        {info && <section className="general-runtime" aria-label="运行和启动">
-          <div className="general-status">
-            <div><small>ANIMA　/　{hosts[info.host]}　v{info.version}</small>
-              <h2><i data-stale={!!error}/>{error ? "请重新核对状态" : info.host === "server" ? "服务器运行中" : "本地服务运行中"}</h2>
-              <p>{notes[info.host]}</p>
-            </div>
-            <img src="/anima.svg" alt=""/>
-          </div>
-          {info.host === "windows" && <div className="general-startup">
-            <h2><Power aria-hidden="true"/>启动偏好</h2>
-            <Startup value={info.startup} busy={busy || !!error} change={change}/>
-          </div>}
-        </section>}
-        <Appearance/>
-      </div>
-      <div>
-        {info && !error && <Connections {...info}/>}
-        <Section title="常用入口" icon={AppWindow}>
-          <Row icon={DatabaseBackup} title="模型与备份设置" to="settings"/>
-          <Row icon={MoonStar} title="自动整理" to="dream"/>
-          <Row icon={Feather} title="新手引导" to="setup"/>
-          <button className="general-link" onClick={() => void lockSession()}><LockKeyhole/>锁定当前窗口</button>
-        </Section>
-      </div>
+  const conflicts = overview?.stats?.conflict_candidates ?? 0;
+
+  return <Page
+    title="系统设置"
+    desc="在这里统一管理外观与启动、大模型与费用、整库备份恢复及系统工具。"
+    actions={tab === "general" ? <div className="general-refresh">
+      {checked && !error && <small>上次检查 {checked}</small>}
+      <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>
+        <RotateCw aria-hidden="true"/>{busy ? "同步中" : "刷新状态"}
+      </Button>
+    </div> : undefined}
+  >
+    <div className="mb-6 inline-flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1" role="tablist" aria-label="系统设置分类">
+      {[
+        { id: "general" as const, label: "常规与外观", Icon: SlidersHorizontal },
+        { id: "models" as const, label: "模型与备份", Icon: DatabaseBackup },
+        { id: "tools" as const, label: "更多工具", Icon: Wrench, badge: conflicts > 0 ? conflicts : undefined },
+      ].map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={tab === t.id}
+          onClick={() => setTab(t.id)}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-[14px] font-medium transition-colors",
+            tab === t.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <t.Icon className="size-4" aria-hidden="true" />
+          <span>{t.label}</span>
+          {t.badge !== undefined && (
+            <span className="rounded-full bg-[#f0b45c]/20 px-1.5 text-[11px] text-[#9c621b] dark:text-[#f0b45c]">{t.badge}</span>
+          )}
+        </button>
+      ))}
     </div>
-    {children}
+
+    {tab === "general" && <>
+      <ErrorNote error={error}/>
+      {!info && !error && <Loading>正在读取运行状态…</Loading>}
+      <div className="general-layout">
+        <div>
+          {info && <section className="general-runtime" aria-label="运行和启动">
+            <div className="general-status">
+              <div><small>ANIMA　/　{hosts[info.host]}　v{info.version}</small>
+                <h2><i data-stale={!!error}/>{error ? "请重新核对状态" : info.host === "server" ? "服务器运行中" : "本地服务运行中"}</h2>
+                <p>{notes[info.host]}</p>
+              </div>
+              <img src="/anima.svg" alt=""/>
+            </div>
+            {info.host === "windows" && <div className="general-startup">
+              <h2><Power aria-hidden="true"/>启动偏好</h2>
+              <Startup value={info.startup} busy={busy || !!error} change={change}/>
+            </div>}
+          </section>}
+          <Appearance/>
+        </div>
+        <div>
+          {info && !error && <Connections {...info}/>}
+          <Section title="快捷入口" icon={AppWindow}>
+            <button className="general-link" onClick={() => setTab("models")}>
+              <DatabaseBackup aria-hidden="true"/><span>模型接口与整库备份</span><ChevronRight aria-hidden="true"/>
+            </button>
+            <Row icon={MoonStar} title="自动整理" hint={conflicts > 0 ? conflicts + " 待确认" : undefined} to="dream"/>
+            <Row icon={Feather} title="新手引导" to="setup"/>
+            <button className="general-link" onClick={() => void lockSession()}><LockKeyhole/><span>锁定当前窗口</span></button>
+          </Section>
+        </div>
+      </div>
+    </>}
+
+    {tab === "models" && (
+      <Suspense fallback={<Loading>正在加载模型与备份设置…</Loading>}>
+        <SettingsPanel embedded />
+      </Suspense>
+    )}
+
+    {tab === "tools" && (
+      <div className="rounded-2xl border bg-card p-5 shadow-xs">
+        {children}
+      </div>
+    )}
   </Page>;
 }

@@ -133,6 +133,15 @@ export function StoryWriter({path,topic,offset,rows,children,inspect,changed,rev
         <time>{period}</time>
         <span><LockKeyhole/>仅自己可见</span>
         {plan && <span data-active={plan.automatic && !paused}>{state}</span>}
+        {reading && draft.metaphors.length > 0 && (
+          <button
+            type="button"
+            className="writer-metaphor-pill"
+            onClick={() => document.querySelector(".writer-meanings")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          >
+            {draft.metaphors.length} 处说法待核对
+          </button>
+        )}
       </div>
       <div className="writer-row">
         {draft && <div className="writer-switch">
@@ -140,7 +149,7 @@ export function StoryWriter({path,topic,offset,rows,children,inspect,changed,rev
           <button aria-pressed={local} onClick={()=>timeline(true)}>原始片段</button>
         </div>}
         {toggleFlow && <button className="writer-flow" aria-pressed={flow} onClick={toggleFlow}>
-          {flow ? <><Quote/>逐段核对</> : <><BookOpen/>连读</>}
+          {flow ? <><Quote/>显示出处</> : <><BookOpen/>纯阅读</>}
         </button>}
         {plan && <button className="writer-open" data-primary={!settings}
           onClick={()=>{report("");dialog(true);confirmDiscard(false);}}>
@@ -151,16 +160,25 @@ export function StoryWriter({path,topic,offset,rows,children,inspect,changed,rev
     {!open && error && <button role="alert" onClick={()=>{changed();bump(v=>v+1);}}>{error}<RefreshCw/>重试</button>}
     {plan?.notice && <p className="writer-warning">{plan.notice}</p>}
     {reading ? <section className="writer-text" aria-label="灵魂写下的回忆">
-      {draft.paragraphs.map((p,i)=><div className="writer-paragraph" key={i}>
-        <p>{p.text}</p>
-        <button onClick={()=>inspect(p.sources.map(n=>rows[n-1]))}><Quote/>核对原话 · {p.sources.length} 条</button>
-      </div>)}
+      {draft.paragraphs.map((p,i)=>{
+        const linked = p.sources.map(n=>rows[n-1]).filter((x): x is Passage => Boolean(x));
+        return <div className="writer-paragraph" key={i}>
+          <p>{p.text}</p>
+          {linked.length > 0 && (
+            <button onClick={()=>inspect(linked)}><Quote/>核对原话 · {linked.length} 条</button>
+          )}
+        </div>;
+      })}
       <small className="writer-credit"><Sparkles/>模型撰写 · {draft.model} · <time>{fmtTime(draft.at,false)}</time></small>
       {draft.metaphors.length>0 && <div className="writer-meanings">
         <h3>可能的意思 · 待你核对</h3>
-        {draft.metaphors.map((m,i)=><button key={i} onClick={()=>inspect([rows[m.source-1]],m.phrase)}>
-          <span>「{m.phrase}」{m.meaning}</span><span>核对与纠正</span>
-        </button>)}
+        {draft.metaphors.map((m,i)=>{
+          const src = rows[m.source-1];
+          if (!src) return null;
+          return <button key={i} onClick={()=>inspect([src],m.phrase)}>
+            <span>「{m.phrase}」{m.meaning}</span><span>核对与纠正</span>
+          </button>;
+        })}
       </div>}
     </section> : children}
     {plan && <Dialog open={open} onOpenChange={value=>{if(!busy)dialog(value);}}>

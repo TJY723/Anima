@@ -6,7 +6,7 @@
   overflow-wrap: anywhere;
 }
 .dark .soul-home { --soul-ink: hsl(var(--soul-hue) 85% 81%); }
-.soul-moment, .soul-columns article {
+.soul-moment, .soul-home article {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 22px;
@@ -35,9 +35,9 @@
 .soul-now h1 em { font-style: normal; color: var(--soul-ink); font-size: .84em; }
 .soul-now h1 em::before { content: "·"; margin-right: .45em; color: var(--soul-light); }
 .soul-now-text > p { font-size: 16px; }
-.soul-stance, .soul-links, .soul-examples, .soul-retention { display: flex; align-items: center; flex-wrap: wrap; }
-.soul-stance { gap: 3px 12px; font-size: 14px; color: var(--muted-foreground); margin-top: 6px; }
-.soul-stance b { font-weight: 500; color: var(--soul-ink); }
+.soul-links, .soul-examples { display: flex; align-items: center; flex-wrap: wrap; }
+
+
 .soul-links { gap: 2px 22px; margin-top: 12px; }
 .soul-home button, .soul-shortcuts button, .soul-home summary, .soul-recent summary {
   display: inline-flex;
@@ -59,39 +59,58 @@
 }
 .soul-aura svg { position: relative; width: 105%; max-height: 214px; }
 .soul-aura img { width: 36%; max-width: 132px; filter: drop-shadow(0 10px 18px #3955ac38); }
-.soul-track { position: relative; padding: 10px 4% 16px; border-top: 1px solid var(--border); background: var(--card); font-size: 14px; }
-.soul-track ol { display: flex; margin: 9px 5px 0; }
-.soul-track li { flex: 1; position: relative; display: grid; justify-items: start; gap: 2px; }
-.soul-track li:not(:last-child)::after {
-  content: ""; position: absolute; left: 17px; right: 7px; height: 1px; top: 5px;
-  background: linear-gradient(90deg, var(--border), color-mix(in srgb,var(--soul-light) 60%,var(--border)));
+.soul-facets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  position: relative;
+  background: var(--card);
+  padding: 17px 4% 22px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
 }
-.soul-track li:last-child { flex: none; color: var(--soul-ink); }
-.soul-track i {
-  width: 10px; height: 10px; border: 2px solid var(--soul-light);
-  background: var(--card); border-radius: 50%; margin-bottom: 3px;
+.soul-facets > div { padding-inline: clamp(15px,2vw,32px); }
+.soul-facets > div:first-child { padding-left: 0; }
+.soul-facets > div:last-child { padding-right: 0; }
+.soul-facets > div + div { border-left: 1px solid var(--border); }
+.soul-facets dt, .soul-impression {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 14px;
+  min-height: 35px;
 }
-.soul-track li:last-child i { background: var(--soul-light); box-shadow: 0 0 0 5px var(--wash); }
-.soul-track time, .soul-track li span, .soul-track p, .soul-bonding, .soul-home .soul-note {
-  font-size: 12px; color: var(--muted-foreground);
-}
-.soul-columns { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 16px; margin-top: 16px; }
-.soul-columns article { padding: 19px 25px; }
-.soul-columns h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; min-height: 34px; margin-bottom: 9px; }
-.soul-columns h2 > svg { width: 19px; color: var(--soul-ink); }
-.soul-columns h2 button, .soul-columns h2 small { margin-left: auto; }
-.soul-columns h2 small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.soul-facets dt button { justify-content: center; width: 36px; border-radius: 10px; }
+.soul-facets dt button:hover { background: var(--wash); }
+.soul-facets dd { margin-top: 3px; }
+.soul-facets b, .soul-insight b { font-weight: 500; color: var(--soul-ink); }
+.soul-quiet, .soul-note, .soul-insight small { color: var(--muted-foreground); }
+.soul-note { font-size: 13px; }
+.soul-distance { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 4px 0 15px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.soul-distance dt { color: var(--muted-foreground); font-size: 12px; }
+.soul-distance dd { color: var(--soul-ink); font-size: 16px; margin-top: 2px; }
+.soul-insight { display: flex; gap: 14px; align-items: baseline; font-size: 14px; padding: 5px 0; }
+.soul-insight > span { color: var(--muted-foreground); flex: none; font-size: 13px; }
+.soul-insight small { font-size: 11.5px; margin-left: 7px; white-space: nowrap; }
+.soul-choice { margin-top: 16px; }
+.soul-response .soul-method { color: var(--foreground); }
+.soul-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 16px; margin-top: 16px; }
+.soul-home article { padding: 19px 25px; }
+.soul-home h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; min-height: 34px; margin-bottom: 9px; }
+.soul-home h2 > svg { width: 19px; color: var(--soul-ink); }
+.soul-home h2 button, .soul-home h2 small { margin-left: auto; }
+.soul-home h2 small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
 .soul-examples { gap: 6px; margin: 9px 0 14px; }
 .soul-examples button { border-radius: 9px; padding: 2px 9px; min-height: 30px; font-size: 12px; background: var(--wash); }
 .soul-examples button[aria-pressed=true] { background: var(--primary); color: var(--primary-foreground); }
 .soul-response { border-left: 2px solid var(--soul-light); padding-left: 15px; font-size: 14px; }
-.soul-response strong, .soul-retention span { color: var(--soul-ink); font-size: 12px; font-weight: 500; }
+.soul-response strong { color: var(--soul-ink); font-size: 12px; font-weight: 500; }
 .soul-response blockquote { font-size: 18px; margin-block: 5px; }
 .soul-response p, .soul-bond > p { font-size: 14px; margin-top: 4px; }
 .soul-response p { color: var(--muted-foreground); }
 .soul-response summary::after, .soul-recent summary::after { content: "＋"; }
 .soul-response details[open] summary::after, .soul-recent[open] summary::after { content: "－"; }
-.soul-retention { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px; gap: 9px; font-size: 14px; }
+
 .soul-understand { margin-top: 10px; }
 .soul-shortcuts { display: flex; gap: 12px; margin-top: 16px; }
 .soul-shortcuts button { flex: 1; padding: 13px 19px; background: var(--card); border-radius: 13px; border: 1px solid var(--border); }
@@ -103,6 +122,12 @@
   .soul-columns { grid-template-columns: minmax(0,1fr); }
   .soul-now { grid-template-columns: minmax(0,2fr) minmax(0,1fr); }
 }
+@media(max-width: 710px) {
+  .soul-facets { grid-template-columns: minmax(0,1fr); gap: 10px; padding: 12px 18px 18px; }
+  .soul-facets > div { padding: 0; }
+  .soul-facets > div + div { border: none; border-top: 1px solid var(--border); padding-top: 6px; }
+  .soul-facets dd { margin-top: 0; }
+}
 @media(max-width: 600px) {
   .soul-now { display: block; position: relative; padding: 20px 18px 12px; }
   .soul-now-text { position: relative; }
@@ -111,39 +136,19 @@
   .soul-now-text > p { font-size: 15px; margin-top: 15px; }
   .soul-aura { position: absolute; width: 32%; right: 1%; top: 10px; }
   .soul-links { gap: 0 14px; }
-  .soul-track { padding: 10px 18px 15px; }
-  .soul-track li { font-size: 13px; }
-  .soul-track time { font-size: 11px; }
-  .soul-columns article { padding: 15px 16px; }
-  .soul-columns h2 { font-size: 16px; }
-  .soul-columns input { font-size: 16px; min-height: 40px; }
+
+
+
+  .soul-home article { padding: 15px 16px; }
+  .soul-home h2 { font-size: 16px; }
+  .soul-home input { font-size: 16px; min-height: 40px; }
   .soul-home button, .soul-home summary { min-height: 39px; }
   .soul-shortcuts { gap: 5px; }
   .soul-shortcuts button { justify-content: center; padding: 12px 3px; }
   .soul-shortcuts button svg:last-child { display: none; }
 }
 @media(max-width: 360px) {
-  .soul-columns h2 small { font-size: 10px; }
+  .soul-home h2 small { font-size: 10px; }
   .soul-links { gap: 0 8px; }
   .soul-links button { font-size: 12px; gap: 3px; }
 }
-
-.soul-track button.past-mood {
-  font: inherit;
-  font-weight: 600;
-  min-height: 0;
-  padding: 7px 6px;
-  margin: -7px -6px;
-}
-.soul-track button.past-mood[aria-pressed=true] { text-decoration: underline; text-underline-offset: 3px; }
-.soul-history-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  font-size: 13px;
-  border-top: 1px solid var(--border);
-  padding-top: 11px;
-  margin-top: 11px;
-  color: var(--muted-foreground);
-}
-.soul-response .soul-method { color: var(--foreground); }

@@ -24,7 +24,7 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 | 登录后自动连接本地记忆 | Windows 常用版点右上角「通用设置」，开启[登录自启与静默运行](docs/product/quick-start.md#startup)。默认关闭 |
 | 已经用 DeepSeek Harness | 在 DSH 的「添加插件」粘贴 `dsh-anima-memory-1.2.0.tgz` 的完整路径。[只用工作区小笔记，或接上一个角色](docs/adapters/dsh.md) |
 | 从普通私聊中学习用语和偏好 | 在「角色与记忆」下允许更新，首页「我们的默契」可以查看、暂停和纠正。[了解范围](docs/adapters/dsh.md#120-的工作区和默契) |
-| 看灵魂此刻的态度，试一句话 | 首页点心境轨迹回看经历，在「如果你现在说」里预览回应和处理办法。[了解判断和纠正](docs/product/quick-start.md#decisions) |
+| 看灵魂此刻的态度，试一句话 | 首页查看此刻的心情、态度与牵挂，点「试一句话」预览回应与处理办法。[了解判断和纠正](docs/product/quick-start.md#decisions) |
 | 在手机上让电脑助手接手项目 | 在常用版「连接应用 → 手机发任务」检查项目权限。使用自己的远程助手和 MCP。[接入说明](docs/product/quick-start.md#mobile) |
 | 让不同助手接着上次的事往下做 | 双击 `Anima-Setup-x64.exe`。[连接 DSH、Codex 或 Claude Code](docs/product/quick-start.md)，安装版已经带有 DSH 插件 |
 | 关机后仍需要记忆服务 | [单人服务器部署](docs/product/server.md)，选 Linux x86-64 离线包或源码包。桌面库与服务器库各自独立 |

@@ -1,8 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, Feather, History, MessagesSquare, PencilLine, Waves } from "lucide-react";
+import { ArrowUpRight, Feather, HeartHandshake, History, MessagesSquare, PencilLine, Waves } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { fmtRel, fmtTime } from "../labels";
-import { arcPoints, cardText, dispositions, pendingText, type Feelings } from "../lib/feelings";
+import { useApp } from "../store";
+import { presentState, visibleInsights } from "../lib/present";
+import { dispositions, type Feelings } from "../lib/feelings";
 import { useResponsePreview } from "./FeelingJournal";
 import type { Relationship } from "./RelationshipPanel";
 import "../soul-home.css";
@@ -39,44 +40,12 @@ function Aura({ state }: { state: Feelings }) {
   </div>;
 }
 
-function Trajectory({ state, journal }: { state: Feelings; journal: () => void }) {
-  const points = arcPoints(state);
-  const [time, setTime] = useState<string | null>(null);
-  const selected = points.slice(0, -1).find(p => p.at === time);
-  const source = selected && state.timeline.find(m => !m.ignored && !m.calibrated &&
-    m.at === time && m.mood === selected.mood);
-  const open = state.enabled && !state.locked;
-  return <div className="soul-track">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <strong>心境变化</strong>
-      <button onClick={journal}><History/>相处记录与修正<ArrowUpRight/></button>
-    </div>
-    {open && points.length > 1 ? <ol aria-label="最近的心境变化">
-      {points.map((point, index) => {
-        const now = index === points.length - 1;
-        return <li key={index} aria-current={now ? "step" : undefined}>
-          <i/>{now ? <strong>{point.mood}</strong> : <button type="button" className="past-mood"
-            aria-label={"回看" + point.mood} aria-pressed={time === point.at}
-            onClick={() => setTime(time === point.at ? null : point.at)}>{point.mood}</button>}
-          {now ? <span>此刻</span> : point.at && <time dateTime={point.at} title={fmtTime(point.at)}>{fmtRel(point.at)}</time>}
-        </li>;
-      })}
-    </ol> : <p>{!open ? cardText(state).body : state.last_at ? "最近一次变化在" + fmtTime(state.last_at) + "，感受会慢慢缓和。" :
-      "有了新的相处经历，就能在这里看到心境的变化。"}</p>}
-    {selected && <div className="soul-history-line">
-      <span>{selected.at && fmtTime(selected.at)} · {selected.mood}</span>
-      {source ? <span>{source.origin === "model" && !source.correction ? "当时的推测 · " : ""}{source.reason}</span>
-        : <button type="button" onClick={journal}>到相处记录中回看 →</button>}
-    </div>}
-  </div>;
-}
-
 function Decision({ data, path }: { data: Relationship; path: string }) {
   const [question, ask] = useState(examples[0]);
   const result = useResponsePreview(data, path, question, data.feelings.setting);
   const reply = result?.value;
   return <article className="soul-choice">
-    <h2><MessagesSquare/>如果你现在说<small>本地预览 · 不写入</small></h2>
+    <h2><MessagesSquare/>试一句话<small>本地预览 · 不写入</small></h2>
     <Input aria-label="预演一句话" maxLength={500} value={question} onChange={e => ask(e.target.value)}
       placeholder="输入一句你平时会说的话"/>
     <div className="soul-examples">
@@ -105,50 +74,96 @@ export function SoulHome({ data, path, soul, journal, edit, speak, inspect, chat
   const live = f.enabled && !f.locked;
   const tone = ["joy", "relief", "kept", "warm", "repair"].includes(f.current) ? 252 :
     ["care", "loss", "miss", "friction", "mixed"].includes(f.current) ? 210 : 229;
-  const state = cardText(f);
-  const attitude = data.manual.attitude ?? data.automatic.attitude;
+  const { currentSoul } = useApp();
+  const [experiment, setExperiment] = useState(false);
+  const profile = currentSoul && path.endsWith("/" + currentSoul.id) ? currentSoul : undefined;
+  const goal = profile?.will.enabled ? profile.will.goals.find(g => g.status === "active") : undefined;
+  const persona = profile?.modules.persona_facets ? profile.persona : undefined;
+  const { summary, concerns, intensity, stance } = presentState(f);
   const impression = data.manual.impression ?? data.automatic.impression;
-  const bonding = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自然" : "保持分寸";
-  const trust = f.trust >= .64 ? "愿意协作" : f.trust >= .5 ? "稳步了解" : "谨慎了解";
-  const summary = !live || f.inferred ? state.title :
-    f.current && f.pending?.cause !== f.current ? state.title : f.reason.replaceAll("对方", "你") || state.title;
-  const status = data.paused ? "学习已暂停" : !live || f.inferred ? state.status : !f.current && f.last_at ? "已缓和" : "";
-  const insight = data.insights.find(i => !i.excluded && (i.active || i.retention === "past"));
+  const insights = visibleInsights(data.insights);
+  const voice = data.voice;
+  const speaking = {
+    gentle: "说话温和，给你留出思考的时间。", frank: "有自己的判断，愿意直说理由。",
+    calm: "话不多，愿意听你慢慢讲。", playful: "语气轻快，合适时会开个小玩笑。",
+    balanced: "跟着你的语气和节奏聊。"
+  }[f.disposition];
+  const initiative = {
+    listen: "先听你说完，等你想讨论时再提建议。",
+    idea: "有合适的机会，会主动给你一个新思路。",
+    opinion: "有不同意见时，会说出自己的理由。",
+    auto: "愿意听听你的意思，再决定要不要提建议。"
+  }[voice.initiative];
+  const attitude = data.manual.attitude ?? (stance || initiative);
+  const showBond = f.enabled && (data.messages > 0 || f.locked);
+  const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
+  const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
   return <div className="soul-home" style={{ "--soul-hue": tone, "--glow": .09 + f.strength * .14 } as CSSProperties}>
     <div className="soul-moment">
       <div className="soul-now">
         <div className="soul-now-text">
-          <div className="soul-kicker"><span>此刻心境</span> · {dispositions[f.disposition]}{status && " · " + status}</div>
-          <h1>{soul}<em>{!f.enabled ? "心境已关闭" : f.locked ? "心境已锁定" : f.mood}</em></h1>
-          <p>{summary}</p>
-          <div className="soul-stance">
-            {live && f.pending && <b>{pendingText(f.pending)}</b>}
-            <span>{attitude || (data.manual.attitude === "" ? "已隐藏相处态度" : state.body)}</span>
+          <div className="soul-kicker">
+            <span>此刻心境</span>
+            {intensity && " · " + intensity}
+            {live && f.inferred && " · 推测"}
+            {f.enabled && f.locked && " · 已锁定"}
+            {data.paused && " · 学习已暂停"}
           </div>
+          <h1>{soul}<em>{f.enabled ? f.mood : "心境已关闭"}</em></h1>
+          <p>{summary}</p>
           <div className="soul-links">
-            <button onClick={edit} disabled={busy}><PencilLine/>印象与态度</button>
-            <button onClick={speak} disabled={busy}><Waves/>说话方式</button>
+            <button onClick={journal}><History/>相处记录与修正</button>
+            <button aria-expanded={experiment} onClick={() => setExperiment(!experiment)}>
+              <MessagesSquare/>{experiment ? "收起预演" : "试一句话"}
+            </button>
             {chat && <button onClick={chat}>去试聊<ArrowUpRight/></button>}
           </div>
         </div>
         <Aura state={f}/>
       </div>
-      <Trajectory state={f} journal={journal}/>
-    </div>
-    <div className="soul-columns">
-      <Decision path={path} data={data}/>
-      <article className="soul-bond">
-        <h2><Feather/>我们之间<button onClick={inspect}>查看依据<ArrowUpRight/></button></h2>
-        <div className="soul-bonding">{live && data.messages ? "亲近感 · " + bonding + "　信任 · " + trust + "　" : ""}已观察 {data.messages} 条私聊</div>
-        <p>{impression || (data.manual.impression === "" ? "已隐藏印象" : "还在慢慢了解你，聊过几次再下判断。")}</p>
-        <div className="soul-retention">
-          <strong>最近的理解</strong>
-          {insight && <span>{retentionText[insight.retention]} · {insight.category}</span>}
+      <dl className="soul-facets">
+        <div>
+          <dt>对你的态度<button onClick={edit} disabled={busy} aria-label="印象与态度"><PencilLine/></button></dt>
+          <dd>{attitude || "已隐藏相处态度。"}</dd>
         </div>
-        <p>{insight ? (insight.category === "用语" ? "「" + insight.term + "」" : "") + insight.meaning :
-          "日常私聊中，你在意的事和习惯用的说法会留在这个灵魂里。"}</p>
-        {insight?.retention === "temporary" && <p className="soul-note">只参考一天。等不同时候再次表达，或由你确认，再当作长期偏好。</p>}
-        {insight?.retention === "past" && <p className="soul-note">这次反应已不再作为偏好带入对话。</p>}
+        <div>
+          <dt>说话方式<button onClick={speak} disabled={busy} aria-label="说话方式"><Waves/></button></dt>
+          <dd><b>{dispositions[f.disposition]}</b>　{voice.tone === "auto" && f.setting === "auto" && persona?.speaking_style
+            ? persona.speaking_style : speaking}</dd>
+          {voice.phrases.length > 0 && <dd className="soul-note">口头禅　{voice.phrases.join("、")}</dd>}
+          {voice.avoid.length > 0 && <dd className="soul-note">避开　{voice.avoid.join("、")}</dd>}
+        </div>
+        <div>
+          <dt>放在心上的事</dt>
+          {concerns.map(line => <dd key={line}>{line}</dd>)}
+          {goal && <dd><b>{{goal: "当前目标", intention: "主动习惯", preference: "自身偏好"}[goal.kind]}</b>　{goal.title}</dd>}
+          {!concerns.length && !goal && <dd className="soul-quiet">{live ? "眼下没有悬着的事。" : "当前不推断挂念的事。"}</dd>}
+        </div>
+      </dl>
+    </div>
+    {experiment && <Decision path={path} data={data}/>}
+    <div className="soul-columns">
+      <article className="soul-bond">
+        <h2><HeartHandshake/>我们之间<button onClick={inspect}>查看依据<ArrowUpRight/></button></h2>
+        {showBond && <dl className="soul-distance">
+          <div><dt>亲近感</dt><dd>{closeness}</dd></div>
+          <div><dt>信任</dt><dd>{trust}</dd></div>
+        </dl>}
+        <div className="soul-impression"><strong>对你的印象</strong>
+          <button onClick={edit} disabled={busy}>修正印象<PencilLine/></button>
+        </div>
+        <p>{impression || (data.manual.impression === "" ? "已隐藏印象。" : "还没有足够的线索来描述你。")}</p>
+      </article>
+      <article className="soul-insights">
+        <h2><Feather/>现在懂你的地方</h2>
+        {insights.map(i => <div className="soul-insight" key={i.id}>
+          <span>{i.category}</span>
+          <p>{i.category === "用语" && <b>「{i.term}」{i.situation && "（" + i.situation + "）"}</b>}
+            {i.tentative && "可能是指"}{i.meaning}
+            {i.retention !== "stated" && <small>{retentionText[i.retention]}</small>}
+          </p>
+        </div>)}
+        {!insights.length && <p className="soul-quiet">目前还没有可以确认的偏好或特别的说法。</p>}
         {children}
       </article>
     </div>

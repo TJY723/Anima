@@ -167,6 +167,29 @@ def test_capture_is_attributed_idempotent_and_never_queues_a_second_model(scene)
     assert c.post(API + "capture", json=TURN, headers=h).status_code == 401
 
 
+def test_story_is_for_owner_only_even_when_dsh_contributes_an_ordinary_turn(scene):
+    a, c, sid = scene
+    h = auth(connect(c, sid, mode="soul", write=True)[1])
+    path = f"/api/people/{a.owner_id}/relationships/{sid}/stories"
+    line = "我在河边练琴，调音的时候飞来一只翠鸟。"
+    for _ in range(2):
+        c.post(API + "capture", json={**TURN, "message": line}, headers=h).raise_for_status()
+    page = c.get(path).raise_for_status().json()
+    assert "翠鸟" in str(page)
+    row = next(r for para in page["paragraphs"] for r in para if r["platform"] == "dsh")
+    source = path + "/" + row["id"]
+    assert c.get(source).json()["original"] == line
+    assert c.get(path, headers=h).status_code == 401
+    assert c.get(source, headers=h).status_code == 401
+    edit = {"id": row["id"], "action": "correct", "version": row["version"], "text": "只在回忆中出现的翠羽"}
+    assert c.patch(path, headers=h, json=edit).status_code == 401
+    c.patch(path, json=edit).raise_for_status()
+    assert "翠羽" in c.get(path).text
+    recall = c.post(API + "recall", json={**QUERY, "message": "练琴的翠鸟翠羽"}, headers=h).raise_for_status()
+    assert "翠羽" not in recall.text and "调音的时候" not in recall.text
+    assert not a.db.query("SELECT * FROM jobs")
+
+
 def test_explicit_memory_is_immediate_local_editable_and_scoped(scene):
     a, c, sid = scene
     _, token = connect(c, sid, write=True)

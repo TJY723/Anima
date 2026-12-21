@@ -26,6 +26,7 @@ from anima.core.services.events import EventIn, EventService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.imports import ImportService
 from anima.core.services.knowledge import KnowledgeService
+from anima.core.services.memoirs import MemoirService
 from anima.core.services.memories import MemoryService
 from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
@@ -50,6 +51,7 @@ class Anima:
         self.permissions = PermissionService(db, self.owner_id)
         self.people = PeopleService(db, self.owner_id)
         self.relationships = RelationshipService(db)
+        self.memoirs = MemoirService(db, self.owner_id)
         self.projects = ProjectService(db, self.permissions)
         self.characters = CharacterService(db, self.permissions, self.global_namespace_id)
         self.agents = AgentService(db, self.permissions, self.global_namespace_id)

@@ -10,6 +10,7 @@ import { archiveEntries, linkedTerms, attachHistory, bookPage, chapterOf, splitN
 import { displaySource, type FeelingPage, type Moment } from "../lib/feelings";
 import type { Relationship } from "./RelationshipPanel";
 import "../personal-archive.css";
+import { Memoirs } from "./Memoirs";
 
 type Props = {
   data?: Relationship; path?: string; children?: ReactNode;
@@ -161,6 +162,8 @@ function Reading({ row, query, correct, review }: Props & {row:Entry; query:stri
 export function PersonalArchive({data, path, children, correct, review}: Props) {
   const { currentSoul: soul, overview, mems, setCreating, go } = useApp();
   const [tab, pick] = useState<Chapter>("all");
+  const [longForm, memoir] = useState(false);
+  const inBook = !!(longForm && soul && path && data);
   const [query, search] = useState("");
   const [kind, filter] = useState("");
   const [oldest, sort] = useState(false);
@@ -215,10 +218,10 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
       if (window.matchMedia("(max-width: 760px)").matches) reader.current?.focus({preventScroll:true});
     });
   }
-  const writing = about && soul ? "note" : kind && Object.hasOwn(KIND, kind) ? kind :
+  const writing = inBook ? "note" : about && soul ? "note" : kind && Object.hasOwn(KIND, kind) ? kind :
     chapter === "plans" ? "agreement" : chapter === "stories" ? "event" : "note";
   const action = about && soul ? "写专属手记" : writing === "note" ? "写手记" : "记" + kindLabel(writing);
-  return <div className="personal-archive soul-wrap" data-reading={mobileOpen}>
+  return <div className="personal-archive soul-wrap" data-reading={inBook ? reading : mobileOpen}>
     <header className="archive-head">
       <div>
         <div className="archive-byline"><BookMarked/>{soul ? "专属档案" : "个人档案"}</div>
@@ -233,13 +236,16 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
       </div>
     </header>
     {soul && <nav className="archive-tabs" aria-label="档案分类">
+      {path && data && <button aria-pressed={inBook} onClick={()=>{memoir(true);reset();}}><BookMarked/>长篇回忆</button>}
       {(Object.keys(chapters) as Chapter[]).filter(c => c !== "about" || soul.share_global).map(c =>
-        <button key={c} aria-pressed={chapter===c} onClick={() => {pick(c);filter("");if (about !== (c === "about")) search("");reset();}}>
+        <button key={c} aria-pressed={!inBook && chapter===c} onClick={() => {memoir(false);pick(c);filter("");if (about !== (c === "about")) search("");reset();}}>
           {c === "about" && <LockKeyhole/>}{chapters[c]}
           <span>{counts[c]}{history.page.more && ["all","plans","stories"].includes(c) ? "+" : ""}</span>
         </button>)}
     </nav>}
-    <div className="archive-pages">
+    {inBook && path && data ? <Memoirs key={path} path={path+"/stories"} paused={data.paused}
+      revision={[data.revision,data.messages,privateNotes.length,privateNotes[0]?.updated_at].join("/")}
+      read={read} settings={()=>configure(true)}/> : <div className="archive-pages">
       <section className="archive-index" aria-label="目录">
         <div className="archive-search">
           <Search/>
@@ -302,7 +308,7 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
             : <Button variant="outline" onClick={()=>setCreating(true,writing)}>{about && soul ? "写专属手记" : "记一件事"}</Button>}
         </div>}
       </section>
-    </div>
+    </div>}
     {children && <Dialog open={settings} onOpenChange={configure}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogTitle><HeartHandshake className="mr-2 inline size-5"/>相处设置</DialogTitle>

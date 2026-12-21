@@ -47,6 +47,7 @@ from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
 from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
+from anima.core.services.memoirs import StoryEdit
 from anima.core.services.memory_actions import Batch, MemoryActions
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.recovery import RestoreService
@@ -1149,6 +1150,18 @@ def create_app(
     @app.get("/api/people/{pid}/relationships/{sid}")
     def get_relationship(pid: str, sid: str):
         return jr.relationships.get(pid, sid)
+
+    @app.get("/api/people/{pid}/relationships/{sid}/stories")
+    def list_stories(pid: str, sid: str, topic: str = Query("", max_length=48), offset: int = Query(0, ge=0)):
+        return jr.memoirs.read(pid, sid, topic, offset)
+
+    @app.get("/api/people/{pid}/relationships/{sid}/stories/{source}")
+    def original_story_source(pid: str, sid: str, source: str):
+        return jr.memoirs.original(pid, sid, source)
+
+    @app.patch("/api/people/{pid}/relationships/{sid}/stories")
+    def edit_story(pid: str, sid: str, body: StoryEdit):
+        return jr.memoirs.edit(pid, sid, body)
 
     @app.get("/api/people/{pid}/relationships/{sid}/moments")
     def previous_moments(pid: str, sid: str, before: str = Query(min_length=1, max_length=100)):

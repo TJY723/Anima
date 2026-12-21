@@ -8,6 +8,14 @@ export type DshLink = {
 export type Plugin = { filename: string; sha256: string; version: string; local_path: string | null };
 export const dshModes = { memory: "只补记忆", soul: "角色与记忆" } as const;
 
+// Reopening a tab must not revive an expired or consumed invitation.
+export function pendingInvite<T extends { id: string; expires: number }>(
+  invite: T | undefined, links: Pick<DshLink, "token_id" | "state">[], now: number,
+): T | undefined {
+  return invite && invite.expires > now && links.some(link => link.token_id === invite.id && link.state === "pending")
+    ? invite : undefined;
+}
+
 export function dshGrant(soul: { id: string; share_global: boolean }, options: {
   mode?: DshMode; label?: string; write?: boolean; includeGlobal?: boolean;
 } = {}) {

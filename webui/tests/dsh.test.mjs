@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dshGrant, dshReceipt, invitation } from "../src/lib/dsh.ts";
+import { dshGrant, dshReceipt, invitation, pendingInvite } from "../src/lib/dsh.ts";
 
 test("DSH starts read-only with independent consent for new messages and global memory", () => {
   const s = { id: "role", share_global: true };
@@ -92,4 +92,15 @@ test("an invitation, a request, a role hint and a returned note are different re
   assert.equal(dshReceipt(row), "已返回 2 条记忆");
   row.last_capture_at = "later";
   assert.equal(dshReceipt(row), "已返回 2 条记忆 · 已写入");
+});
+
+test("DSH tab return retains only the original, still pending and unexpired code", () => {
+  const grant = { id: "a", expires: 320 };
+  const row = { token_id: "a", state: "pending" };
+  assert.equal(pendingInvite(grant, [row], 319), grant);
+  assert.equal(pendingInvite(grant, [row], 320), undefined);
+  assert.equal(pendingInvite(undefined, [row], 1), undefined);
+  for (const links of [[], [{...row, token_id:"b"}], [{...row, state:"expired"}], [{...row, state:"paired"}]]) {
+    assert.equal(pendingInvite(grant, links, 1), undefined);
+  }
 });

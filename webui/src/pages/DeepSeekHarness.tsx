@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote, useAction } from "../bits";
-import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
+import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, pendingInvite, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
 import { fmtTime } from "../labels";
 import { useProjects } from "../lib/useProjects";
 import { useApp } from "../store";
@@ -54,10 +54,10 @@ function Invite({ value, expire }: { value: Pair; expire: () => void }) {
 }
 
 type Options = {
-  compact?: boolean; preference?: SavedPreference; onUpdate?: (links: DshLink[]) => void;
+  active?: boolean; compact?: boolean; preference?: SavedPreference; onUpdate?: (links: DshLink[]) => void;
 };
 
-export function DeepSeekHarness({ compact = false, preference, onUpdate }: Options) {
+export function DeepSeekHarness({ active = true, compact = false, preference, onUpdate }: Options) {
   const { currentSoul, souls, route, go, overview } = useApp();
   const options = souls.filter(s => s.soul_type === "character");
   const direct = route.page === "vessels" && !!route.dsh;
@@ -65,11 +65,12 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
   const [links, setLinks] = useState<DshLink[]>([]);
   const [plugin, setPlugin] = useState<Plugin>();
   const [form, setForm] = useState(false);
-  const projects = useProjects(open && form);
+  const projects = useProjects(active && open && form);
   const [pid, setProject] = useState("");
   const [updateProject, setUpdate] = useState(false);
   const [selected, setSelected] = useState("");
   const [pair, setPair] = useState<Pair>();
+  const [rechecking, setRechecking] = useState(false);
   const [focus, setFocus] = useState("");
   const [label, setLabel] = useState("");
   const [mode, setMode] = useState<DshMode>("memory");
@@ -93,27 +94,43 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
       const rows = await api.get<DshLink[]>(linksPath);
       if (request !== generation.current) return;
       setLinks(rows);
+      setRechecking(false);
       onUpdate?.(rows);
       setError("");
-      setPair(previous => previous && rows.some(r => r.token_id === previous.id && r.state === "pending") ? previous : undefined);
+      const checkedAt = Date.now();
+      setPair(previous => pendingInvite(previous, rows, checkedAt));
     } catch (e) { if (request === generation.current) setError((e as Error).message); }
   }, [onUpdate]);
   useEffect(() => {
+    if (!active) {
+      setRechecking(true);
+      return;
+    }
     void refresh();
     return () => { ++generation.current; };
-  }, [refresh]);
+  }, [active, open, refresh]);
+  // Expiry also applies while the invite field is unmounted or the panel is collapsed.
+  useEffect(() => {
+    if (!pair) return;
+    const timer = window.setTimeout(() => {
+      setPair(current => current === pair ? undefined : current);
+      if (active) void refresh();
+    }, Math.max(0, pair.expires - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [active, pair, refresh]);
   useEffect(() => { if (direct) setOpen(true); }, [direct]);
   useEffect(() => {
-    if (!open) return;
-    let active = true;
-    api.get<Plugin>("/dsh/package").then(p => { if (active) setPlugin(p); })
-      .catch(() => { if (active) setPlugin(undefined); });
+    if (!open || !active) return;
+    let current = true;
+    api.get<Plugin>("/dsh/package").then(p => { if (current) setPlugin(p); })
+      .catch(() => { if (current) setPlugin(undefined); });
     const check = () => { if (!document.hidden) void refresh(); };
     const timer = window.setInterval(check, pair ? 1800 : 12000);
     window.addEventListener("focus", check);
-    void refresh();
-    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", check); };
-  }, [open, !!pair, refresh]);
+    return () => { current = false; clearInterval(timer); window.removeEventListener("focus", check); };
+  }, [active, open, !!pair, refresh]);
+
+  if (!active) return null;
 
   async function getPlugin() {
     if (!plugin) return;
@@ -127,6 +144,7 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
 
   async function issue() {
     if (!soul || act.busy) return;
+    setRechecking(false);
     const origin = location.origin;
     const started = Date.now();
     const issued = await act.run(() => api.post<{ id: string; token: string; expires_in: number }>(
@@ -254,7 +272,9 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
           <Button type="button" size="sm" variant="ghost" onClick={() => setForm(false)}>返回</Button>
         </div>
       </div> : <Button type="button" variant="outline" onClick={() => go("new-soul")}>先创建一个角色</Button>)}
-      {pair && <Invite value={pair} expire={() => { setPair(undefined); void refresh(); }}/>}
+      {pair && (rechecking
+        ? <p className={help} role="status">{error ? "暂时无法核对连接码，请刷新 DSH 连接。" : "正在核对连接码…"}</p>
+        : <Invite value={pair} expire={() => { setPair(undefined); void refresh(); }}/>)}
       {links.length > 0 && <div className="space-y-2 border-t pt-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium">连接记录</h3>

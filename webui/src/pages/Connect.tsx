@@ -319,9 +319,10 @@ export default function Connect() {
         </Callout>
       )}
 
+      {/* Keep the grant in this page only. The panel unmounts the code field while away. */}
+      {!overview.preview_mode && <DeepSeekHarness active={connectTab === "apps"}/>}
       {connectTab === "apps" && (
         <div className="space-y-6">
-          {!overview.preview_mode && <DeepSeekHarness/>}
           {overview.preview_mode || overview.remote_mode ? (
             <Callout tone="blue">
               {overview.preview_mode ? "独立试用不会扫描或修改日常应用配置。可切换到「聊天与网页端」生成网页灵魂胶囊，或在「高级与令牌」体验手动配置。" :

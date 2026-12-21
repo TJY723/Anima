@@ -1,101 +1,145 @@
 .memoirs .archive-tools { min-height: 52px; }
-.memoirs .archive-tools button { min-height: 34px; color: var(--primary); }
+.memoirs .archive-tools button { min-height: 34px; color: var(--muted-foreground); }
 .memoirs .archive-tools button:last-child { padding: 0 5px; }
 .memoir-learning::before {
   content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 7px 2px 0;
-  background: var(--lilac); box-shadow: 0 0 0 4px var(--selection); border-radius: 100%;
+  background: var(--primary); border-radius: 100%;
 }
+.memoir-learning[data-paused=true]::before { background: var(--faint); }
 .memoir-bin {
   display: flex; align-items: center; gap: 9px; width: 100%; padding: 13px 22px;
   font-size: 13px; color: var(--muted-foreground); border-top: 1px solid var(--border);
 }
 .memoir-bin:hover, .memoir-bin[aria-current=true] { color: var(--primary); background: var(--selection); }
 .memoirs .archive-blank { max-width: 23em; font-size: 14px; line-height: 2; color: var(--muted-foreground); }
-.memoirs article { background: linear-gradient(160deg, var(--paper),transparent 220px); }
-.memoirs article header { padding: 6px 0 23px; }
-.memoirs article header div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.memoirs article header button { color: var(--primary); font-size: 13px; min-height: 34px; }
-.memoirs article[data-flow=true] .memoir-passage { padding: 0 0 1.15em; }
-.memoirs article[data-flow=true] .memoir-passage::before,
-.memoirs article[data-flow=true] .memoir-passage::after,
-.memoirs article[data-flow=true] .memoir-passage button { display: none; }
-.memoirs article[data-flow=true] .archive-prose { font: 400 clamp(17px,1.2vw,19px)/2.05 var(--reading); }
-.memoirs article header button[aria-pressed=true] { font-weight: 600; }
-.memoirs article header h2 { margin: 0 0 5px; letter-spacing: .03em; }
-.memoirs article header time { font-size: 13px; color: var(--lilac); letter-spacing: .04em; }
-.memoir-passage { position: relative; padding: 0 0 13px 21px; }
-.memoir-passage::before {
-  content: ""; position: absolute; left: 0; top: 16px; bottom: -16px;
-  border-left: 1px solid var(--border);
+/* Pagination stays available, but a one-page chapter needs no desktop toolbar. */
+@media (min-width: 761px) {
+  .memoirs .archive-bar[data-paged=false]:has([role=status]:empty) { display: none; }
+  .memoirs .archive-bar[data-paged=false] > div { display: none; }
 }
-.memoir-passage:last-of-type::before { display: none; }
-.memoir-passage::after {
-  content: ""; position: absolute; left: -3px; top: 13px; border-radius: 50%; width: 7px; height: 7px;
-  background: var(--card); border: 1px solid var(--lilac);
+.memoirs .archive-bar { border: 0; }
+.memoirs .archive-reader > article { padding: 32px clamp(24px, 4vw, 52px) 44px; font-size: 16px; }
+.memoirs article > * { max-width: 62ch; margin-inline: auto; }
+.writer-heading { padding-bottom: 22px; }
+.writer-heading h2 { margin: 0 0 8px; font: 640 clamp(23px, 2vw, 28px)/1.4 var(--font-sans); }
+.writer-meta, .writer-meta span, .writer-row, .writer-switch, .writer-credit {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
 }
-.memoir-passage:hover::after { background: var(--lilac); }
-.memoir-passage .archive-prose { line-height: 2; text-wrap: pretty; }
-.memoirs .memoir-passage button {
-  font-size: 12px; min-height: 34px; padding: 2px 2px 2px 0; color: var(--muted-foreground);
+.writer-meta, .writer-credit { font-size: 12.5px; color: var(--muted-foreground); }
+.writer-meta { gap: 4px 12px; }
+.writer-meta span { gap: 4px; }
+.writer-meta svg, .writer-credit svg { width: 13px; height: 13px; }
+.writer-meta [data-active=true] { color: var(--primary); }
+.writer-meta [data-active=true]::before { content: ""; border-radius: 50%; background: currentColor; width: 5px; height: 5px; }
+.writer-row { margin-top: 18px; color: var(--muted-foreground); gap: 5px; font-size: 13px; }
+.writer-row:empty { display: none; }
+.writer-row button { min-height: 34px; border-radius: 9px; padding: 4px 9px; }
+.writer-row button:hover, .writer-row button[aria-pressed=true] { background: var(--wash); color: var(--primary); }
+.writer-switch { gap: 2px; margin-right: auto; }
+.writer-switch button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
+.writer-open { border: 1px solid var(--border); }
+.writer-row .writer-open[data-primary=true] {
+  margin-left: auto; background: var(--primary); color: var(--primary-foreground); padding-inline: 13px;
 }
-.memoirs .memoir-passage button:hover, .memoirs .memoir-passage button:focus-visible { color: var(--primary); }
-.memoirs .memoir-passage button svg { color: var(--lilac); width: 13px; height: 13px; }
-.memoir-controls { display: flex; gap: 6px; flex-wrap: wrap; }
-.memoir-actions { justify-content: flex-end; }
-.memoir-dialog blockquote, .memoir-revision p {
-  max-height: 30dvh; overflow-y: auto; white-space: pre-wrap; word-break: break-word; line-height: 1.9;
+.writer-open[data-primary=true]:hover { filter: brightness(.94); }
+.writer-paragraph, .memoir-passage { padding-bottom: 17px; }
+.writer-paragraph p, .memoir-passage .archive-prose {
+  font: 400 16px/1.9 var(--font-sans); white-space: pre-wrap; text-wrap: pretty;
 }
-.memoir-dialog blockquote {
-  padding: 14px 18px; border-left: 2px solid var(--lilac); background: var(--wash); font-size: 16px;
+.memoirs :is(.writer-paragraph, .memoir-passage) > button {
+  display: inline-flex; color: var(--muted-foreground); background: var(--paper);
+  border-radius: 6px; font-size: 12px; min-height: 25px; gap: 5px; margin-top: 4px;
+  padding: 1px 7px; transition: opacity .16s, background-color .16s;
 }
-.memoir-dialog>* { min-width: 0; }
-.memoir-dialog small { color: var(--muted-foreground); }
-.memoir-dialog label { font-size: 14px; display: grid; gap: 6px; }
-.memoir-dialog :is(input, textarea) {
-  background: var(--card); border: 1px solid var(--border); border-radius: 9px;
-  width: 100%; min-width: 0; padding: 8px 12px; font-size: 16px; line-height: 1.7;
+.memoirs :is(.writer-paragraph, .memoir-passage) > button svg { width: 12px; height: 12px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  .memoirs :is(.writer-paragraph, .memoir-passage):not(:hover, :focus-within) > button { opacity: .52; }
 }
-@media (max-width:760px) {
-  .memoir-passage { padding-left: 14px; }
-  .memoirs .memoir-passage button { min-height: 40px; }
-  .memoirs article header { padding: 0 0 18px; }
+.memoirs :is(.writer-paragraph, .memoir-passage) > button:is(:hover, :focus-visible) {
+  background: var(--selection); color: var(--primary);
 }
-
-.writer-row, .writer-switch, .writer-text small {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-}
-.writer-row { margin: -9px 0 22px; justify-content: space-between; font-size: 13px; color: var(--muted-foreground); }
-.writer-switch { background: var(--paper); padding: 3px; border: 1px solid var(--border); border-radius: 11px; gap: 0; }
-.writer-switch button, .writer-open { min-height: 34px; border-radius: 8px; padding: 5px 11px; }
-.writer-switch button[aria-pressed=true] { color: var(--primary); background: var(--selection); font-weight: 600; }
-.writer-open { background: var(--primary); color: var(--primary-foreground); }
-.writer-open:hover { filter: brightness(.94); }
-.writer-text small { color: var(--lilac); font-size: 12px; margin-bottom: 16px; }
-.writer-paragraph { margin: 0 0 14px; }
-.writer-paragraph p { font: 400 clamp(17px,1.26vw,20px)/2 var(--reading); white-space: pre-wrap; }
-.writer-paragraph button { font-size: 12px; color: var(--muted-foreground); min-height: 34px; }
-.writer-paragraph button:hover { color: var(--primary); }
-.memoirs article[data-flow=true] .writer-paragraph button { display:none; }
-.writer-meanings { padding: 16px; background: var(--paper); border-radius: 12px; margin-block: 20px; }
-.writer-meanings h3 { margin: 0 0 8px; color: var(--lilac); }
+.memoirs article[data-flow=true] :is(.memoir-passage, .writer-paragraph) button { display: none; }
+.writer-credit { margin-top: 5px; font-size: 12px; }
+.writer-meanings { padding: 15px 18px; background: var(--paper); border-radius: 12px; margin-block: 22px; }
+.writer-meanings h3 { margin: 0 0 6px; font-weight: 600; }
 .writer-meanings button { width: 100%; justify-content: space-between; font-size: 14px; line-height: 1.8; text-align: left; min-height: 40px; }
 .writer-meanings button span:last-child { flex: none; color: var(--primary); font-size: 12px; }
-.writer-dialog, .writer-dialog > * { min-width: 0; overflow-wrap: anywhere; }
-.writer-dialog p, .writer-warning, .writer-dialog label { font-size: 14px; line-height: 1.7; }
-.writer-dialog small { color: var(--muted-foreground); }
+
+/* Dialogs render in the Radix portal, outside .anima-shell. */
+:is(.memoir-dialog, .writer-dialog) {
+  color: var(--foreground); background: var(--card); border-radius: 20px; padding: 26px 28px;
+  gap: 14px; overflow-wrap: anywhere; box-shadow: 0 24px 78px rgb(34 30 20 / 18%);
+}
+:is(.memoir-dialog, .writer-dialog) h2 { padding-right: 22px; font-size: 20px; line-height: 1.45; }
+:is(.memoir-dialog, .writer-dialog) h2 + p { margin-top: -8px; }
+:is(.memoir-dialog, .writer-dialog) small { color: var(--muted-foreground); font-size: 12.5px; }
+:is(.memoir-dialog, .writer-dialog) [data-slot=button] { border-radius: 10px; }
+.memoir-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.memoir-actions { justify-content: flex-end; }
+.memoir-dialog blockquote, .memoir-revision p {
+  max-height: 25dvh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9;
+}
+.memoir-original {
+  padding: 12px 16px; border-left: 2px solid color-mix(in srgb, var(--primary) 65%, var(--card));
+  background: var(--background); border-radius: 0 10px 10px 0;
+}
+.memoir-original blockquote { font-size: 15px; margin-top: 4px; }
+.memoir-edit { display: grid; gap: 12px; }
+.memoir-edit h3 { font-weight: 600; margin-top: 3px; }
+.memoir-edit label, .writer-target { display: grid; gap: 6px; font-size: 13px; color: var(--muted-foreground); }
+.memoir-edit :is(input, textarea), .writer-target [data-slot=select-trigger] {
+  color: var(--foreground); border: 1px solid var(--input); background: var(--card);
+  border-radius: 10px; width: 100%; min-width: 0; padding: 9px 12px; height: auto;
+  line-height: 1.65; font-size: 14px; box-shadow: none;
+}
+.memoir-edit :is(input, textarea):focus, .writer-target [data-slot=select-trigger]:focus-visible {
+  border-color: var(--primary); outline: 3px solid var(--accent);
+}
+.writer-target [data-slot=select-value], .writer-models [data-slot=select-item] {
+  white-space: normal; overflow-wrap: anywhere; text-align: left;
+}
+.writer-models { width: var(--radix-select-trigger-width); }
+.writer-models [data-slot=select-item] { padding-block: 9px; }
+.writer-dialog > p, .writer-warning { font-size: 13px; line-height: 1.7; color: var(--muted-foreground); }
+.writer-dialog p[role=alert], .writer-warning { color: var(--destructive); }
 .writer-preview {
-  border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 13px 16px;
-  max-height: 32dvh; overflow-y: auto; scrollbar-width: thin; white-space: pre-wrap;
+  border: 1px solid var(--border); border-radius: 13px; padding: 16px;
+  max-height: 40dvh; overflow-y: auto; scrollbar-width: thin; font-size: 14px;
+  scrollbar-color: var(--input) transparent;
 }
-.writer-preview h4 { font-size: 13px; color: var(--primary); margin: 14px 0 5px; }
-.writer-preview div { margin-bottom: 8px; }
-.writer-dialog select {
-  display: block; width: 100%; margin-top: 5px; padding: 8px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-}
+.writer-preview section + section { margin-top: 17px; }
+.writer-preview h4 { margin-bottom: 8px; font-weight: 600; }
+.writer-voice, .writer-term { padding: 12px 14px; background: var(--background); border-radius: 10px; }
+.writer-voice > div { display: grid; grid-template-columns: 4.5em 1fr; gap: 12px; }
+.writer-voice > div + div, .writer-term + .writer-term { margin-top: 9px; }
+.writer-voice dt { color: var(--muted-foreground); font-size: 13px; padding-top: 1px; }
+.writer-voice dd, .writer-preview p { white-space: pre-wrap; line-height: 1.75; }
+.writer-tags, .writer-term > div, .writer-record small { display: flex; gap: 5px 9px; align-items: center; flex-wrap: wrap; }
+.writer-tags span, .writer-term strong { color: var(--primary); background: var(--accent); padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 560; }
+.writer-term p, .writer-record p { margin-top: 5px; }
+.writer-record + .writer-record { margin-top: 14px; }
+.writer-record small span { color: var(--primary); font-weight: 600; }
 @media (max-width: 760px) {
-  .writer-dialog { padding: 18px; gap: 10px; }
-  .writer-dialog select { font-size: 16px; }
-  .writer-row { margin-top: 0; }
-  .writer-switch button, .writer-open { padding-inline: 8px; min-height: 38px; }
+  .memoirs .archive-reader > article { padding: 10px 19px 28px; }
+  .writer-heading { padding-bottom: 19px; }
+  .writer-meta { gap: 4px 10px; font-size: 12px; }
+  .writer-row { margin-top: 14px; gap: 4px; font-size: 12.5px; }
+  .writer-row button { padding: 4px 7px; min-height: 37px; }
+  .writer-row .writer-open, .writer-row .writer-flow { gap: 4px; }
+  .writer-row svg { width: 14px; height: 14px; }
+  .memoirs :is(.writer-paragraph, .memoir-passage) > button { min-height: 33px; }
+  .memoir-dialog, .writer-dialog { padding: 19px; gap: 12px; }
+  :is(.memoir-dialog, .writer-dialog) h2 { font-size: 18px; }
+  .memoir-edit :is(input, textarea) { font-size: 16px; }
+  .writer-preview { padding: 12px; max-height: clamp(210px, calc(90dvh - 380px), 46dvh); }
+  .writer-voice > div { grid-template-columns: 4em 1fr; gap: 8px; }
+  .writer-voice, .writer-term { padding: 10px; }
+  .memoir-controls button { font-size: 13px; padding-inline: 10px; }
+}
+@media (max-width: 370px) {
+  .writer-meta { font-size: 11.5px; gap: 4px 6px; }
+  .writer-meta svg, .writer-row:has(.writer-switch) .writer-flow svg, .writer-row:has(.writer-switch) .writer-open svg { display: none; }
+  .writer-row button { padding-inline: 5px; }
+  .writer-row, .writer-switch { gap: 1px; font-size: 12px; }
+  .memoir-dialog, .writer-dialog { padding: 15px; }
 }

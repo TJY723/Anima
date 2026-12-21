@@ -5,7 +5,7 @@
   min-height: 100dvh;
   padding: 0 max(5vw, 20px) 20px;
   background:
-    radial-gradient(ellipse at 24% 43%, color-mix(in srgb, #8fbafd 16%, transparent), transparent 54%),
+    radial-gradient(ellipse at 24% 43%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 54%),
     radial-gradient(ellipse at 83% 69%, var(--lift), transparent 52%), var(--background);
   color: var(--ink);
   font-size: 14px;
@@ -15,7 +15,7 @@
   display: flex; align-items: center;
 }
 .anima-start > header { height: clamp(60px, 9vh, 88px); justify-content: space-between; margin: auto; max-width: 1420px; }
-.anima-start > header > span { font: 600 28px Georgia, serif; letter-spacing: -.055em; gap: 7px; }
+.anima-start > header > span { font: 600 28px var(--font-sans); letter-spacing: -.055em; gap: 7px; }
 .anima-start > header img { width: 35px; }
 .anima-start > header > div { gap: 20px; }
 .anima-start button:not(:where([data-slot], .dsh-panel *)) { gap: 5px; color: var(--primary); font-size: 13px; font-weight: 550; transition: background .2s, color .2s, box-shadow .2s; }
@@ -30,7 +30,7 @@
 .start-steps li:not(:last-child)::after { content: ""; height: 1px; background: var(--line); flex: 1; margin: 0 15px 0 7px; }
 .start-steps span {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  font: 500 12px Inter, sans-serif; border: 1px solid var(--line); color: var(--muted-foreground);
+  font: 500 12px var(--font-sans); border: 1px solid var(--line); color: var(--muted-foreground);
 }
 .start-steps li[aria-current], .start-steps li[data-past="true"] { color: var(--primary); font-weight: 650; }
 .start-steps li[aria-current] span { background: var(--primary); color: var(--primary-foreground); box-shadow: 0 0 0 5px var(--lift); }
@@ -45,21 +45,21 @@
 .start-panel.is-wide { display: block; max-width: 840px; }
 .start-art {
   position: relative; display: grid; place-items: center;
-  background: linear-gradient(#1b3260 0 40%, #213766 66%); isolation: isolate;
+  background: linear-gradient(160deg, #213a39, #315956); isolation: isolate;
 }
 .start-art::before { content: ""; position: absolute; inset: 0; background: url("/first-light.svg") center / cover no-repeat; z-index: -1; }
 .start-symbol { position: absolute; width: 41%; left: 29.5%; top: 39.8%; transform: translateY(-50%); }
 .start-symbol img { width: 100%; filter: drop-shadow(0 6px 10px #3046b93d); }
 .start-motto { color: white; position: absolute; bottom: 9%; font: 17px var(--reading); letter-spacing: .24em; text-shadow: 0 1px 6px #132762; }
 .start-body { padding: clamp(32px, 4.5vw, 62px); min-width: 0; align-self: center; overflow-wrap: anywhere; }
-.start-counter { gap: 12px; font: 600 11px Inter, sans-serif; letter-spacing: .19em; color: var(--lilac); }
+.start-counter { gap: 12px; font: 600 11px var(--font-sans); letter-spacing: .19em; color: var(--lilac); }
 .start-counter i { width: 34px; height: 1px; background: currentColor; opacity: .58; }
 .start-body > h1 { font-size: clamp(26px, 2.45vw, 34px); font-weight: 630; line-height: 1.28; margin: 15px 0 12px; letter-spacing: .005em; }
 .start-body > p:first-of-type { font-size: 15px; color: var(--muted-foreground); line-height: 1.85; margin-bottom: 28px; }
 .start-field { display: grid; gap: 10px; font-weight: 600; }
 .start-field input, .start-field textarea {
   display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--background);
-  padding: 13px 16px; color: var(--ink); font: 450 15px/1.6 Inter, sans-serif; resize: vertical;
+  padding: 13px 16px; color: var(--ink); font: 450 15px/1.6 var(--font-sans); resize: vertical;
 }
 .start-field input:focus, .start-field textarea:focus { outline: 1px solid var(--primary); box-shadow: 0 0 0 4px var(--lift); }
 .start-tip, .anima-start small { font-size: 12.5px; line-height: 1.75; color: var(--muted-foreground); display: block; }
@@ -68,10 +68,10 @@
 .start-tip button { display: inline; }
 .start-actions { gap: 12px; margin-top: 30px; }
 .anima-start .start-next {
-  flex: 1; background: linear-gradient(108deg,#2f4d84,#515595); color: white; height: 49px;
+  flex: 1; background: var(--primary); color: var(--primary-foreground); height: 49px;
   justify-content: center; gap: 14px; font-size: 15px; border-radius: 12px; box-shadow: 0 5px 14px #354d8824;
 }
-.anima-start .start-next:hover { color: white; background: #3c518e; box-shadow: 0 8px 21px #4051ad38; }
+.anima-start .start-next:hover { color: var(--primary-foreground); background: color-mix(in srgb, var(--primary) 92%, var(--foreground)); box-shadow: 0 8px 21px #4051ad38; }
 .start-next svg { transition: transform .2s; }
 .start-next:hover svg { transform: translateX(4px); }
 .anima-start .start-back { border: 1px solid var(--line); justify-content: center; height: 49px; width: 49px; border-radius: 12px; }
@@ -102,7 +102,7 @@
 .memory-meter strong { color: var(--primary); font-size: 14px; }
 .memory-meter progress { display: block; width: 100%; border: none; height: 6px; overflow: hidden; border-radius: 6px; margin: 12px 0 8px; background: var(--border); }
 .memory-meter progress::-webkit-progress-bar { background: var(--border); }
-.memory-meter progress::-webkit-progress-value { background: linear-gradient(90deg,#5476b5,#8f7bd8); }
+.memory-meter progress::-webkit-progress-value { background: var(--primary); }
 .memory-meter dl { display: flex; margin: 15px 0; }
 .memory-meter dl div { flex: 1; }
 .memory-meter dd { color: var(--foreground); font-size: 21px; font-weight: 600; }

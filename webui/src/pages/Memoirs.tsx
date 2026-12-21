@@ -16,6 +16,24 @@ type Page = {
   chapters:Chapter[]; writer_grants?:string[]; topic:string; hidden:number; paragraphs:Passage[][];
   offset:number; next:number|null; previous:number|null;
 };
+function countBooks(chapters:Chapter[]) {
+  return chapters.filter(ch=>ch.count>1).length;
+}
+
+// Count completed groups separately from single clues, without retaining private text in the tab.
+export function useMemoirCount(path:string|undefined,revision:string,open:boolean) {
+  const [total, setTotal] = useState<number>();
+  useEffect(()=>{
+    if (!path || open) return;
+    let live=true;
+    api.get<Page>(path,{topic:"",offset:0}).then(page=>{
+      if (live) setTotal(countBooks(page.chapters));
+    }).catch(()=>{ if (live) setTotal(undefined); });
+    return ()=>{live=false;};
+  },[path,revision,open]);
+  return [total,setTotal] as const;
+}
+
 type Source = { original:string; text:string; version:string; phrase?:string; interpretation?:string };
 type Action = "correct"|"reset"|"remove"|"restore";
 type Position = {topic:string; offset:number};
@@ -64,20 +82,24 @@ function SourceReader({path, rows, chapter, titles, close, saved,suggestion}: {
       <DialogTitle>{editing ? "纠正这段回忆" : raw}</DialogTitle>
       <DialogDescription>{item.kind==="event" ? platformLabel(item.platform) : "专属手记"} · {item.estimated ? "时间不详" : fmtTime(item.at)}</DialogDescription>
       {rows.length>1 && !editing && <div className="memoir-controls">
-        {rows.map((entry,i)=><Button key={entry.id} size="sm" disabled={saving} variant={i===index ? "default":"outline"}
+        {rows.map((entry,i)=><Button key={entry.id} size="sm" disabled={saving} aria-pressed={i===index} variant={i===index ? "secondary":"ghost"}
           onClick={()=>{if (i!==index) {show(undefined); report(""); pick(i);}}}>第 {i+1} 条</Button>)}
       </div>}
       {source ? <>
-        <blockquote tabIndex={0}>{source.original}</blockquote>
-        {editing ? <>
+        <div className="memoir-original">
+          <small>{item.kind==="event" ? "保留的原话" : "保留的原文"}</small>
+          <blockquote tabIndex={0}>{source.original}</blockquote>
+        </div>
+        {editing ? <div className="memoir-edit">
+          <h3>本次补充说明</h3>
           <label>所属主题<input value={title} list="existing-topics" maxLength={48} onChange={e=>rename(e.target.value)}/>
             <datalist id="existing-topics">{titles.map(t=><option key={t} value={t}/>)}</datalist></label>
           {phrase && <label>我当时说「{phrase}」的意思
             <input value={meaning} placeholder="用自己的话解释，留空可清除" maxLength={200} onChange={e=>explain(e.target.value)}/>
           </label>}
           <label>回忆正文<textarea rows={phrase ? 3 : 5} maxLength={2000} value={draft} onChange={e=>change(e.target.value)}/></label>
-          <small>只改长篇回忆，保留原始记录。填写已有主题名可以合并到同一篇。</small>
-        </> : item.edited && <div className="memoir-revision"><small>纠正后</small><p>{source.text}</p>{source.phrase && <p>「{source.phrase}」 · {source.interpretation}</p>}</div>}
+          <small>仅用于这篇回忆。填写已有主题名可合并到同一篇。</small>
+        </div> : item.edited && <div className="memoir-revision"><small>纠正后</small><p>{source.text}</p>{source.phrase && <p>「{source.phrase}」 · {source.interpretation}</p>}</div>}
         <div className="memoir-controls memoir-actions">
           {!chapter ? <Button disabled={saving} onClick={()=>void save("restore")}>恢复到回忆</Button>
           : editing ? <>
@@ -99,10 +121,13 @@ function period(chapter:Chapter) {
   const {start,end} = chapter;
   if (!start) return end ? "至 "+fmtTime(end,false) : "时间不详";
   const first = fmtTime(start,false);
-  return !end || fmtTime(end,false)===first ? first : first + "  —  " + fmtTime(end,false);
+  const last = end && fmtTime(end,false);
+  if (!last || last===first) return first;
+  return first + " – " + (first.slice(0,5)===last.slice(0,5) ? last.slice(5) : last);
 }
 
-export function Memoirs({path, paused, revision, read, settings}:{
+export function Memoirs({path, paused, revision, read, settings, onCount}:{
+  onCount:(n:number|undefined)=>void;
   path:string; paused:boolean; revision:string; read:(open:boolean)=>void; settings:()=>void;
 }) {
   const [page, show] = useState<Page>();
@@ -127,11 +152,12 @@ export function Memoirs({path, paused, revision, read, settings}:{
       if (seq !== sequence.current) return;
       latest.current={topic:next.topic,offset:next.offset};
       show(next);
+      onCount(countBooks(next.chapters));
       if (!next.paragraphs.length) read(false);
-    }).catch(e=>{ if (seq===sequence.current) { report(e.message); show(undefined); read(false); } })
+    }).catch(e=>{ if (seq===sequence.current) { report(e.message); show(undefined); onCount(undefined); read(false); } })
       .finally(()=>{ if (seq===sequence.current) wait(false); });
     return () => { ++sequence.current; };
-  }, [path, revision, position, source, read]);
+  }, [path, revision, position, source, read, onCount]);
   const chapters = page?.chapters ?? [];
   const singles = chapters.filter(c=>c.count===1).length;
   const current = chapters.find(c=>c.id===page?.topic);
@@ -181,13 +207,13 @@ export function Memoirs({path, paused, revision, read, settings}:{
         {query && <button aria-label="清空搜索" onClick={()=>search("")}><X/></button>}
       </div>
       <div className="archive-tools">
-        <button className="memoir-learning" title="打开相处设置" onClick={settings}>{paused ? "已暂停学习" : "私聊学习中"}</button>
-        <span>{chapters.length-singles} 篇{singles ? " · "+singles+" 条线索" : ""}</span>
+        <button className="memoir-learning" data-paused={paused} title="打开相处设置" onClick={settings}>{paused ? "已暂停学习" : "私聊学习中"}</button>
+        <span>{singles>0 && singles+" 条线索待成篇"}</span>
         <button aria-label="刷新回忆" title="刷新回忆" disabled={loading} onClick={()=>moveTo({...latest.current})}><RefreshCw/></button>
       </div>
       <div ref={list} className="archive-list">
         {filtered.map(ch=><button key={ch.id} className="archive-item" aria-current={current===ch} onClick={()=>open(ch.id)}>
-          <span className="archive-stamp">{ch.count===1 ? "正在积累" : ch.count+" 条记录"}<time>{ch.end ? fmtTime(ch.end,false) : "时间不详"}</time></span>
+          <span className="archive-stamp">{ch.count===1 ? "线索" : ch.count+" 条片段"}<time>{ch.end ? fmtTime(ch.end,false) : "时间不详"}</time></span>
           <strong>{ch.title}</strong><span className="archive-excerpt">{ch.preview}</span>
         </button>)}
         {error && <p role="alert">{error}</p>}
@@ -200,26 +226,20 @@ export function Memoirs({path, paused, revision, read, settings}:{
     </section>
     <section className="archive-reader" aria-label="长篇回忆" ref={reader} tabIndex={-1} aria-busy={loading}>
       {page && count ? <>
-        <div className="archive-bar">
+        <div className="archive-bar" data-paged={page.previous!==null || page.next!==null}>
           <button className="archive-back" onClick={()=>{read(false);requestAnimationFrame(()=>list.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus());}}><ArrowLeft/>目录</button>
-          <span role="status">{status || (removed ? "可逐条恢复" : count>1 ? "长篇回忆 · 仅自己可见" : "正在积累 · 仅自己可见")}</span>
+          <span role="status">{status || (removed ? "可逐条恢复" : "")}</span>
           <div>
             {page.previous!==null && <button disabled={loading} aria-label="上一页回忆" onClick={()=>open(page.topic,page.previous!)}><ChevronLeft/></button>}
-            <span>{page.next!==null || page.previous!==null ? (page.offset+1)+"–"+(page.next??count)+" / " : ""}{count} 条</span>
+            <span>{page.next!==null || page.previous!==null ? (page.offset+1)+"–"+(page.next??count)+" / " : ""}{count} 条片段</span>
             {page.next!==null && <button disabled={loading} aria-label="下一页回忆" onClick={()=>open(page.topic,page.next!)}><ChevronRight/></button>}
           </div>
         </div>
         <article key={page.topic+page.offset} aria-label="回忆全文" data-flow={flow && !removed && count>1} tabIndex={0}>
-          <header>
-            <h2>{current?.title ?? "已移出的片段"}</h2>
-            {current && <div>
-              <time>{period(current)}</time>
-              {count>1 && <button aria-pressed={flow} onClick={()=>continuous(v=>!v)}>
-                {flow ? <><Quote/>逐段核对</> : <><BookOpen/>连读</>}
-              </button>}
-            </div>}
-          </header>
+          {removed && <h2>已移出的片段</h2>}
           {current ? <StoryWriter key={page.paragraphs.flat().map(r=>r.id+r.version).join("/")} path={path}
+            title={current.title} period={period(current)} flow={flow}
+            toggleFlow={count>1 ? ()=>continuous(v=>!v) : undefined}
             topic={page.topic} offset={page.offset} rows={page.paragraphs.flat()} inspect={(items,phrase)=>{suggest(phrase);inspect(items);}}
             changed={()=>moveTo({...latest.current})} revision={revision+"|"+page.writer_grants?.join("/")}>
             {content}

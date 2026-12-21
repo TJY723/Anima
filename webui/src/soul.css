@@ -1,12 +1,25 @@
 /* Personal view and navigation use the same palette as the management tools. */
 .anima-shell {
   font-variant-numeric: tabular-nums;
-  --reading: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
-  --wash: color-mix(in srgb, var(--primary) 7%, var(--card));
-  --lilac: #6354a2;
+  --reading: var(--font-sans);
+  --wash: color-mix(in srgb, var(--primary) 6%, var(--card));
+  --lilac: var(--primary);
 }
-.dark .anima-shell {
-  --lilac: #bfb4ff;
+.soul-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--tone);
+  background: color-mix(in srgb, currentColor 12%, var(--card));
+}
+.dark .soul-avatar { color: var(--night-tone); }
+.nav-switch .soul-avatar svg { width: 17px; height: 17px; }
+@media (max-width: 520px) {
+  .soul-avatar { height: 24px; width: 24px; border-radius: 8px; }
+  .nav-switch .soul-avatar svg { width: 15px; height: 15px; }
 }
 .dark .soul-mark {
   filter: drop-shadow(0 0 1px #edf5ff) brightness(1.42);
@@ -67,10 +80,7 @@ button:not(:disabled) {
 }
 .wordmark {
   gap: 3px !important;
-  font:
-    normal 29px Georgia,
-    "Times New Roman",
-    serif;
+  font: 620 24px/1.2 var(--font-sans);
   letter-spacing: -1.1px;
   margin-left: -6px;
 }
@@ -333,7 +343,7 @@ button:not(:disabled) {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 17px;
-  box-shadow: 0 3px 12px #2a428204;
+  box-shadow: 0 3px 12px #3c322104;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -1011,7 +1021,7 @@ button:not(:disabled) {
   padding: 3px 6px;
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   color: var(--primary);
-  font: 500 12px/1.35 Inter, "Microsoft YaHei UI", sans-serif;
+  font: 500 12px/1.35 var(--font-sans);
   letter-spacing: normal;
 }
 

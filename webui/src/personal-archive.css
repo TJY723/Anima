@@ -1,10 +1,10 @@
 .personal-archive {
-  --paper: color-mix(in srgb, var(--card) 95%, var(--soul-warm));
-  --selection: color-mix(in srgb, var(--card) 89%, var(--soul-warm));
+  --paper: color-mix(in srgb, var(--card) 61%, var(--background));
+  --selection: color-mix(in srgb, var(--primary) 10%, var(--card));
   padding-block: 24px;
   overflow-wrap: anywhere;
 }
-.archive-head, .archive-actions, .archive-byline, .archive-tabs, .archive-tabs button,
+.archive-head, .archive-actions, .archive-tabs, .archive-tabs button,
 .archive-stamp, .archive-tools, .archive-search, .archive-bar, .archive-bar div,
 .archive-meta, .archive-meta span, .archive-origin, .archive-reader button:not([data-slot]) {
   display: flex;
@@ -12,26 +12,40 @@
   gap: 8px;
 }
 .archive-head { justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
-.archive-actions { flex-wrap: wrap; }
-.archive-byline { color: var(--lilac); font-size: 13px; letter-spacing: .06em; margin-bottom: 5px; }
-.archive-head h1 { font: 600 33px/1.25 var(--reading); }
-.archive-tabs { gap: 4px 20px; flex-wrap: wrap; margin-bottom: 14px; }
+.archive-actions { flex-wrap: wrap; gap: 4px; }
+.archive-actions button { font-size: 13px; border-radius: 10px; padding-inline: 11px; gap: 6px; }
+.archive-actions button:not(.archive-compose) { color: var(--muted-foreground); }
+.archive-actions button:hover { color: var(--primary); }
+.archive-actions .archive-compose { margin-left: 6px; padding-inline: 16px; }
+.archive-actions .archive-compose:hover { color: var(--primary-foreground); }
+@media (min-width: 761px) {
+  .personal-archive:has(.writer-open[data-primary=true]) .archive-compose {
+    color: var(--primary); background: var(--card); border: 1px solid var(--border);
+  }
+}
+.archive-head h1 { font: 620 26px/1.3 var(--font-sans); }
+.archive-tabs { gap: 4px 21px; flex-wrap: wrap; margin-bottom: 14px; }
 .archive-tabs button {
   min-height: 40px; font-size: 14px; font-weight: 500; padding: 4px 2px;
   border-bottom: 2px solid transparent; color: var(--muted-foreground);
 }
-.archive-tabs button span { font-size: 12px; }
+.archive-tabs button span { font-size: 12px; font-weight: 450; }
+.archive-tabs button:hover { color: var(--primary); }
+.archive-tabs button:nth-child(2) { position: relative; }
+.archive-tabs button:nth-child(2)::before {
+  content: ""; position: absolute; left: -11px; height: 14px; border-left: 1px solid var(--input);
+}
 .archive-tabs button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); font-weight: 650; }
 .archive-tabs button[aria-pressed=true] span { color: var(--lilac); }
 .archive-pages {
   display: grid;
   grid-template-columns: minmax(295px, 32%) minmax(0,1fr);
-  height: clamp(465px, calc(100dvh - 278px), 940px);
+  height: clamp(425px, calc(100dvh - 232px), 1060px);
   background: var(--card); border: 1px solid var(--border); border-radius: 19px;
-  overflow: hidden; box-shadow: 0 6px 30px #20367408;
+  overflow: hidden; box-shadow: var(--shadow-card);
 }
 .archive-index, .archive-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.archive-index { border-right: 1px solid var(--border); background: var(--paper); }
+.archive-index { background: var(--paper); }
 .personal-archive svg { width: 16px; height: 16px; flex: none; }
 .archive-search {
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
@@ -41,26 +55,29 @@
 .archive-search input { min-width: 0; width: 100%; min-height: 39px; font-size: 14px; color: var(--foreground); outline: none; }
 .archive-search input::-webkit-search-cancel-button { display: none; }
 .archive-tools { padding: 7px 17px; color: var(--muted-foreground); font-size: 13px; }
-.archive-tools select { background: transparent; padding-block: 7px; max-width: 38%; cursor: pointer; }
+.archive-filter { position: relative; max-width: 38%; }
+.archive-filter select {
+  appearance: none; max-width: 100%; cursor: pointer; border-radius: 8px;
+  padding: 7px 24px 7px 7px; text-overflow: ellipsis;
+}
+.archive-filter select:hover { background: var(--wash); color: var(--primary); }
+.archive-filter svg { position: absolute; top: 50%; right: 6px; width: 13px; translate: 0 -50%; pointer-events: none; }
 .archive-tools option { background: var(--card); }
 .archive-tools > span { margin-left: auto; font-size: 12px; }
 .archive-list, .archive-reader > article { overflow-y: auto; scrollbar-width: thin; flex: 1; min-height: 0; }
 .archive-list { padding: 0 10px 12px; }
 .archive-list > button[data-slot] { width: 100%; margin: 4px 0; }
 .archive-item {
-  display: block; position: relative; width: 100%; text-align: left; padding: 14px 15px;
-  border-bottom: 1px solid var(--border); line-height: 1.6;
+  display: block; position: relative; width: 100%; text-align: left; padding: 14px 16px;
+  border-radius: 13px; margin-bottom: 6px; line-height: 1.6;
 }
 .archive-item:hover { background: var(--wash); }
-.archive-item[aria-current=true] { background: var(--selection); border-color: transparent; border-radius: 12px; }
-.archive-item[aria-current=true]::before {
-  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px;
-  width: 3px; background: var(--lilac); border-radius: 10px;
-}
+.archive-item[aria-current=true] { background: var(--selection); }
+.archive-item[aria-current=true] strong { color: var(--primary); }
 .archive-item strong, .archive-excerpt { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.archive-item strong { font-size: 15px; font-weight: 580; margin-block: 4px; }
+.archive-item strong { font-size: 15px; font-weight: 610; margin-block: 5px 3px; }
 .archive-excerpt { font-size: 13px; color: var(--muted-foreground); }
-.archive-stamp { font-size: 12px; color: var(--lilac); gap: 4px; }
+.archive-stamp { font-size: 12px; color: var(--muted-foreground); gap: 4px; }
 .archive-stamp svg { width: 13px; height: 13px; }
 .archive-stamp time { margin-left: auto; color: var(--muted-foreground); }
 .archive-bar {
@@ -81,7 +98,7 @@
 .archive-meta { margin-bottom: 17px; }
 .archive-meta span:first-child { color: var(--lilac); }
 .archive-meta button { margin-left: auto; color: var(--primary); min-height: 34px; }
-.archive-prose { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; line-height: 1.95; letter-spacing: .01em; }
+.archive-prose { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.9; }
 .archive-prose mark { color: inherit; background: var(--selection); border-bottom: 2px solid var(--lilac); }
 .archive-reader blockquote { margin: 14px 0; border-left: 3px solid var(--soul-warm); padding: 8px 16px; background: var(--paper); }
 .archive-reader article > button:not([data-slot]), .archive-origin button { min-height: 38px; font-size: 14px; color: var(--primary); }
@@ -96,12 +113,15 @@
 @media (max-width: 760px) {
   .personal-archive { padding-block: 14px 8px; }
   .archive-head { margin-bottom: 10px; gap: 10px; }
-  .archive-head h1 { font-size: 25px; }
+  .archive-head h1 { font-size: 22px; }
   .archive-head button[data-slot] { font-size: 12px; padding-inline: 9px; gap: 4px; }
   .archive-head button[data-slot] svg { width: 14px; }
-  .archive-tabs { gap: 0 14px; margin-bottom: 9px; }
+  .archive-tabs { gap: 0 15px; margin-bottom: 9px; }
+  .archive-tabs button:nth-child(2)::before { left: -8px; }
+  .archive-actions .archive-compose { margin-left: 0; }
+  .archive-actions { gap: 1px; }
   .archive-tabs button { font-size: 13px; gap: 5px; min-height: 34px; }
-  .archive-pages { grid-template-columns: minmax(0,1fr); height: max(360px,calc(100dvh - 292px)); }
+  .archive-pages { grid-template-columns: minmax(0,1fr); height: max(360px,calc(100dvh - 313px)); }
   .archive-index { border-right: none; }
   .archive-search input { font-size: 16px; }
   .archive-search { margin: 11px 12px 0; }
@@ -117,9 +137,21 @@
   .archive-meta { gap: 6px 11px; }
 }
 @media (max-width: 405px) {
-  .archive-actions { gap: 4px; }
-  .archive-head button[data-slot] { padding-inline: 7px; }
+  .archive-actions { gap: 0; }
+  .archive-head button[data-slot] { padding-inline: 8px; }
   .archive-head button[data-slot] svg { display: none; }
+}
+
+@media (max-width: 350px) {
+  .personal-archive[data-reading=false] .archive-pages { height: max(345px, calc(100dvh - 341px)); }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .archive-pages { height: max(395px, calc(100dvh - 283px)); }
+}
+@media (min-width: 761px) and (max-width: 930px) {
+  .archive-tabs { gap: 2px 13px; }
+  .archive-tabs button { gap: 5px; font-size: 13px; }
+  .archive-tabs button:nth-child(2)::before { left: -7px; }
 }
 
 .archive-links { border-top: 1px solid var(--border); margin-top: 18px; }

@@ -3,37 +3,44 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Silver, midnight blue and violet are shared by all views. */
+/* Neutral paper and ink stay constant when switching people. */
+:root, [data-tone="tide"] { --tone: #2b6e73; --night-tone: #94d5d2; }
+[data-tone="mist"] { --tone: #6e6399; --night-tone: #cec3ee; }
+[data-tone="fern"] { --tone: #536d4b; --night-tone: #b8d4ac; }
+[data-tone="clay"] { --tone: #97583e; --night-tone: #edb69d; }
+[data-tone="rose"] { --tone: #92576a; --night-tone: #e8b3c6; }
+[data-tone="dune"] { --tone: #85622e; --night-tone: #e3c595; }
+
 :root {
   --radius: 0.875rem;
-  --background: #f5f7fb;
-  --foreground: #223759;
+  --background: #f7f5f0;
+  --foreground: #1c1b19;
   --card: #ffffff;
-  --card-foreground: #223759;
+  --card-foreground: var(--foreground);
   --popover: #ffffff;
-  --popover-foreground: #223759;
-  --primary: #304f84;
+  --popover-foreground: var(--foreground);
+  --primary: var(--tone);
   --primary-foreground: #ffffff;
-  --secondary: #e9eef8;
-  --secondary-foreground: #223759;
-  --muted: #f1f4fa;
-  --muted-foreground: #526782;
-  --accent: rgba(53, 79, 132, 0.08);
-  --accent-foreground: #223759;
-  --destructive: #c44a4a;
-  --border: rgba(34, 55, 89, 0.09);
-  --input: rgba(34, 55, 89, 0.16);
-  --ring: rgba(53, 79, 132, 0.38);
-  --sidebar: #f0f3fb;
-  --faint: #64738b;
-  --hover: rgba(34, 55, 89, 0.04);
+  --secondary: #efede7;
+  --secondary-foreground: var(--foreground);
+  --muted: #f5f3ef;
+  --muted-foreground: #6b6862;
+  --accent: color-mix(in srgb, var(--primary) 9%, transparent);
+  --accent-foreground: var(--foreground);
+  --destructive: #b5433b;
+  --border: rgb(57 49 36 / 10%);
+  --input: rgb(57 49 36 / 18%);
+  --ring: color-mix(in srgb, var(--primary) 40%, transparent);
+  --sidebar: #f3f0e9;
+  --faint: #766f67;
+  --hover: rgb(68 55 31 / 4%);
   --panel2: #ffffff;
   --pill: #ffffff;
   --hi: rgba(255, 255, 255, 0.94);
-  --glow: rgba(53, 79, 132, 0.24);
-  --soul: #304f84;
-  --soul-warm: #806bc0;
-  --shadow-card: 0 1px 2px rgba(20, 24, 33, 0.04), 0 6px 20px -8px rgba(20, 24, 33, 0.07);
+  --glow: color-mix(in srgb, var(--primary) 22%, transparent);
+  --soul: var(--primary);
+  --soul-warm: var(--primary);
+  --shadow-card: 0 2px 4px rgb(47 36 18 / 3%), 0 8px 26px -12px rgb(47 36 18 / 8%);
   --ground: var(--background);
   --tag-gray: #eef0f3; --tag-gray-fg: #454d5c;
   --tag-brown: #f2ebe2; --tag-brown-fg: #5c412d;
@@ -44,37 +51,28 @@
   --tag-purple: #efecfc; --tag-purple-fg: #4a3f94;
   --tag-pink: #fae8ef; --tag-pink-fg: #7b2d4b;
   --tag-red: #fbe6e5; --tag-red-fg: #942626;
-  --callout: rgba(34, 55, 89, 0.035);
+  --callout: rgb(63 51 32 / 4%);
 }
 
 .dark {
-  --background: #0f141e;
-  --foreground: #e7ecfb;
-  --card: #161d2b;
-  --card-foreground: #e7ecfb;
-  --popover: #182030;
-  --popover-foreground: #e7ecfb;
-  --primary: #a6c4ff;
-  --primary-foreground: #071417;
-  --secondary: #1c2436;
-  --secondary-foreground: #e7ecfb;
-  --muted: rgba(180, 204, 228, 0.07);
-  --muted-foreground: #adb7c7;
-  --accent: rgba(166, 196, 255, 0.11);
-  --accent-foreground: #e7ecfb;
+  --background: #1b1b1a;
+  --foreground: #f4f1e9;
+  --card: #252523;
+  --popover: #2b2a28;
+  --primary: var(--night-tone);
+  --primary-foreground: #191917;
+  --secondary: #343431;
+  --muted: #302f2d;
+  --muted-foreground: #bfbab0;
   --destructive: #f28585;
-  --border: rgba(215, 228, 245, 0.11);
-  --input: rgba(190, 212, 234, 0.18);
-  --ring: rgba(166, 196, 255, 0.42);
-  --sidebar: #111724;
-  --faint: #8490a3;
-  --hover: rgba(220, 238, 245, 0.06);
-  --panel2: #182030;
-  --pill: rgba(200, 225, 235, 0.09);
-  --hi: rgba(255, 255, 255, 0.06);
-  --glow: rgba(166, 196, 255, 0.34);
-  --soul: #a6c4ff;
-  --soul-warm: #b7a4ff;
+  --border: rgb(247 241 225 / 12%);
+  --input: rgb(247 241 225 / 22%);
+  --sidebar: #20201f;
+  --faint: #aca69e;
+  --hover: rgb(247 241 225 / 6%);
+  --panel2: #2c2b28;
+  --pill: rgb(247 241 225 / 9%);
+  --hi: rgb(247 241 225 / 6%);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.45);
   --ground: var(--background);
   --tag-gray: rgba(175,195,215,.12); --tag-gray-fg: #c9d2e0;
@@ -90,10 +88,9 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Georgia", "Songti SC", "STSong", "Noto Serif SC", "SimSun", ui-serif, serif;
-  --font-display: var(--font-serif);
-  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: var(--font-sans);
   --color-panel2: var(--panel2);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -129,8 +126,8 @@
   body { @apply text-foreground font-sans antialiased; background: var(--ground); font-size: 14.5px; line-height: 1.65; }
   h1, h2, h3, .soul-serif { font-family: var(--font-sans); letter-spacing: -0.015em; }
   .dark body, .dark { --hi: rgba(255,255,255,.045); }
-  .tabular, .tabular-nums { font-variant-numeric: tabular-nums; }
-  ::selection { background: rgba(53, 79, 132, 0.22); }
+  time, input[type=date], input[type=datetime-local], .font-mono, .tabular, .tabular-nums { font-variant-numeric: tabular-nums; }
+  ::selection { background: var(--glow); }
 }
 
 .surface-card { background: var(--card); box-shadow: var(--shadow-card); }

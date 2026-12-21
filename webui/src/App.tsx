@@ -1,7 +1,7 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { lockSession } from "./access";
-import { LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
+import { Waves, Haze, Leaf, Sunset, Flower2, Mountain, LockKeyhole, Settings as Cog, ContactRound, FolderOpen, Feather, Plus, Ellipsis, Check } from "lucide-react";
 import { BookMarked, BookOpen, ChevronDown, CircleSlash, Cpu, FileUp, Flame, History, Moon, MoonStar, RotateCw, ScanSearch, Search, Settings2, Sun, Users, Waypoints } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -100,7 +100,7 @@ function useDestination() {
 }
 
 function More({ mobile = false }: { mobile?: boolean }) {
-  const { dark, setDark, overview, route } = useApp();
+  const { dark, setDark, overview, route, setCreating } = useApp();
   const to = useDestination();
   const conflicts = overview?.stats?.conflict_candidates ?? 0;
   return <DropdownMenu>
@@ -108,6 +108,7 @@ function More({ mobile = false }: { mobile?: boolean }) {
       <Ellipsis />{mobile && "更多"}{conflicts > 0 && <i className="alert-dot" />}
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" side={mobile ? "top" : "bottom"} sideOffset={8} className="w-60 rounded-xl p-1.5 shadow-lg">
+      {route.page === "shared" && <DropdownMenuItem onSelect={() => setCreating(true)}><Plus />记一件事</DropdownMenuItem>}
       {TOOLS.map((t, i) => <DropdownMenuItem key={t.key} onSelect={() => to(t.key)}
         className={cn("min-h-9", [4,7].includes(i) && "mt-1 border-t pt-2", route.page === t.key && "bg-accent text-primary")}>
         {t.icon}{t.label}{t.key === "dream" && conflicts > 0 && <span className="ml-auto text-xs">{conflicts} 待确认</span>}
@@ -120,6 +121,21 @@ function More({ mobile = false }: { mobile?: boolean }) {
       <Unbuilt />
     </DropdownMenuContent>
   </DropdownMenu>;
+}
+
+// Derive the accent from the display name, without persisting a preference or exposing an ID.
+const tones = ["mist", "fern", "clay", "rose", "tide", "dune"] as const;
+const toneIcons = { mist: Haze, fern: Leaf, clay: Sunset, rose: Flower2, tide: Waves, dune: Mountain };
+function toneOf(name: string) {
+  let hash = 0;
+  for (const char of name.normalize()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return tones[hash % tones.length];
+}
+
+function SoulAvatar({ name }: { name: string }) {
+  const tone = toneOf(name);
+  const Icon = toneIcons[tone];
+  return <span className="soul-avatar" aria-hidden="true" data-tone={tone}><Icon /></span>;
 }
 
 function TopNav() {
@@ -143,12 +159,14 @@ function TopNav() {
             <small className="trial-mark" title="独立保存，与日常记忆库分开">试用</small>}</button>
           {ready && <DropdownMenu>
             <DropdownMenuTrigger className="nav-switch" aria-label={"切换灵魂，当前" + (currentSoul?.name || "尚未创建")}>
+              {currentSoul && <SoulAvatar name={currentSoul.name} />}
               <span className="truncate">{currentSoul?.name || "选择灵魂"}</span><ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" sideOffset={10} className="w-60 rounded-xl">
               <DropdownMenuLabel>切换灵魂</DropdownMenuLabel>
               {souls.map(s => <DropdownMenuItem key={s.id} onSelect={() => switchTo(s.id)}>
-                {s.soul_type === "character" ? <Feather /> : <Cpu />}<span className="truncate">{s.name}</span>
+                <SoulAvatar name={s.name} /><span className="truncate">{s.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{s.soul_type === "character" ? "角色" : "助手"}</span>
                 {currentSoul?.id === s.id && <Check className="ml-auto" />}
               </DropdownMenuItem>)}
               <DropdownMenuSeparator />
@@ -162,7 +180,7 @@ function TopNav() {
             <button className="nav-search" aria-label="搜索记忆和项目" title="搜索记忆和项目 (Ctrl K)" onClick={() => setCmd(true)}>
               <Search /><span>搜索</span><Kbd>Ctrl K</Kbd>
             </button>
-            <button className="nav-add" onClick={() => setCreating(true)}><Plus />记一件事</button>
+            {active !== "shared" && <button className="nav-add" onClick={() => setCreating(true)}><Plus />记一件事</button>}
             <button className="nav-general" aria-label="通用设置" title="通用设置" onClick={() => go("general")}
               aria-current={active === "general" ? "page" : undefined}><Cog /></button>
             <More />
@@ -256,6 +274,12 @@ function Status() {
 
 export default function App() {
   const { route, ready, go, currentSoul: appSoul, error, reload, overview, souls } = useApp();
+  // Radix menus and dialogs are mounted outside the app shell.
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    if (appSoul) html.dataset.tone = toneOf(appSoul.name);
+    return () => { delete html.dataset.tone; };
+  }, [appSoul?.name]);
   const [showIntro, setIntro] = useState<boolean>();
   useEffect(() => {
     if (ready && showIntro === undefined) {

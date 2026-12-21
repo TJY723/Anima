@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { homeAttitude } from "../lib/present";
 import { SoulHome, retentionText } from "./SoulHome";
 import { FeelingJournal, FeelingSummary } from "./FeelingJournal";
 import { cardText, type Disposition, type Feelings } from "../lib/feelings";
@@ -73,11 +74,16 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
   </>;
 }
 
-function RelationshipPanel({ path, person, soul, data, busy, error, save, clearError, chat, featured }: {
+function RelationshipPanel({ path, person, soul, data: source, busy, error, save, clearError, chat, featured }: {
   path: string; person: string; soul: string; data: Relationship; busy: boolean; error: string | null;
   featured?: boolean | "aside"; chat?: () => void;
   save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void;
 }) {
+  // Keep the homepage and its edit/fix controls on the same reading.
+  const data = featured === true ? {
+    ...source,
+    automatic: { ...source.automatic, attitude: homeAttitude(source.feelings, source.voice.initiative) },
+  } : source;
   const [draft, setDraft] = useState<{ values: Overrides; original: Overrides; revision: number }>();
   const { go } = useApp();
   const [sources, setSources] = useState(false);
@@ -299,8 +305,8 @@ function Understanding({ data, soul, busy, save, error, compact }: {
   const rows = filter === "历史" ? data.insights.filter(i => !i.active || i.history.length)
     : current.filter(i => filter === "全部" || i.category === filter);
   return <>
-    {compact ? <button className="soul-understand" type="button" onClick={() => setOpen(true)}>
-      我们的默契 · 查看与纠正 <ChevronRight/>
+    {compact ? <button className="soul-understand" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
+      查看与纠正 <ChevronRight/>
     </button> : <button type="button" onClick={() => setOpen(true)}
       className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Waves size={20}/></span>

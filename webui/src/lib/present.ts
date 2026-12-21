@@ -31,7 +31,7 @@ function concern(t: Pending) {
   const topic = t.topic_label;
   if (t.kind === "space") return "你想安静一会儿，先不追问。";
   if (t.kind === "repair") {
-    if (t.cause === "apology") return "听到了道歉，你们的分歧还没有完全说清。";
+    if (t.cause === "apology") return "听到了道歉，分歧还没说开。";
     if (t.cause === "tentative") return "有和好的意愿，还有些话需要说清楚。";
     return t.cause === "miss" ? "让你失望的事还有待回应。" : "你们之间还有没说开的分歧。";
   }
@@ -40,20 +40,21 @@ function concern(t: Pending) {
     return label + (t.status === "overdue" ? "，结果待确认。" : "，还在计划中。");
   }
   if (t.cause === "loss") return "你正面对的那份失落。";
-  if (t.topic === "sleep") return "你现在睡得好不好，能不能休息够。";
+  if (t.topic === "sleep") return "最挂心的是你现在睡得好不好。";
   return topic ? "你在" + topic + "方面的近况。" : "你现在过得怎么样。";
 }
 
 function presentAttitude(f: Feelings) {
+  if (!f.enabled || f.locked) return "";
   const pending = f.threads.find(t => !t.inferred);
   if (pending?.kind === "space") return "给你留出空间，由你决定聊什么、聊多久。";
   if (pending?.kind === "repair") {
     if (pending.cause === "apology" || pending.cause === "tentative")
-      return "愿意听你解释，先确认彼此的意思，不急着定论。";
+      return "愿意听你解释，先确认彼此的意思。";
     return "在意你的感受，想先弄清哪里没听懂，不抢着辩解。";
   }
   if (pending?.kind === "care") return pending.cause === "loss"
-    ? "愿意安静地陪你，不催你振作。" : "想关心你，又不想问得太多。说多少由你决定。";
+    ? "愿意安静地陪你，不催你振作。" : "想关心你，又怕问得太多。";
   if (pending?.kind === "plan") return "把约定放在心上，同时尊重你自己的进度。";
   if (f.inferred) return "";
   switch (f.current) {
@@ -65,25 +66,53 @@ function presentAttitude(f: Feelings) {
   }
 }
 
+export function homeAttitude(f: Feelings, initiative: "auto" | "listen" | "idea" | "opinion") {
+  return presentAttitude(f) || {
+    listen: "先听你说完，等你想讨论时再提建议。",
+    idea: "有合适的机会，会主动给你一个新思路。",
+    opinion: "有不同意见时，会说出自己的理由。",
+    auto: "愿意听听你的意思，再决定要不要提建议。"
+  }[initiative];
+}
+
+function currentThought(f: Feelings) {
+  if (f.inferred) return "这只是对语气的一种推测，真实含义还需要确认。";
+  if (f.current === "joy" && f.topic) {
+    const topics: Record<string, string> = { study: "学业", project: "项目", creative: "创作", work: "工作" };
+    if (topics[f.topic]) return "为你在" + topics[f.topic] + "上的好消息开心。";
+  }
+  if (f.current === "care" && f.topic && f.threads.some(t => t.kind === "care" && t.topic === f.topic && !t.inferred)) {
+    if (f.topic === "sleep") return "惦记着你有没有睡好。想问一声，又怕打扰你休息。";
+    if (f.topic === "health") return "有些放心不下你的身体。想听听你现在感觉怎么样。";
+    if (f.topic === "study") return "有点担心你在学习上的压力，想听听哪里最让你费心。";
+    if (f.topic === "project") return "在意你做这个项目时的感受，想听你说说最费劲的部分。";
+  }
+  return moods[f.current] || (!f.last_at && f.reason) || "此刻心绪平稳，可以专心听你说。";
+}
+
 export function presentState(f: Feelings) {
-  if (!f.enabled) return { summary: "未启用心境。可以在灵魂工作台里开启。", intensity: "", stance: "", concerns: [] };
-  if (f.locked) return { summary: f.reason || "当前使用固定心境。", intensity: "", stance: "", concerns: [] };
+  if (!f.enabled) return { lead: "", others: [], summary: "未启用心境。可以在灵魂工作台里开启。", intensity: "", stance: "", concerns: [] };
+  if (f.locked) return { lead: f.reason, others: [], summary: f.reason || "当前使用固定心境。", intensity: "", stance: "", concerns: [] };
   const concerns = [...new Set(f.threads.map(t => (t.inferred ? "待确认 · " : "") + concern(t)))];
   const intensity = !f.current || f.inferred ? "" :
     f.strength >= .7 ? "感受强烈" : f.strength >= .35 ? "感受清晰" : "感受轻微";
-  const summary = f.inferred ? "这只是对语气的一种推测，真实含义还需要确认。" :
-    moods[f.current] || (!f.last_at && f.reason) || "此刻心绪平稳，可以专心听你说。";
-  return { summary, intensity, stance: presentAttitude(f), concerns };
+  const summary = currentThought(f);
+  const match = !f.inferred && f.threads.find(t =>
+    !t.inferred && (!f.current || (t.cause === f.current && (!f.topic || t.topic === f.topic))));
+  const lead = match ? concern(match) : f.current ? summary : "";
+  return { lead, others: concerns.filter(line => line !== lead), summary, concerns, intensity, stance: presentAttitude(f) };
 }
 
 type Insight = { active: boolean; excluded: boolean; retention: string; category: string };
 
-export function visibleInsights<T extends Insight>(items: T[]) {
+export function visibleInsights<T extends Insight>(items: T[], firstCategory?: string) {
   const selected: T[] = [];
   for (const item of items) {
     if (!item.active || item.excluded || item.retention === "past") continue;
-    if (!selected.some(i => i.category === item.category)) selected.push(item);
-    if (selected.length === 3) break;
+    if (selected.some(i => i.category === item.category)) continue;
+    if (item.category === firstCategory) selected.unshift(item);
+    else if (selected.length < 3) selected.push(item);
+    if (selected.length >= 3 && (!firstCategory || selected[0].category === firstCategory)) break;
   }
-  return selected;
+  return selected.slice(0, 3);
 }

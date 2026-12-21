@@ -1,12 +1,15 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, Feather, HeartHandshake, History, MessagesSquare, PencilLine, Waves } from "lucide-react";
+import { ArrowUpRight, Compass, Feather, HeartHandshake, History, MessagesSquare, Pause, PencilLine, Play, Waves } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useApp } from "../store";
 import { presentState, visibleInsights } from "../lib/present";
-import { dispositions, type Feelings } from "../lib/feelings";
+import { SoulFlame } from "./SoulFlame";
+import { auraFor } from "../lib/aura";
+import { dispositions } from "../lib/feelings";
 import { useResponsePreview } from "./FeelingJournal";
 import type { Relationship } from "./RelationshipPanel";
 import "../soul-home.css";
+import "../soul-flame.css";
 
 const examples = ["我回来了", "帮我修复登录报错", "先听我说完", "换个角度想想"];
 const actions: Record<string, string> = {
@@ -22,23 +25,6 @@ const actions: Record<string, string> = {
 export const retentionText = {
   past: "只留在当时", temporary: "暂时参考", reinforced: "多次印证", confirmed: "本人确认", stated: "日常观察",
 };
-
-function Aura({ state }: { state: Feelings }) {
-  const level = state.enabled && !state.locked ? state.strength : 0;
-  return <div className="soul-aura" aria-hidden="true">
-    <svg viewBox="0 0 380 238" fill="none" stroke="currentColor" strokeWidth=".85">
-      <circle cx="190" cy="119" r="89" opacity=".24"/>
-      <circle cx="190" cy="119" r="105" strokeDasharray="1 6" opacity=".5"/>
-      <ellipse cx="190" cy="119" rx="169" ry="56" transform="rotate(-18 190 119)" opacity=".36"/>
-      <ellipse cx="190" cy="119" rx="150" ry="59" transform="rotate(23 190 119)" opacity=".16"/>
-      <g fill="currentColor" stroke="none">
-        <circle cx="100" cy="64" r="3"/><circle cx="271" cy="156" r="4"/><circle cx="322" cy="47" r="2.5"/>
-        <path d="M73 148q0 10 10 10-10 0-10 10 0-10-10-10 10 0 10-10M251 36q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8"/>
-      </g>
-    </svg>
-    <img className="soul-mark" src="/anima.svg" alt="" style={{ transform: "scale(" + (.93 + level * .11) + ")" }}/>
-  </div>;
-}
 
 function Decision({ data, path }: { data: Relationship; path: string }) {
   const [question, ask] = useState(examples[0]);
@@ -72,90 +58,69 @@ type Props = {
 export function SoulHome({ data, path, soul, journal, edit, speak, inspect, chat, busy, children }: Props) {
   const f = data.feelings;
   const live = f.enabled && !f.locked;
-  const tone = ["joy", "relief", "kept", "warm", "repair"].includes(f.current) ? 252 :
-    ["care", "loss", "miss", "friction", "mixed"].includes(f.current) ? 210 : 229;
+  const aura = auraFor(f);
+  const [still, setStill] = useState(false);
   const { currentSoul } = useApp();
   const [experiment, setExperiment] = useState(false);
   const profile = currentSoul && path.endsWith("/" + currentSoul.id) ? currentSoul : undefined;
   const goal = profile?.will.enabled ? profile.will.goals.find(g => g.status === "active") : undefined;
   const persona = profile?.modules.persona_facets ? profile.persona : undefined;
-  const { summary, concerns, intensity, stance } = presentState(f);
+  const { lead, others, summary, intensity } = presentState(f);
   const impression = data.manual.impression ?? data.automatic.impression;
-  const insights = visibleInsights(data.insights);
+  const insights = visibleInsights(data.insights, "用语");
   const voice = data.voice;
   const speaking = {
     gentle: "说话温和，给你留出思考的时间。", frank: "有自己的判断，愿意直说理由。",
     calm: "话不多，愿意听你慢慢讲。", playful: "语气轻快，合适时会开个小玩笑。",
     balanced: "跟着你的语气和节奏聊。"
   }[f.disposition];
-  const initiative = {
-    listen: "先听你说完，等你想讨论时再提建议。",
-    idea: "有合适的机会，会主动给你一个新思路。",
-    opinion: "有不同意见时，会说出自己的理由。",
-    auto: "愿意听听你的意思，再决定要不要提建议。"
-  }[voice.initiative];
-  const attitude = data.manual.attitude ?? (stance || initiative);
+  const attitude = data.manual.attitude ?? data.automatic.attitude;
   const showBond = f.enabled && (data.messages > 0 || f.locked);
   const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
   const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
-  return <div className="soul-home" style={{ "--soul-hue": tone, "--glow": .09 + f.strength * .14 } as CSSProperties}>
+  const colors = {
+    "--soul-hue": aura.hue, "--strength": aura.level, "--height": aura.height, "--cycle": aura.seconds + "s",
+  } as CSSProperties;
+  return <div className="soul-home" style={colors}>
     <div className="soul-moment">
-      <div className="soul-now">
+      <div className="soul-now" data-form={aura.form} data-motion={!aura.moving ? "static" : still ? "paused" : "live"}>
+        <SoulFlame aura={aura}/>
         <div className="soul-now-text">
           <div className="soul-kicker">
-            <span>此刻心境</span>
-            {intensity && " · " + intensity}
+            <span>{soul} · 此刻心境</span>
+            {intensity && <span className="soul-strength">
+              <i aria-hidden="true">{[1,2,3].map(i => <i key={i} data-lit={i <= aura.bars}/>)}</i>{intensity}
+            </span>}
             {live && f.inferred && " · 推测"}
             {f.enabled && f.locked && " · 已锁定"}
             {data.paused && " · 学习已暂停"}
           </div>
-          <h1>{soul}<em>{f.enabled ? f.mood : "心境已关闭"}</em></h1>
-          <p>{summary}</p>
+          <div aria-live="polite" aria-atomic="true" className="soul-reading">
+            <h1>{f.enabled ? f.mood : "心境已关闭"}</h1>
+            {lead && <p>{lead}</p>}
+            {others.slice(0,1).map(line => <p className="soul-other" key={line}>{line}</p>)}
+            {goal && <div className="soul-goal"><Compass/>
+              <span>{{ goal:"目标", intention:"主动习惯", preference:"自身偏好" }[goal.kind]}</span>{goal.title}
+            </div>}
+          </div>
           <div className="soul-links">
-            <button onClick={journal}><History/>相处记录与修正</button>
-            <button aria-expanded={experiment} onClick={() => setExperiment(!experiment)}>
+            <button className="soul-try" aria-expanded={experiment} onClick={() => setExperiment(!experiment)}>
               <MessagesSquare/>{experiment ? "收起预演" : "试一句话"}
             </button>
+            <button onClick={journal}><History/>相处记录与修正</button>
             {chat && <button onClick={chat}>去试聊<ArrowUpRight/></button>}
           </div>
         </div>
-        <Aura state={f}/>
+        {aura.moving && <button type="button" className="soul-still" onClick={() => setStill(!still)}
+          aria-label={still ? "播放心境动效" : "暂停心境动效"} title={still ? "播放心境动效" : "暂停心境动效"}>
+          {still ? <Play/> : <Pause/>}
+        </button>}
       </div>
-      <dl className="soul-facets">
-        <div>
-          <dt>对你的态度<button onClick={edit} disabled={busy} aria-label="印象与态度"><PencilLine/></button></dt>
-          <dd>{attitude || "已隐藏相处态度。"}</dd>
-        </div>
-        <div>
-          <dt>说话方式<button onClick={speak} disabled={busy} aria-label="说话方式"><Waves/></button></dt>
-          <dd><b>{dispositions[f.disposition]}</b>　{voice.tone === "auto" && f.setting === "auto" && persona?.speaking_style
-            ? persona.speaking_style : speaking}</dd>
-          {voice.phrases.length > 0 && <dd className="soul-note">口头禅　{voice.phrases.join("、")}</dd>}
-          {voice.avoid.length > 0 && <dd className="soul-note">避开　{voice.avoid.join("、")}</dd>}
-        </div>
-        <div>
-          <dt>放在心上的事</dt>
-          {concerns.map(line => <dd key={line}>{line}</dd>)}
-          {goal && <dd><b>{{goal: "当前目标", intention: "主动习惯", preference: "自身偏好"}[goal.kind]}</b>　{goal.title}</dd>}
-          {!concerns.length && !goal && <dd className="soul-quiet">{live ? "眼下没有悬着的事。" : "当前不推断挂念的事。"}</dd>}
-        </div>
-      </dl>
     </div>
     {experiment && <Decision path={path} data={data}/>}
     <div className="soul-columns">
-      <article className="soul-bond">
-        <h2><HeartHandshake/>我们之间<button onClick={inspect}>查看依据<ArrowUpRight/></button></h2>
-        {showBond && <dl className="soul-distance">
-          <div><dt>亲近感</dt><dd>{closeness}</dd></div>
-          <div><dt>信任</dt><dd>{trust}</dd></div>
-        </dl>}
-        <div className="soul-impression"><strong>对你的印象</strong>
-          <button onClick={edit} disabled={busy}>修正印象<PencilLine/></button>
-        </div>
-        <p>{impression || (data.manual.impression === "" ? "已隐藏印象。" : "还没有足够的线索来描述你。")}</p>
-      </article>
-      <article className="soul-insights">
-        <h2><Feather/>现在懂你的地方</h2>
+      {insights.length > 0 && <article className="soul-insights">
+        <h2><Feather/>我们的默契{children}</h2>
         {insights.map(i => <div className="soul-insight" key={i.id}>
           <span>{i.category}</span>
           <p>{i.category === "用语" && <b>「{i.term}」{i.situation && "（" + i.situation + "）"}</b>}
@@ -163,8 +128,39 @@ export function SoulHome({ data, path, soul, journal, edit, speak, inspect, chat
             {i.retention !== "stated" && <small>{retentionText[i.retention]}</small>}
           </p>
         </div>)}
-        {!insights.length && <p className="soul-quiet">目前还没有可以确认的偏好或特别的说法。</p>}
-        {children}
+      </article>}
+      <article className="soul-bond">
+        <h2><HeartHandshake/>我们之间<button onClick={inspect}>查看依据<ArrowUpRight/></button></h2>
+        <dl className="soul-facets">
+          <div>
+            <dt>态度</dt>
+            <dd>{attitude || "已隐藏"}{data.manual.attitude !== null && <small>手动固定</small>}</dd>
+            <button onClick={edit} disabled={busy} aria-label="印象与态度"><PencilLine/></button>
+          </div>
+          {impression && <div>
+            <dt>印象</dt><dd>{impression}</dd>
+            <button onClick={edit} disabled={busy} aria-label="修正印象"><PencilLine/></button>
+          </div>}
+          <div>
+            <dt>说话方式</dt>
+            <dd><b>{dispositions[f.disposition]}</b>{voice.phrases.map(phrase => <span key={phrase}>「{phrase}」</span>)}</dd>
+            <button onClick={speak} disabled={busy} aria-label="说话方式"><Waves/></button>
+          </div>
+        </dl>
+        <details className="soul-bond-more">
+          <summary>相处细节</summary>
+          {showBond && <dl className="soul-distance">
+            <div><dt>亲近感</dt><dd>{closeness}</dd></div>
+            <div><dt>信任</dt><dd>{trust}</dd></div>
+          </dl>}
+          {others.slice(1).map(line => <p key={line}>{line}</p>)}
+          {summary !== lead && <p>{summary}</p>}
+          <p>{voice.tone === "auto" && f.setting === "auto" && persona?.speaking_style ? persona.speaking_style : speaking}</p>
+          {voice.avoid.length > 0 && <p>避开　{voice.avoid.join("、")}</p>}
+        </details>
+        {!insights.length && <div className="soul-empty-insights">
+          <Feather/>我们的默契{children}
+        </div>}
       </article>
     </div>
   </div>;

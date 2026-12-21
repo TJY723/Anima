@@ -1,9 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { presentState, visibleInsights } from "../src/lib/present.ts";
+import { presentState, visibleInsights, homeAttitude } from "../src/lib/present.ts";
 
 const repair = {kind:"repair", cause:"apology"};
 const sleep = {kind:"care", topic:"sleep", topic_label:"睡眠"};
+
+test("one concrete issue leads the page and cannot repeat in secondary lines", () => {
+  const focus = presentState(now);
+  assert.match(focus.lead,/道歉.*分歧/);
+  assert.equal(focus.others.length,1);
+  assert.match(focus.others[0],/睡/);
+  assert.doesNotMatch(focus.lead,/私聊原文|上次/);
+  assert.equal(presentState({...now,locked:true,reason:"今天想写歌"}).lead,"今天想写歌");
+  assert.equal(presentState({...now,enabled:false}).lead,"");
+  assert.doesNotMatch(presentState({...now,inferred:true}).lead,/道歉/);
+  assert.doesNotMatch(presentState({...now,current:"joy"}).lead,/分歧/);
+});
+
+test("the editable attitude follows the active situation and falls back to the configured initiative", () => {
+  assert.equal(homeAttitude(now,"idea"),presentState(now).stance);
+  assert.match(homeAttitude({...now,locked:true},"listen"),/听你说完/);
+  assert.match(homeAttitude({...now,enabled:false},"opinion"),/不同意见/);
+});
+
+test("a concrete concern can inform the heading without resurfacing old or uncertain topics", () => {
+  const f={...now,current:"care",topic:"sleep",threads:[sleep]};
+  assert.match(presentState(f).summary,/休息|睡/);
+  for(const change of [{current:"joy"},{inferred:true},{threads:[]},{threads:[{...sleep,inferred:true}]}])
+    assert.doesNotMatch(presentState({...f,...change}).summary,/睡|休息/);
+});
 const now = { enabled:true, current:"apology", mood:"动容", strength:.36, threads:[repair,sleep],
   trajectory:[{mood:"沮丧"}], timeline:[{excerpt:"私聊原文"}], reason:"过去的原因" };
 
@@ -45,6 +70,12 @@ test("only active, distinct kinds of understanding are shown",()=>{
   const b={category:"用语",active:true,retention:"confirmed"};
   assert.deepEqual(visibleInsights([{...a,excluded:true},{...a,retention:"past"},
     {...b,active:false},a,{...a,meaning:"另一条"},b]),[a,b]);
+});
+
+test("a personal expression gets a spot even when other categories arrive first", () => {
+  const items = ["在意","偏好","想法","用语"].map(category => ({category,active:true,retention:"stated"}));
+  assert.deepEqual(visibleInsights(items,"用语").map(item => item.category), ["用语","在意","偏好"]);
+  assert.match(presentState({...now,current:"joy",topic:"study",threads:[]}).lead,/学业/);
 });
 
 test("situational attitude takes precedence over standing habits, while locks and uncertainty are respected",()=>{

@@ -56,9 +56,9 @@ function NoteRow({ note }: { note: Memory }) {
   );
 }
 
-function NextProject() {
+function NextProject({ projects }: { projects: ReturnType<typeof useProjects> }) {
   const { go } = useApp();
-  const { rows, error, refresh, today } = useProjects();
+  const { rows, error, refresh, today } = projects;
   const [editing, edit] = useState<Task>();
   const item = rows && nextWork(rows);
   const project = item?.project;
@@ -190,6 +190,8 @@ function NextProject() {
 export function OverviewPage() {
   const { currentSoul: soul, overview, go, setCreating } = useApp();
   const notes = usePersonalNotes();
+  const projects = useProjects();
+  const active = projects.rows && !projects.error ? nextWork(projects.rows) : undefined;
   const [legacy, setLegacy] = useState<string[]>([]);
   useEffect(() => {
     if (overview.remote_mode) return;
@@ -237,15 +239,18 @@ export function OverviewPage() {
           </div>
         )}
       </div>
-      <div className="soul-wrap soul-shortcuts">
-        <button onClick={() => go("projects")}><FolderOpen/>项目进度<ArrowRight/></button>
-        <button onClick={() => go("shared/" + (soul?.id ?? ""))}><BookOpen/>共同记忆<ArrowRight/></button>
-        <button onClick={() => go("vessels")}><AtSign/>连接应用<ArrowRight/></button>
-      </div>
       <details className="soul-wrap soul-recent">
-      <summary>展开最近任务与记忆</summary>
+      <summary>
+        <span><FolderOpen/>项目进度</span>
+        {active ? <>
+          <strong>{active.project.title} · {active.task.title}</strong>
+          <span className="soul-progress"><progress value={active.task.progress} max={100} aria-label="任务完成度"/>{active.task.progress}%</span>
+          {active.task.next_step && <span className="soul-next">下一步　{active.task.next_step}</span>}
+        </> : <span>{projects.error ? "读取失败，展开重试" : "最近任务与记忆"}</span>}
+        <ChevronRight/>
+      </summary>
       <div className="front-grid">
-        <NextProject />
+        <NextProject projects={projects} />
         <section className="front-notes">
           <div className="section-title">
             <h2>
@@ -281,6 +286,8 @@ export function OverviewPage() {
           {soul?.share_global ? "当前灵魂的专属记忆和已授权的「关于我」" : soul ? "当前灵魂的专属记忆" : "关于我的记忆"}
         </span>
         <div className="flex flex-wrap items-center gap-4">
+          <button onClick={() => go("shared/" + (soul?.id ?? ""))}>共同记忆<ArrowRight /></button>
+          <button onClick={() => go("vessels")}>连接应用<ArrowRight /></button>
           <button onClick={() => go("vessels/dsh")}>连接 DSH <ArrowRight /></button>
           <button onClick={() => go("workbench/" + (soul?.id ?? ""))}>
             灵魂工作台 <ArrowRight />

@@ -16,13 +16,14 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 
 </div>
 
-> **1.1.0 本地验收版**　此分支包含尚未公开发布的功能。上方按钮打开[公开发行列表](https://github.com/TJY723/Anima/releases)。使用前请核对版本和对应校验值，升级前先[备份旧库](docs/product/quick-start.md#upgrade)。发行合集解压后可直接打开 `START.html`。
+> **1.1.1 本地验收版**　此分支包含尚未公开发布的功能。上方按钮打开[公开发行列表](https://github.com/TJY723/Anima/releases)。使用前请核对版本和对应校验值，升级前先[备份旧库](docs/product/quick-start.md#upgrade)。发行合集解压后可直接打开 `START.html`。
 
 | 想从哪里开始 | 选择这个入口 |
 | --- | --- |
 | 不动日常库，先看它能记住什么 | 双击 `Anima-Preview-x64.exe`，保存偏好并[对照私聊和群聊](docs/product/quick-start.md#preview) |
 | 登录后自动连接本地记忆 | Windows 常用版点右上角「通用设置」，开启[登录自启与静默运行](docs/product/quick-start.md#startup)。默认关闭 |
-| 已经用 DeepSeek Harness | 在 DSH 的「添加插件」粘贴 `dsh-anima-memory-1.1.0.tgz` 的完整路径。[只用工作区小笔记，或接上一个角色](docs/adapters/dsh.md) |
+| 已经用 DeepSeek Harness | 在 DSH 的「添加插件」粘贴 `dsh-anima-memory-1.1.1.tgz` 的完整路径。[只用工作区小笔记，或接上一个角色](docs/adapters/dsh.md) |
+| 从普通私聊中学习用语和偏好 | 在「角色与记忆」下允许更新，首页「我们的默契」可以查看、暂停和纠正。[了解范围](docs/adapters/dsh.md#111-的工作区和默契) |
 | 让不同助手接着上次的事往下做 | 双击 `Anima-Setup-x64.exe`。[连接 DSH、Codex 或 Claude Code](docs/product/quick-start.md)，安装版已经带有 DSH 插件 |
 | 关机后仍需要记忆服务 | [单人服务器部署](docs/product/server.md)，选 Linux x86-64 离线包或源码包。桌面库与服务器库各自独立 |
 | 让 AstrBot 认出本人和朋友 | [安装私聊插件](docs/adapters/astrbot.md)。需运行普通版或服务器版，逐个确认 QQ 或微信账号，默认只读 |

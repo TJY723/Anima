@@ -12,7 +12,7 @@ import tarfile
 from pathlib import Path
 
 NAME = "dsh-anima-memory"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 FILENAME = f"{NAME}-{VERSION}.tgz"
 FILES = (
     "LICENSE",

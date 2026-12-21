@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { SoulHome, retentionText } from "./SoulHome";
 import { FeelingJournal, FeelingSummary } from "./FeelingJournal";
 import { cardText, type Disposition, type Feelings } from "../lib/feelings";
 import { VoiceStudio, type Signal, type Voice } from "./VoiceStudio";
@@ -21,6 +22,7 @@ type Overrides = Record<Key, string | null>;
 type Insight = {
   id: string; term: string; category: string; meaning: string; original: string; situation: string;
   excerpt: string; at: string; history: { meaning: string; corrected_at: string }[];
+  retention: keyof typeof retentionText;
   active: boolean; excluded: boolean; count: number; tentative: boolean;
 };
 type Source = { id: string; session_id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
@@ -106,8 +108,13 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
   const edit = () => { clearError(); setDraft({ values: data.manual, original: data.manual, revision: data.revision }); };
   return <section className={featured === "aside" ? "aside-impression" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
-      <Impression journal={openJournal} speak={speak} compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
-      <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
+      {featured === "aside" ? <>
+        <Impression journal={openJournal} speak={speak} compact data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
+        <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
+      </> : <SoulHome path={path} data={data} soul={soul} journal={openJournal} speak={speak} edit={edit}
+        inspect={() => setSources(true)} chat={chat} busy={busy}>
+        <Understanding compact data={data} busy={busy} error={error} save={save} soul={soul} />
+      </SoulHome>}
       <Dialog open={sources} onOpenChange={setSources}>
         <DialogContent className="max-h-[88dvh] overflow-auto bg-card sm:max-w-xl">
           <DialogTitle>印象依据</DialogTitle>
@@ -277,7 +284,8 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, jou
   </div>;
 }
 
-function Understanding({ data, soul, busy, save, error }: {
+function Understanding({ data, soul, busy, save, error, compact }: {
+  compact?: boolean;
   data: Relationship; soul: string; busy: boolean; error: string | null;
   save: (changes: Correction, revision: number) => Promise<boolean>;
 }) {
@@ -291,7 +299,9 @@ function Understanding({ data, soul, busy, save, error }: {
   const rows = filter === "历史" ? data.insights.filter(i => !i.active || i.history.length)
     : current.filter(i => filter === "全部" || i.category === filter);
   return <>
-    <button type="button" onClick={() => setOpen(true)}
+    {compact ? <button className="soul-understand" type="button" onClick={() => setOpen(true)}>
+      我们的默契 · 查看与纠正 <ChevronRight/>
+    </button> : <button type="button" onClick={() => setOpen(true)}
       className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Waves size={20}/></span>
       <span className="grid min-w-0 flex-1 gap-1">
@@ -300,7 +310,7 @@ function Understanding({ data, soul, busy, save, error }: {
           (featured.category === "用语" ? "「" + featured.term + "」 · " : "") + featured.meaning}</span>
       </span>
       <span className="hidden text-xs text-primary sm:inline">查看与纠正</span><ChevronRight className="shrink-0 text-primary" size={16}/>
-    </button>
+    </button>}
     <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setDraft(undefined); setLimit(10); setFilter("全部"); } }}>
       <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto bg-card sm:max-w-2xl">
         <DialogTitle className="flex items-center gap-2"><Waves className="text-primary"/>我们的默契</DialogTitle>
@@ -320,7 +330,8 @@ function Understanding({ data, soul, busy, save, error }: {
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">{item.category}</span>
             {item.situation && <span>{item.situation}</span>}
-            <span>{item.excluded ? "已忽略" : !item.active ? "旧解释" : item.history.length ? "已纠正" : item.tentative ? "推测 · " + item.count + " 条依据" : item.count > 1 ? item.count + " 次提及" : "初步理解"}</span>
+            <span>{item.excluded ? "已忽略" : item.retention === "past" ? "只留在当时" : !item.active ? "旧解释" :
+              item.retention !== "stated" ? retentionText[item.retention] : item.history.length ? "已纠正" : item.tentative ? "推测 · " + item.count + " 条依据" : item.count > 1 ? item.count + " 次提及" : "初步理解"}</span>
             <time className="ml-auto">{fmtTime(item.at)}</time>
           </div>
           {item.category === "用语" && <h3 className="break-all text-lg font-medium">「{item.term}」</h3>}
@@ -339,7 +350,9 @@ function Understanding({ data, soul, busy, save, error }: {
             {item.history.length > 0 && <p>最初理解　{item.original}</p>}
             {item.history.map(e => <p key={e.corrected_at}>{fmtTime(e.corrected_at)}　{e.meaning}</p>)}
           </details>
-          {!draft && <div className="flex justify-end gap-2">
+          {!draft && <div className="flex flex-wrap justify-end gap-2">
+            {item.active && item.retention === "temporary" && <Button size="sm" variant="outline" disabled={busy}
+              onClick={() => void save({ insight_id: item.id, meaning: item.meaning }, data.revision)}>确认长期偏好</Button>}
             <Button disabled={busy} size="sm" variant="ghost" onClick={() => void save({ source_id: item.id, excluded: !item.excluded }, data.revision)}>
               {item.excluded ? "恢复依据" : "忽略这条"}
             </Button>

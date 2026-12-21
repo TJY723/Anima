@@ -207,7 +207,7 @@ export function OverviewPage() {
           <Button onClick={() => go("vessels")}>检查连接 <ArrowRight /></Button>
         </div>
       )}
-      <div className="soul-intro">
+      <div className={soul ? "soul-main" : "soul-intro"}>
         {soul ? (
           <PairMemory
             featured
@@ -237,7 +237,14 @@ export function OverviewPage() {
           </div>
         )}
       </div>
-      <div className="soul-wrap front-grid">
+      <div className="soul-wrap soul-shortcuts">
+        <button onClick={() => go("projects")}><FolderOpen/>项目进度<ArrowRight/></button>
+        <button onClick={() => go("shared/" + (soul?.id ?? ""))}><BookOpen/>共同记忆<ArrowRight/></button>
+        <button onClick={() => go("vessels")}><AtSign/>连接应用<ArrowRight/></button>
+      </div>
+      <details className="soul-wrap soul-recent">
+      <summary>展开最近任务与记忆</summary>
+      <div className="front-grid">
         <NextProject />
         <section className="front-notes">
           <div className="section-title">
@@ -267,6 +274,7 @@ export function OverviewPage() {
           </div>
         </section>
       </div>
+      </details>
       <footer className="soul-wrap front-foot">
         <span>
           <LockKeyhole />

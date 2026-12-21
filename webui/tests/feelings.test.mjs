@@ -49,3 +49,13 @@ test("an aside that never changed the mood does not appear as a transition",()=>
   const corrected={...basic,trajectory:[point],timeline:[event("温暖"),event("挂念")]};
   assert.deepEqual(arcPoints(corrected), [point]);
 });
+
+test("a calmer moment preserves repair progress and refreshes the decision preview",()=>{
+  const pending={kind:"repair",cause:"friction",status:"open"};
+  const calm={...basic,current:"",mood:"平静",pending};
+  const next={...calm,pending:{...pending,cause:"apology"}};
+  assert.match(pendingText(next.pending),/道歉/);
+  assert.match(pendingText({...pending,cause:"tentative"}),/和好/);
+  const key=feelings=>previewKey("/one",{revision:1,messages:3,feelings});
+  assert.notEqual(key(calm),key(next));
+});

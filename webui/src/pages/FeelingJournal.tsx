@@ -181,14 +181,9 @@ function History({ path, data, busy, save, close }: Props) {
   </>;
 }
 
-const examples = ["我回来了", "我昨晚没睡好", "先听我说完", "帮我想个新点子"];
-function Experiment({ data, path, busy, save }: Props) {
-  const [question, setQuestion] = useState(examples[0]);
-  const [setting, setSetting] = useState<Disposition>(data.feelings.setting);
-  const [revision, setRevision] = useState(data.revision);
+export function useResponsePreview(data: Relationship, path: string, question: string, setting: Disposition) {
   const [view, setView] = useState<{ key: string; value?: ResponsePreview; error?: string }>();
   const key = JSON.stringify([previewKey(path,data), question, setting]);
-  const outdated = revision !== data.revision;
   useEffect(() => {
     if (!question.trim()) return;
     let active = true;
@@ -200,6 +195,16 @@ function Experiment({ data, path, busy, save }: Props) {
     return () => { active = false; clearTimeout(timer); };
   }, [key, path, data.voice, question, setting]);
   const result = view?.key === key ? view : undefined;
+  return result;
+}
+
+const examples = ["我回来了", "我昨晚没睡好", "先听我说完", "帮我想个新点子"];
+function Experiment({ data, path, busy, save }: Props) {
+  const [question, setQuestion] = useState(examples[0]);
+  const [setting, setSetting] = useState<Disposition>(data.feelings.setting);
+  const [revision, setRevision] = useState(data.revision);
+  const outdated = revision !== data.revision;
+  const result = useResponsePreview(data, path, question, setting);
   const preview = result?.value;
   return <div className="space-y-4">
     <label className="block space-y-2 text-sm font-medium">如果这时说
@@ -224,11 +229,12 @@ function Experiment({ data, path, busy, save }: Props) {
           <span>{preview.example ? "可能的开场" : "回应方向"} · {dispositions[preview.disposition]}</span>
           <span>本地示例，不会保存对话</span>
         </div>
+        {preview.method && <p className="leading-6">{preview.method}</p>}
         {preview.example && <blockquote className="text-lg font-medium leading-8 text-primary">“{preview.example}”</blockquote>}
         {preview.example ? <details className="text-sm leading-6">
           <summary className="cursor-pointer text-primary">为什么会这样说</summary>
           <p className="mt-2">{preview.why} {preview.direction}</p>
-        </details> : <p className="text-sm leading-6">{preview.direction || preview.current || preview.attitude || preview.voice ||
+        </details> : <p className="text-sm leading-6">{preview.direction || (preview.method && preview.why) || preview.current || preview.attitude || preview.voice ||
           "跟着眼前的话题自然回应，不特意提起过去。"}</p>}
       </> : !result?.error && <span className="text-sm text-muted-foreground" role="status">正在预览…</span>}
     </div>

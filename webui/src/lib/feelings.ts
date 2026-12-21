@@ -16,17 +16,18 @@ export type Feelings = FeelingPage & {
   enabled: boolean; locked: boolean; paused: boolean; setting: Disposition; disposition: Exclude<Disposition,"auto">;
   mood: string; reason: string; current: string; topic: string; pending: Pending | null; threads: Pending[];
   trajectory?: { mood: string; at: string }[];
+  trust: number; warmth: number; strength: number;
   last_at: string | null; inferred: boolean; choices: Record<string, { label: string; mood: string }>;
 };
 export type ResponsePreview = {
-  disposition: Disposition; intent: string; direction: string; why: string; example: string;
+  method: string; step: string; disposition: Disposition; intent: string; direction: string; why: string; example: string;
   impression: string; attitude: string; voice: string; current: string;
 };
 
 export function previewKey(path: string, data: { revision: number; messages: number; feelings: Feelings }) {
   const f = data.feelings;
   return JSON.stringify([path, data.revision, data.messages, f.current, f.last_at, f.mood, f.disposition, f.locked,
-    f.enabled, f.pending?.kind, f.pending?.status, f.timeline[0]?.id]);
+    f.enabled, f.pending?.kind, f.pending?.status, f.pending?.cause, f.timeline[0]?.id, f.threads, f.paused]);
 }
 
 export function displaySource(item: Moment) {
@@ -37,7 +38,11 @@ export function displaySource(item: Moment) {
 
 export function pendingText(thread: Pending) {
   if (thread.kind === "space") return "留点空间，等对方先开口";
-  if (thread.kind === "repair") return "有些话还没说开";
+  if (thread.kind === "repair") {
+    if (thread.cause === "apology") return "听到了道歉，还没确认和好";
+    if (thread.cause === "tentative") return "有了和好的意愿，仍在磨合";
+    return "有些话还没说开";
+  }
   if (thread.kind === "care") return thread.inferred ? "也许需要一句问候" :
     thread.cause === "loss" ? "留意最近的失落" : "惦记着" + (thread.topic_label || "最近的情况");
   const subject = thread.topic_label ? "关于" + thread.topic_label + "的约定" : "之前的约定";

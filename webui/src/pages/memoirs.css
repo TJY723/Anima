@@ -60,3 +60,42 @@
   .memoirs .memoir-passage button { min-height: 40px; }
   .memoirs article header { padding: 0 0 18px; }
 }
+
+.writer-row, .writer-switch, .writer-text small {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.writer-row { margin: -9px 0 22px; justify-content: space-between; font-size: 13px; color: var(--muted-foreground); }
+.writer-switch { background: var(--paper); padding: 3px; border: 1px solid var(--border); border-radius: 11px; gap: 0; }
+.writer-switch button, .writer-open { min-height: 34px; border-radius: 8px; padding: 5px 11px; }
+.writer-switch button[aria-pressed=true] { color: var(--primary); background: var(--selection); font-weight: 600; }
+.writer-open { background: var(--primary); color: var(--primary-foreground); }
+.writer-open:hover { filter: brightness(.94); }
+.writer-text small { color: var(--lilac); font-size: 12px; margin-bottom: 16px; }
+.writer-paragraph { margin: 0 0 14px; }
+.writer-paragraph p { font: 400 clamp(17px,1.26vw,20px)/2 var(--reading); white-space: pre-wrap; }
+.writer-paragraph button { font-size: 12px; color: var(--muted-foreground); min-height: 34px; }
+.writer-paragraph button:hover { color: var(--primary); }
+.memoirs article[data-flow=true] .writer-paragraph button { display:none; }
+.writer-meanings { padding: 16px; background: var(--paper); border-radius: 12px; margin-block: 20px; }
+.writer-meanings h3 { margin: 0 0 8px; color: var(--lilac); }
+.writer-meanings button { width: 100%; justify-content: space-between; font-size: 14px; line-height: 1.8; text-align: left; min-height: 40px; }
+.writer-meanings button span:last-child { flex: none; color: var(--primary); font-size: 12px; }
+.writer-dialog, .writer-dialog > * { min-width: 0; overflow-wrap: anywhere; }
+.writer-dialog p, .writer-warning, .writer-dialog label { font-size: 14px; line-height: 1.7; }
+.writer-dialog small { color: var(--muted-foreground); }
+.writer-preview {
+  border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 13px 16px;
+  max-height: 32dvh; overflow-y: auto; scrollbar-width: thin; white-space: pre-wrap;
+}
+.writer-preview h4 { font-size: 13px; color: var(--primary); margin: 14px 0 5px; }
+.writer-preview div { margin-bottom: 8px; }
+.writer-dialog select {
+  display: block; width: 100%; margin-top: 5px; padding: 8px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .writer-dialog { padding: 18px; gap: 10px; }
+  .writer-dialog select { font-size: 16px; }
+  .writer-row { margin-top: 0; }
+  .writer-switch button, .writer-open { padding-inline: 8px; min-height: 38px; }
+}

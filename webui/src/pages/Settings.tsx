@@ -13,6 +13,7 @@ import { fmtTime } from "../labels";
 import Recovery from "./Recovery";
 
 const PURPOSE_LABEL: Record<string, string> = {
+  story_write: "灵魂回忆写作",
   dream_extract: "梦境提取",
   auto_digest: "自动总结",
   embed_memory: "记忆向量化",

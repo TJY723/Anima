@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound
-from anima.core.services.storytelling import Passage, excerpt, group, paragraphs, permitted
+from anima.core.services.storytelling import UNSORTED, Passage, excerpt, group, paragraphs, permitted
 
 PAGE = 36
 
@@ -23,8 +23,20 @@ class StoryEdit(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=2000)
     topic: str | None = Field(default=None, min_length=1, max_length=48)
 
+    phrase: str | None = Field(default=None, min_length=1, max_length=40)
+    interpretation: str | None = Field(default=None, min_length=1, max_length=200)
+
     @model_validator(mode="after")
     def valid(self) -> StoryEdit:
+        if self.phrase or self.interpretation:
+            if (
+                self.action != "correct"
+                or not self.phrase
+                or not self.interpretation
+                or self.phrase not in (self.text or "")
+                or not permitted(self.interpretation)
+            ):
+                raise ValueError("请选择正文里的说法，填写不含敏感信息的解释")
         if self.action == "correct":
             if (
                 not self.text
@@ -45,7 +57,7 @@ _EVENTS = """
 SELECT e.id, 'event' kind, e.content, e.occurred_at at_time, e.time_estimated estimated,
        e.platform, r.spoken_at day, r.seq ordinal, e.session_id, i.category, i.term, i.situation,
        v.meaning, COALESCE(v.revision,0) source_revision,
-       d.basis, d.wording, d.topic, d.hidden, d.revision
+       d.basis, d.wording, d.topic, d.hidden, d.revision, d.phrase, d.interpretation
 FROM relationship_sources r JOIN raw_events e ON e.id=r.event_id
 LEFT JOIN relationship_moments f ON f.event_id=e.id
 LEFT JOIN relationship_insights i ON i.event_id=e.id
@@ -63,7 +75,7 @@ AND NOT EXISTS (
 _NOTES = """
 SELECT m.id, 'memory', m.content, COALESCE(m.occurred_at,m.created_at), 0, m.source_platform,
        COALESCE(julianday(m.occurred_at), julianday(m.created_at)), m.rowid, NULL, NULL, NULL, NULL,
-       NULL, m.current_version, d.basis, d.wording, d.topic, d.hidden, d.revision
+       NULL, m.current_version, d.basis, d.wording, d.topic, d.hidden, d.revision, d.phrase, d.interpretation
 FROM memories m JOIN memory_versions v ON v.memory_id=m.id AND v.version=m.current_version
 LEFT JOIN story_edits d ON d.memory_id=m.id
 WHERE m.namespace_id=:ns AND m.deleted_at IS NULL AND m.realm='reality'
@@ -102,6 +114,8 @@ def _passage(row: sqlite3.Row) -> Passage | None:
         day=row["day"],
         text=wording or text,
         edited=bool(wording),
+        phrase=(row["phrase"] or "") if fresh else "",
+        interpretation=(row["interpretation"] or "") if fresh else "",
         hidden=bool(row["hidden"]),
         title=row["topic"] if fresh and row["topic"] else "",
         anchor=row["term"] if row["category"] == "用语" else "",
@@ -137,16 +151,24 @@ class MemoirService:
 
     def original(self, person: str, soul: str, source: str) -> dict:
         row, part = self._one(person, soul, source)
-        return {"original": row["content"], "version": part.version, "text": part.text}
+        return {
+            "original": row["content"],
+            "version": part.version,
+            "text": part.text,
+            "phrase": part.phrase,
+            "interpretation": part.interpretation,
+        }
 
     def edit(self, person: str, soul: str, body: StoryEdit) -> dict:
         with self.db.tx() as c:
             row, part = self._one(person, soul, body.id)
             if part.version != body.version or part.hidden != (body.action == "restore"):
                 raise Conflict("这段回忆已经更改，请刷新后核对")
+            phrase, meaning = part.phrase, part.interpretation
             wording, topic = (part.text if part.edited else None), part.title or None
             if body.action == "correct":
                 wording, topic = body.text, body.topic
+                phrase, meaning = body.phrase, body.interpretation
                 if not topic:
                     active, _ = self._collect(person, soul)
                     topic = next((name for name, parts in active.items() if any(p.id == body.id for p in parts)), None)
@@ -154,11 +176,12 @@ class MemoirService:
                         raise Conflict("主题已经更新，请重新选择回忆")
             elif body.action == "reset":
                 wording, topic = None, None
+                phrase, meaning = None, None
             c.execute(
-                "INSERT INTO story_edits(event_id,memory_id,basis,wording,topic,hidden,updated_at)"
-                " VALUES(?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET revision=revision+1,"
+                "INSERT INTO story_edits(event_id,memory_id,basis,wording,topic,hidden,updated_at,phrase,interpretation)"
+                " VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET revision=revision+1,"
                 " basis=excluded.basis, wording=excluded.wording, topic=excluded.topic,"
-                " hidden=excluded.hidden, updated_at=excluded.updated_at",
+                " hidden=excluded.hidden, updated_at=excluded.updated_at, phrase=excluded.phrase, interpretation=excluded.interpretation",
                 (
                     body.id if part.kind == "event" else None,
                     body.id if part.kind == "memory" else None,
@@ -167,6 +190,8 @@ class MemoirService:
                     topic,
                     body.action == "remove",
                     utcnow(),
+                    phrase,
+                    meaning,
                 ),
             )
             return {"topic": _key(topic) if topic else ""}
@@ -178,11 +203,20 @@ class MemoirService:
                 (hidden if p.hidden else active).append(p)
         return group(active), hidden
 
+    def chapter(self, person: str, soul: str, topic: str) -> tuple[str, list[Passage]]:
+        groups, _ = self._collect(person, soul)
+        for name, rows in groups.items():
+            if _key(name) == topic:
+                return name, rows
+        raise NotFound("这个主题已不存在，或不属于当前灵魂")
+
     def read(self, person: str, soul: str, topic: str = "", offset: int = 0) -> dict:
         groups, hidden = self._collect(person, soul)
         chapters = []
         by_id = {}
-        for name, rows in sorted(groups.items(), key=lambda pair: (len(pair[1]) > 1, pair[1][-1].day), reverse=True):
+        for name, rows in sorted(
+            groups.items(), key=lambda pair: (pair[0] != UNSORTED, len(pair[1]) > 1, pair[1][-1].day), reverse=True
+        ):
             key = _key(name)
             by_id[key] = rows
             chapters.append(
@@ -206,6 +240,7 @@ class MemoirService:
         stop = min(len(selected), offset + PAGE)
         return {
             "chapters": chapters,
+            "writer_grants": [r[0] for r in self.db.query("SELECT topic FROM story_grants WHERE soul_id=?", (soul,))],
             "topic": topic,
             "hidden": len(hidden),
             "paragraphs": paragraphs(selected, offset, stop),

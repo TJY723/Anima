@@ -260,6 +260,7 @@ def prepare(z: zipfile.ZipFile, stage: Path) -> dict:
             c.execute("UPDATE instance_meta SET value=? WHERE key='instance_id'", (meta["instance_id"],))
             c.execute("UPDATE app_tokens SET revoked_at=? WHERE revoked_at IS NULL", (utcnow(),))
             c.execute("DELETE FROM managed_connections")
+            c.execute("DELETE FROM story_grants")
             c.execute("DELETE FROM settings WHERE key LIKE 'model.%'")
             for (pid,) in c.execute("SELECT id FROM model_providers").fetchall():
                 c.execute("UPDATE model_providers SET id=?, key_hint='' WHERE id=?", (new_id("provider"), pid))

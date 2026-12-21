@@ -35,6 +35,7 @@ from anima.core.services.recall import RecallMode, RecallService
 from anima.core.services.recovery import activate_pending, save_before_upgrade
 from anima.core.services.relationships import RelationshipService
 from anima.core.services.souls import SoulService
+from anima.core.services.story_writer import StoryWriter
 from anima.core.services.vectors import VectorService
 from anima.core.services.vessels import VesselService
 
@@ -58,6 +59,7 @@ class Anima:
         self.memories = MemoryService(db, self.permissions)
         self.events = EventService(db)
         self.gateway = ModelGateway(db, self.secrets, transport=transport)
+        self.writer = StoryWriter(self.memoirs, self.gateway)
         self.vectors = VectorService(db, self.gateway)
         self.knowledge = KnowledgeService(data_dir, db, self.permissions, self.vectors, self.owner_id)
         self.digests = DigestService(db, self.gateway, self.global_namespace_id)

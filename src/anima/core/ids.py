@@ -44,6 +44,7 @@ PREFIXES = {
     "agent": "agt",
     "namespace": "nsp",
     "grant": "grt",
+    "story": "sty",
     "persona_version": "psv",
     "session": "ses",
     "event": "evt",

@@ -11,6 +11,8 @@ from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.feelings import TOPIC_LABELS, topic_of
 from anima.core.services.understanding import definition, matches
 
+UNSORTED = "未归类的心事"
+
 # Specific recurring interests take precedence over general contexts such as study.
 _SUBJECTS = {
     "练琴的日子": r"练琴|钢琴|琴谱|琴键|弹琴|琴房|弹完.{0,6}曲|piano",
@@ -73,6 +75,8 @@ class Passage:
     hidden: bool
     session: str | None
     seq: int
+    phrase: str = ""
+    interpretation: str = ""
     title: str = ""
     anchor: str = ""
     scope: str = ""
@@ -149,6 +153,12 @@ def group(passages: list[Passage]) -> dict[str, list[Passage]]:
                 )
             ):
                 p.title = previous.title
+            elif not subject and re.search(
+                r"我(?:说|的|想|心里|今天|昨晚|最近|觉得|好像|像|快|有点|快要|在乎|很在意|最怕|希望|感觉)|"
+                r"心里|好像|快没电|有点累|透不过气|像是|仿佛|「[^」]{2,16}」",
+                p.text,
+            ):
+                p.title = UNSORTED
         if p.title:
             result[p.title].append(p)
         previous = p

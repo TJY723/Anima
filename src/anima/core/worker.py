@@ -61,7 +61,11 @@ class DreamWorker:
         if self._stop.is_set():
             return
         policy = self.jr.gateway.get_policy()
-        if not self.jr.gateway.background_allowed() or not self.jr.gateway.is_configured("extraction"):
+        if not self.jr.gateway.background_allowed():
+            return
+        if policy.get("auto_extract"):
+            self.jr.writer.tick()
+        if self._stop.is_set() or not self.jr.gateway.is_configured("extraction"):
             return
 
         # 1. Drain queued extraction jobs if auto_extract is enabled.

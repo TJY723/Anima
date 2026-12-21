@@ -539,9 +539,21 @@ class ModelGateway:
         except (httpx.RequestError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ModelGatewayError(_safe_error(exc)) from None
 
+    def writing_target(self, role: ModelRole) -> dict[str, str] | None:
+        """Identity displayed by the owner approval screen, excluding credential data."""
+        cfg = self.get_role(role)
+        if not cfg:
+            return None
+        row = self.db.query_one("SELECT updated_at FROM model_providers WHERE id=?", (cfg["provider_id"],))
+        if not row:
+            return None
+        return {**{key: cfg[key] for key in ("provider_id", "provider_name", "provider_kind", "base_url", "model")},
+                "role": role, "updated_at": row["updated_at"]}
+
     def chat(self, messages: list[dict[str, str]], *, role: ModelRole = "extraction",
              purpose: str = "extract", item_refs: Iterable[str] = (),
-             json_mode: bool = False, temperature: float | None = None) -> ChatResult:
+             json_mode: bool = False, temperature: float | None = None,
+             approved: dict[str, str] | None = None) -> ChatResult:
         cfg = self.get_role(role)
         if not cfg and role == "chat":
             cfg = self.get_role("extraction")
@@ -549,7 +561,15 @@ class ModelGateway:
             raise ModelNotConfiguredError("尚未配置模型，请先在「模型与整理」中添加模型接口并指定整理模型")
         self.check_budget()
 
-        prov, api_key = self._request_target(cfg["provider_id"])
+        if approved is not None:
+            # Compare the binding and snapshot its credential before releasing the DB lock.
+            with self.db.tx():
+                if (approved != self.writing_target(role) or approved["provider_id"] != cfg["provider_id"]
+                        or approved["model"] != cfg["model"]):
+                    raise PolicyViolation("模型或接口已更换，请重新确认发送范围")
+                prov, api_key = self._request_target(cfg["provider_id"])
+        else:
+            prov, api_key = self._request_target(cfg["provider_id"])
         model = cfg["model"]
         temp = cfg.get("temperature", 0.2) if temperature is None else temperature
         refs = list(dict.fromkeys(item_refs))

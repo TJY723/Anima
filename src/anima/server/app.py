@@ -52,6 +52,8 @@ from anima.core.services.memory_actions import Batch, MemoryActions
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.recovery import RestoreService
 from anima.core.services.relationships import Correction, StylePreview
+from anima.core.services.story_writer import Role as WriterRole
+from anima.core.services.story_writer import WriteChoice
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
@@ -1154,6 +1156,19 @@ def create_app(
     @app.get("/api/people/{pid}/relationships/{sid}/stories")
     def list_stories(pid: str, sid: str, topic: str = Query("", max_length=48), offset: int = Query(0, ge=0)):
         return jr.memoirs.read(pid, sid, topic, offset)
+
+    @app.get("/api/people/{pid}/relationships/{sid}/stories/writer")
+    def preview_writer(pid: str, sid: str, topic: str = Query(min_length=1, max_length=48),
+                       offset: int = Query(0, ge=0), role: WriterRole | None = None):
+        return jr.writer.preview(pid, sid, topic, offset, role)
+
+    @app.post("/api/people/{pid}/relationships/{sid}/stories/writer")
+    def write_story(pid: str, sid: str, body: WriteChoice):
+        return jr.writer.apply(pid, sid, body)
+
+    @app.post("/api/people/{pid}/relationships/{sid}/stories/stop-writing")
+    def stop_writer(pid: str, sid: str):
+        return jr.writer.stop_all(pid, sid)
 
     @app.get("/api/people/{pid}/relationships/{sid}/stories/{source}")
     def original_story_source(pid: str, sid: str, source: str):

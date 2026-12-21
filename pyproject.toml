@@ -1,6 +1,6 @@
 [project]
 name = "anima"
-version = "1.1.1"
+version = "1.2.0"
 description = "Anima - a local-first, cross-vessel AI memory and soul core: your memories, personas and knowledge live in one place you own and are shared, within the boundaries you grant, by every AI app you use."
 readme = "README.md"
 license = "Apache-2.0"

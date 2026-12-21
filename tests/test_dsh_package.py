@@ -38,7 +38,7 @@ def test_owner_gets_a_deterministic_offline_plugin_and_no_private_files(tmp_path
         response = c.get(path)
         assert response.status_code == 200
         meta = response.json()
-        assert meta["filename"] == "dsh-anima-memory-1.1.1.tgz"
+        assert meta["filename"] == "dsh-anima-memory-1.2.0.tgz"
         assert not meta["local_path"]
         artifact = c.get(path + "/download").raise_for_status()
         assert c.get(path + "/download").content == artifact.content

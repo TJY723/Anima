@@ -1,6 +1,6 @@
 {
   "name": "dsh-anima-memory",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Anima 记忆 · 分工作区记住偏好。保留已有灵魂插件，或连接 Anima 带入角色与相处记忆。",
   "license": "Apache-2.0",
   "icon": "./icon.png",

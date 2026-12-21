@@ -100,3 +100,10 @@ test("交接文本先列接手动作和任务要求，项目路线与任务阶�
   const minimal = handoffText({ ...project, plan: null }, { ...task, stage: "", due_on: null }, "03/02");
   assert.doesNotMatch(minimal, /undefined|null|截止日期|任务阶段/);
 });
+
+test("刚作废的内容不挤掉首页有效记忆", () => {
+  const records = ["timeless", "expired"].map((temporal, i) => ({
+    temporal, namespace_id: "private", updated_at: String(i), created_at: "1",
+  }));
+  assert.deepEqual(personalMemories(records, { character_namespace_id: "private" }, "global"), [records[0]]);
+});

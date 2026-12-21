@@ -18,15 +18,20 @@ const fields = [
 ] as const;
 type Key = typeof fields[number]["key"];
 type Overrides = Record<Key, string | null>;
+type Insight = {
+  id: string; term: string; category: string; meaning: string; original: string; situation: string;
+  excerpt: string; at: string; history: { meaning: string; corrected_at: string }[];
+  active: boolean; excluded: boolean; count: number; tentative: boolean;
+};
 type Source = { id: string; session_id: string; excerpt: string; platform: string; label: string; at: string; time_estimated: boolean; excluded: boolean };
 export type Relationship = {
   revision: number; paused: boolean; messages: number; feelings: Feelings;
-  voice: Voice; muted: string[]; signals: Signal[];
+  insights: Insight[]; voice: Voice; muted: string[]; signals: Signal[];
   manual: Overrides; automatic: Record<Key, string>; evidence: Source[];
 };
 export type Correction = Partial<Overrides> & {
   disposition?: Disposition; reading?: { id: string; kind: string };
-  voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
+  insight_id?: string; meaning?: string; voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
 export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "aside"; chat?: () => void }) {
   const [data, setData] = useState<Relationship>();
@@ -102,6 +107,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
   return <section className={featured === "aside" ? "aside-impression" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
       <Impression journal={openJournal} speak={speak} compact={featured === "aside"} data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
+      <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
       <Dialog open={sources} onOpenChange={setSources}>
         <DialogContent className="max-h-[88dvh] overflow-auto bg-card sm:max-w-xl">
           <DialogTitle>印象依据</DialogTitle>
@@ -137,7 +143,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
           <Button size="sm" variant="outline" onClick={chat}>去试聊</Button></>
           : "绑定账号后，需要聊天应用同步带身份和场合的私聊。这里不会主动读取聊天记录。"}
       </div>}
-      {data.paused && <p className="py-3 text-sm text-muted-foreground">保留已有印象。暂停期间的消息不会补学，恢复后从新私聊开始。</p>}
+      {data.paused && <p className="py-3 text-sm text-muted-foreground">暂停期间不会补学。已授权的应用仍能保存消息和明确要求记住的内容。</p>}
       {fields.map(({ key, label, Icon }) => {
         const manual = data.manual[key] !== null;
         const value = data.manual[key] ?? data.automatic[key];
@@ -166,6 +172,7 @@ function RelationshipPanel({ path, person, soul, data, busy, error, save, clearE
         </Button>
       </div>
       {!draft && <ErrorNote error={error} />}
+      <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
       {sources && evidence}
     </div>
     </>}
@@ -244,7 +251,7 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, jou
       {!reply && data.manual.attitude === null && !data.paused &&
         <p>{hasState && !title && data.manual.impression === null ? intro.body : "保存私聊后，反复提到的偏好会逐渐形成印象。"}</p>}
       {compact && <FeelingSummary compact state={state} open={journal}/>}
-      {data.paused && !reply && <p>已暂停学习，新的私聊不会改变相处记录。</p>}
+      {data.paused && !reply && <p>已暂停学习。应用写入需在连接管理中单独关闭。</p>}
       <div className="impression-actions">
         <button onClick={inspect}><MessagesSquare />查看依据{quotes.length > 0 && <span>{quotes.length}</span>}</button>
         <button disabled={busy} onClick={edit}><PencilLine />修正印象</button>
@@ -268,4 +275,85 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, jou
       </div>}
     </aside>}
   </div>;
+}
+
+function Understanding({ data, soul, busy, save, error }: {
+  data: Relationship; soul: string; busy: boolean; error: string | null;
+  save: (changes: Correction, revision: number) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("全部");
+  const [draft, setDraft] = useState<{ id: string; text: string; revision: number }>();
+  const [limit, setLimit] = useState(10);
+  const current = data.insights.filter(item => item.active);
+  const featured = current.find(i => i.category === "用语") ?? current[0];
+  const categories = ["全部", ...new Set(current.map(i => i.category)), "历史"];
+  const rows = filter === "历史" ? data.insights.filter(i => !i.active || i.history.length)
+    : current.filter(i => filter === "全部" || i.category === filter);
+  return <>
+    <button type="button" onClick={() => setOpen(true)}
+      className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Waves size={20}/></span>
+      <span className="grid min-w-0 flex-1 gap-1">
+        <strong className="text-sm font-medium">我们的默契　<span className="text-xs text-primary">{current.length ? current.length + " 条理解" : "从日常私聊中学习"}</span></strong>
+        <span className="truncate text-[13px] text-muted-foreground">{!featured ? "说过的偏好、想法和特别的说法，会慢慢出现在这里。" :
+          (featured.category === "用语" ? "「" + featured.term + "」 · " : "") + featured.meaning}</span>
+      </span>
+      <span className="hidden text-xs text-primary sm:inline">查看与纠正</span><ChevronRight className="shrink-0 text-primary" size={16}/>
+    </button>
+    <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setDraft(undefined); setLimit(10); setFilter("全部"); } }}>
+      <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto bg-card sm:max-w-2xl">
+        <DialogTitle className="flex items-center gap-2"><Waves className="text-primary"/>我们的默契</DialogTitle>
+        <DialogDescription className="break-all leading-relaxed">
+          只有{soul}和你之间的私聊会影响这里。线索只在相关时带入对话，有误可以纠正或忽略。
+        </DialogDescription>
+        <div className="flex flex-wrap gap-1.5">
+          {categories.map(label => <button key={label} disabled={!!draft} aria-pressed={filter === label}
+            className="rounded-full border px-3 py-1.5 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            onClick={() => { setFilter(label); setLimit(10); }}>{label}</button>)}
+        </div>
+        <ErrorNote error={error}/>
+        {!rows.length && <p className="rounded-xl bg-muted/50 p-5 text-sm leading-relaxed">
+          {filter === "历史" ? "纠正或忽略过的线索会留在这里。" : "例如，聊到「我说收帆，就是想安静一会儿」。下次再提收帆，角色就有机会理解你的意思。"}
+        </p>}
+        {rows.slice(0, limit).map(item => <article key={item.id} className="min-w-0 space-y-2 rounded-xl border bg-background/50 p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">{item.category}</span>
+            {item.situation && <span>{item.situation}</span>}
+            <span>{item.excluded ? "已忽略" : !item.active ? "旧解释" : item.history.length ? "已纠正" : item.tentative ? "推测 · " + item.count + " 条依据" : item.count > 1 ? item.count + " 次提及" : "初步理解"}</span>
+            <time className="ml-auto">{fmtTime(item.at)}</time>
+          </div>
+          {item.category === "用语" && <h3 className="break-all text-lg font-medium">「{item.term}」</h3>}
+          {draft?.id === item.id ? <>
+            <Textarea autoFocus aria-label="修改理解" value={draft.text} maxLength={140} onChange={e => setDraft({ ...draft, text: e.target.value })}/>
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy || !draft.text.trim() || draft.text === item.meaning} onClick={async () => {
+                if (await save({ insight_id: item.id, meaning: draft.text.trim() }, draft.revision)) setDraft(undefined);
+              }}>保存纠正</Button>
+              <Button size="sm" variant="ghost" onClick={() => setDraft(undefined)}>取消</Button>
+            </div>
+          </> : <p className="break-words leading-6">{item.meaning}</p>}
+          <details className="break-all text-xs leading-6 text-muted-foreground">
+            <summary className="cursor-pointer">查看原话{item.history.length > 0 && "和纠正记录"}</summary>
+            <blockquote className="mt-2 border-l-2 border-primary/40 pl-3">{item.excerpt}</blockquote>
+            {item.history.length > 0 && <p>最初理解　{item.original}</p>}
+            {item.history.map(e => <p key={e.corrected_at}>{fmtTime(e.corrected_at)}　{e.meaning}</p>)}
+          </details>
+          {!draft && <div className="flex justify-end gap-2">
+            <Button disabled={busy} size="sm" variant="ghost" onClick={() => void save({ source_id: item.id, excluded: !item.excluded }, data.revision)}>
+              {item.excluded ? "恢复依据" : "忽略这条"}
+            </Button>
+            {item.active && <Button disabled={busy} size="sm" variant="outline" onClick={() => setDraft({ id: item.id, text: item.meaning, revision: data.revision })}><Pencil size={14}/>纠正</Button>}
+          </div>}
+        </article>)}
+        {rows.length > limit && <Button variant="ghost" onClick={() => setLimit(limit + 10)}>再看 10 条</Button>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">暂停后保留已有理解。应用写入和聊天记录需在连接管理中单独关闭。</p>
+          <Button variant="outline" size="sm" disabled={busy || !!draft} onClick={() => void save({ paused: !data.paused }, data.revision)}>
+            {data.paused ? <><CirclePlay/>继续学习</> : <><CirclePause/>暂停学习</>}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
 }

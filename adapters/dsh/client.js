@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const name = "dsh-anima-memory";
     const messages = {
+      conflict: "其他人已经更新了任务。请先复制草稿，再刷新进度核对。",
       owner: "请在运行 DSH 的电脑上打开本机页面，并刷新一次。",
       workspace: "这个工作区已移除，请刷新列表。",
       note: "内容过长或可能包含凭据、代码、路径，请检查后再保存。",
@@ -50,6 +51,53 @@ window.__ModuleLoader__.load({
       const data = await result.json();
       if (!result.ok) throw new Error(data.error || "offline");
       return data;
+    }
+    function Project({ id }) {
+      const [view, setView] = React.useState(null);
+      const [index, select] = React.useState(0);
+      const [patch, setPatch] = React.useState({});
+      const [busy, setBusy] = React.useState(false);
+      const [info, inform] = React.useState("");
+      const task = view?.tasks[index];
+      async function sync(write = false) {
+        setBusy(true);
+        try {
+          const next = await request(write ? { action: "progress", id, task_id: task.id,
+            revision: task.revision, progress: task.progress, ...patch } : { action: "project", id });
+          select(Math.max(0, next.tasks.findIndex(t => t.id === task?.id)));
+          setView(next);
+          setPatch({});
+          inform(write ? "进度已同步到 Anima。" : "");
+        } catch (e) {
+          if (["denied", "revoked"].includes(e.message)) setView(null);
+          inform(messages[e.message] || messages.offline);
+        } finally { setBusy(false); }
+      }
+      React.useEffect(() => { void sync(); }, [id]);
+      const change = (key, value) => setPatch({ ...patch, [key]: value });
+      return h("div", { style: { borderTop: "1px solid var(--line)", paddingBlock: 14, overflowWrap: "anywhere" } },
+        h("div", { className: "row" }, h("strong", { style: { flex: 1 } }, view?.title || "工作区项目"),
+          h("button", { disabled: busy, onClick: () => sync() }, "刷新进度")),
+        view && h("p", { className: "dim" }, [view.stage, view.can_write ? "可更新进度" : "只读", "最近 5 项任务"].filter(Boolean).join(" · ")),
+        task && h("select", { className: "field", "aria-label": "选择任务", value: index, disabled: busy,
+          onChange: e => { select(Number(e.target.value)); setPatch({}); inform(""); } },
+          view.tasks.map((t, i) => h("option", { key: t.id, value: i }, (t.title || "已隐藏标题") + " · " + t.progress + "%"))),
+        task && h("p", null, [task.stage, task.due_on, task.requirements].filter(Boolean).join(" · ")),
+        task && h("progress", { max: 100, value: patch.progress ?? task.progress, style: { width: "100%" } }),
+        task && task.handoff && h("p", null, "上次交接　" + task.handoff),
+        task && task.next_step && h("p", null, "下一步　" + task.next_step),
+        view?.notes.map((text, i) => h("p", { key: i, className: "dim" }, "项目笔记　" + text)),
+        task && view.can_write && h("details", null,
+          h("summary", { style: { cursor: "pointer" } }, "更新任务进度"),
+          h("label", null, "完成 " + (patch.progress ?? task.progress) + "%",
+            h("input", { type: "range", min: 0, max: 100, style: { width: "100%" }, value: patch.progress ?? task.progress,
+              disabled: busy, onChange: e => change("progress", Number(e.target.value)) })),
+          ...[["handoff", "交接"], ["next_step", "下一步"]].map(([key, label]) =>
+            h("label", { key }, "替换" + label, h("input", { className: "field", maxLength: 500, placeholder: "留空保留原内容",
+              disabled: busy, value: patch[key] || "", onChange: e => change(key, e.target.value.trim() ? e.target.value : undefined) }))),
+          h("button", { className: "primary", disabled: busy || !Object.values(patch).some(v => v !== undefined),
+            onClick: () => sync(true) }, patch.progress === 100 ? "保存并归档" : "保存到项目")),
+        info && h("p", { role: "status", className: "notice" }, info));
     }
     function Settings() {
       const [items, setItems] = React.useState([]);
@@ -133,6 +181,7 @@ window.__ModuleLoader__.load({
             h("p", null, (current.write ? "允许写入" : "只读") + (current.includeGlobal ? " · 可用公用记忆" : " · 仅角色专属记忆")),
             current.write && paragraph(current.mode === "memory" ? "仅在你明确说「请记住……」时保存。" :
               "已完成对话的简短用户消息会进入相处记录。说「请记住……」直接保存，或说「不要记录」跳过。"),
+            current.project && h(Project, { key: id, id }),
             paragraph(current.origin),
             h("div", { className: "row" }, btn("检查连接", () => act("check"), "primary"), forget),
             paragraph("要更换角色或权限，先断开，再从 Anima 生成新连接码。建议换角色后新开对话。"))

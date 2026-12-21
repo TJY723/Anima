@@ -123,11 +123,12 @@ function More({ mobile = false }: { mobile?: boolean }) {
 }
 
 function TopNav() {
-  const { route, go, ready, currentSoul, souls, setCreating, setCmd, overview } = useApp();
+  const { route, go, ready, currentSoul, souls, setCreating, setCmd, overview, selectSoul } = useApp();
   const to = useDestination();
   const active = route.page === "overview" ? "me" : route.page;
   function switchTo(id: string) {
-    if (route.page === "people") go("people/" + id + (route.personId ? "/" + route.personId : ""));
+    if (route.page === "projects") selectSoul(id);
+    else if (route.page === "people") go("people/" + id + (route.personId ? "/" + route.personId : ""));
     else if (route.page === "home") go("workbench/" + id + (route.playground ? "/playground" : ""));
     else go((route.page === "shared" ? "shared/" : "me/") + id);
   }

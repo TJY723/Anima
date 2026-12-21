@@ -4,7 +4,7 @@ import { createBridge, name } from "./bridge.js";
 
 export { name };
 export const inject = ["credentials", "workspaceRegistry", "systemPrompt", "webServer"];
-const errors = new Set(["invite", "workspace", "note", "busy", "connected", "revoked", "denied", "invalid"]);
+const errors = new Set(["invite", "workspace", "note", "busy", "connected", "revoked", "denied", "invalid", "conflict"]);
 
 function trusted(req, proof) {
   const { host, origin } = req.headers;

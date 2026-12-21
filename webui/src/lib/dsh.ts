@@ -1,5 +1,6 @@
 export type DshMode = "memory" | "soul";
 export type DshLink = {
+  project_id?: string | null; project_title?: string | null; project_write?: boolean;
   token_id: string; soul_id: string; soul_name: string; label: string; state: "pending" | "paired" | "expired";
   mode: DshMode; can_write: boolean; include_global: boolean; created_at: string;
   last_recall_at: string | null; last_recall_count?: number | null; last_capture_at: string | null;

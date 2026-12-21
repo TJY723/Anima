@@ -338,3 +338,22 @@ test("common Chinese privacy requests, full-width labels and local paths stay lo
   const work = "测试这个项目时不要写入文件。";
   assert.equal(eligible(msg(work)), work);
 });
+
+test("project writes are explicit, scoped, and independent of personal capture", async () => {
+  const app = setup(entry => {
+    if (entry.url.endsWith("/status")) return { ...profile, write: false, project: true };
+    if (entry.url.endsWith("/project")) return { title: "River", tasks: [], notes: [], can_write: true };
+    if (entry.url.endsWith("/progress")) return new Response(null, { status: 409 });
+  });
+  await app.link();
+  assert.equal((await app.bridge.manage({ action: "list" })).workspaces[0].project, true);
+  assert.equal((await app.bridge.manage({ action: "project", id: A.id })).title, "River");
+  await assert.rejects(app.bridge.manage({ action: "progress", id: A.id, task_id: "task", revision: 1,
+    progress: 50, project_id: "evil", workspace: "other" }), /conflict/);
+  const last = app.requests.at(-1).body;
+  assert.deepEqual(Object.keys(last).sort(), ["progress", "revision", "task_id", "workspace"]);
+  assert.equal(last.workspace, app.requests[0].body.workspace);
+  await app.step("normal chat");
+  await app.end("normal chat");
+  assert.equal(app.requests.filter(req => req.url.endsWith("/progress")).length, 1);
+});

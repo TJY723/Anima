@@ -63,7 +63,8 @@ export function MemoryPeek() {
 }
 
 function PeekBody({ id }: { id: string }) {
-  const { reload, setPeek, go } = useApp();
+  const { reload, setPeek, go, namespaces, overview, readersOf } = useApp();
+  const [dest, setDest] = useState("");
   const [m, setM] = useState<Memory | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -79,6 +80,8 @@ function PeekBody({ id }: { id: string }) {
   if (loadErr) return <div className="px-8 pt-14"><ErrorNote error={loadErr} /></div>;
   if (!m) return <div className="px-8 pt-14"><Loading /></div>;
 
+  const inProject = m.namespace_kind === "project" && m.namespace_owner_id === overview.owner_id;
+  const targets = namespaces.filter(n => n.id !== m.namespace_id && ((n.kind === "project" && n.owner_principal_id === overview.owner_id) || (inProject && ["character", "project"].includes(n.kind))));
   const patch = async (changes: Record<string, unknown>, reason: string, done?: string) => {
     const next = await act.run(() => api.patch<Memory>(`/memories/${m.id}`, { changes, reason, revision: m.revision }));
     if (next) { setM(next); setText(next.content); void reload(); if (done) toast(done); }
@@ -121,7 +124,22 @@ function PeekBody({ id }: { id: string }) {
       <div className="border-y py-3">
         <Prop icon={<Layers />} label="空间">
           <span className="flex flex-wrap items-center gap-2"><NsTag kind={m.namespace_kind ?? ""} title={m.namespace_title ?? NS_KIND[m.namespace_kind ?? ""]} />
-            <span className="text-[12.5px] text-faint">{NS_DESC[m.namespace_kind ?? ""] ?? ""} 空间建立后不能更改。</span></span>
+            <span className="text-[12.5px] text-faint">{inProject ? "属于项目，换灵魂时保留。" : NS_DESC[m.namespace_kind ?? ""]}</span></span>
+          {!!targets.length && ["character", "project"].includes(m.namespace_kind ?? "") && m.realm === "reality" && !m.locked && m.temporal !== "expired" &&
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer text-primary">转移到其他空间</summary>
+              <select aria-label="转移目标" className="mt-2 block h-9 w-full max-w-full rounded-lg border bg-card px-2" value={dest} onChange={e => setDest(e.target.value)}>
+                <option value="">选择目标</option>
+                {targets.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+              </select>
+              {dest && <div className="mt-2 space-y-2">
+                <p className="break-all text-xs leading-5">转入后可读者为你{readersOf(dest).filter(r => r.id !== overview.owner_id).map(r => "、" + r.name).join("")}。仅转入当前内容，原记录标为已过期，历史仍在原空间。</p>
+                <Button size="sm" disabled={act.busy || text !== m.content} onClick={async () => {
+                  const saved = await act.run(() => api.post<Memory>("/memories/" + m.id + "/transfer", { namespace_id: dest, revision: m.revision }));
+                  if (saved) { setDest(""); await reload(); setPeek(saved.id); toast("已转入 " + saved.namespace_title); }
+                }}>确认转移</Button>
+              </div>}
+            </details>}
         </Prop>
         <Prop icon={<Users />} label="谁能读">
           <span>你{m.readers?.filter((r) => r.principal_id).map((r) => "、" + r.principal_name).join("")}</span>
@@ -234,18 +252,21 @@ function PeekBody({ id }: { id: string }) {
 
 /* the one place a memory is written by hand */
 export function NewMemory() {
-  const { creating, initialKind, setCreating, namespaces, reload, setPeek, currentSoul, route } = useApp();
+  const { overview, readersOf, creating, initialKind, initialProject, setCreating, namespaces, reload, setPeek, currentSoul, route } = useApp();
   const writable = namespaces.filter((n) => n.kind in NS_KIND);
   const shared = writable.find(n => n.kind === "global")?.id;
   const personal = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id ?? currentSoul?.own_namespace_ids[0];
   const useGlobal = (route.page === "home" && route.soulId === "owner_card") ||
     (route.page === "memories" && !route.subject);
-  const first = (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";
+  const projectId = initialProject ?? (route.page === "projects" ? route.projectId : undefined);
+  const selected = projectId && writable.find(n => n.id === projectId && n.kind === "project" && n.owner_principal_id === overview.owner_id);
+  const first = selected ? selected.id : (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";
   const blank = { namespace_id: first, content: "", kind: initialKind, realm: "", world: "", epistemic: "user_confirmed", temporal: "timeless", imp: 3, pinned: false, occurred_at: "" };
   const [f, setF] = useState(blank);
   const act = useAction();
   useEffect(() => { if (creating) { setF({ ...blank, namespace_id: first }); act.setError(null); } }, [creating]); // eslint-disable-line react-hooks/exhaustive-deps
   const ns = namespaces.find((n) => n.id === f.namespace_id);
+  const isProject = ns?.kind === "project" && ns.owner_principal_id === overview.owner_id;
   const realms: Record<string, string> = ns?.kind === "global" ? { reality: "现实" } : ns?.kind === "character_self" ? { character_self: "角色设定", fiction: "虚构世界…" } : { reality: "现实", fiction: "虚构世界…" };
   const realm = f.realm in realms ? f.realm : Object.keys(realms)[0];
   const canPin = !GUESS.has(f.epistemic);
@@ -264,15 +285,15 @@ export function NewMemory() {
         <DialogTitle className="text-[20px] font-light">新建记忆</DialogTitle>
         <DialogDescription className="text-[13px]">写下一件值得记住的事。保存后可以随时修改，每次修改都留版本。</DialogDescription>
         <form className="mt-2 flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder="例如：我对芒果过敏。" aria-label="记忆内容"
+          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder={isProject ? "例如，河岸这一段需要重新试听左声道。" : "例如，我喜欢先看例子。"} aria-label="记忆内容"
             className="w-full resize-none rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] outline-none focus:border-primary/60" />
           <div className={row}><span className={lab}>放在哪里</span>
             <Select value={f.namespace_id} onValueChange={(v) => setF({ ...f, namespace_id: v, realm: "" })}>
               <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{writable.map((n) => <SelectItem key={n.id} value={n.id}>{n.title}<span className="text-faint">· {NS_KIND[n.kind]}</span></SelectItem>)}</SelectContent>
+              <SelectContent>{writable.map((n) => <SelectItem key={n.id} value={n.id}>{n.title}<span className="text-faint">· {n.kind === "project" && n.owner_principal_id === overview.owner_id ? "项目笔记" : NS_KIND[n.kind]}</span></SelectItem>)}</SelectContent>
             </Select>
           </div>
-          {ns && <p className="-mt-2 text-[12px] text-faint sm:pl-[108px]">{NS_DESC[ns.kind]}</p>}
+          {ns && <p className="-mt-2 text-[12px] text-faint sm:pl-[108px]">{isProject ? "项目笔记 · 你" + readersOf(ns.id).filter(r => r.id !== overview.owner_id).map(r => "、" + r.name).join("") + " 可读。切换灵魂后保留。" : NS_DESC[ns.kind]}</p>}
           <div className={row}><span className={lab}>现实或设定</span>
             <div className="flex flex-wrap gap-2">
               <Pick label="现实或设定" value={realm} options={realms} onChange={(v) => setF({ ...f, realm: v })} />

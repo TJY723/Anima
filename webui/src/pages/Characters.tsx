@@ -238,14 +238,14 @@ function History({ c }: { c: Character }) {
 }
 
 function Access({ c }: { c: Character }) {
-  const { namespaces, reload } = useApp();
+  const { namespaces, reload, overview } = useApp();
   const act = useAction();
   const grantOf = (nsId: string) => c.grants?.find((g) => g.namespace_id === nsId);
   const set = async (nsId: string, read: boolean, write: boolean) => {
     if (await act.run(() => api.put("/grants", { principal_id: c.id, namespace_id: nsId, read: read || write, write, propose: write }))) void reload();
   };
   const own = (id: string) => id === c.character_namespace_id || id === c.self_namespace_id;
-  const sorted = [...namespaces].sort((a, b) => Number(own(b.id)) - Number(own(a.id)) || Number(b.kind === "global") - Number(a.kind === "global"));
+  const sorted = namespaces.filter(n => own(n.id) || n.kind === "global" || (n.kind === "project" && n.owner_principal_id === overview.owner_id)).sort((a, b) => Number(own(b.id)) - Number(own(a.id)) || Number(b.kind === "global") - Number(a.kind === "global"));
   return (
     <Sec title="权限" desc="立即生效：关掉“读取”后，下一次召回就看不到这个空间的任何记忆。你始终能看到全部空间。" i={2}>
       <ErrorNote error={act.error} />

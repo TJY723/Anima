@@ -84,7 +84,7 @@ type Ctx = Data & {
   ready: boolean; error: string | null; reload: () => Promise<void>;
   route: Route; go: (path: string) => void;
   peek: string | null; setPeek: (id: string | null) => void;
-  creating: boolean; initialKind: string; setCreating: (v: boolean, kind?: string) => void;
+  creating: boolean; initialKind: string; initialProject?: string; setCreating: (v: boolean, kind?: string, project?: string) => void;
   dark: boolean; setDark: (v: boolean) => void;
   cmd: boolean; setCmd: (v: boolean) => void;
   /* derived */
@@ -132,7 +132,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [peek, setPeek] = useState<string | null>(null);
   const [initialKind, setInitialKind] = useState("fact");
   const [creating, showCreating] = useState(false);
-  const setCreating = useCallback((open: boolean, kind = "fact") => {
+  const [initialProject, setInitialProject] = useState<string>();
+  const setCreating = useCallback((open: boolean, kind = "fact", project?: string) => {
+    setInitialProject(project);
     if (open) setInitialKind(kind);
     showCreating(open);
   }, []);
@@ -203,7 +205,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [data]);
 
   return (
-    <C.Provider value={{ ...data, ...derived, currentSoul, selectSoul, ready, error, reload, route, go, peek, setPeek, creating, initialKind, setCreating, dark, setDark, cmd, setCmd }}>
+    <C.Provider value={{ ...data, ...derived, currentSoul, selectSoul, ready, error, reload, route, go, peek, setPeek, creating, initialKind, initialProject, setCreating, dark, setDark, cmd, setCmd }}>
       {children}
     </C.Provider>
   );

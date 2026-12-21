@@ -49,7 +49,7 @@ export function parseInvite(value) {
 async function limitedJson(response) {
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(response.status === 401 ? "revoked" : response.status === 403 ? "denied" : "unavailable");
+    throw new Error(response.status === 409 ? "conflict" : response.status === 401 ? "revoked" : response.status === 403 ? "denied" : "unavailable");
   }
   if (!response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new Error("invalid");
   const chunks = [];
@@ -89,14 +89,14 @@ function publicStatus(record) {
   if (["local", "off"].includes(record.mode)) return { mode: record.mode, write: record.write, note: record.note };
   return {
     mode: record.mode, write: record.write, role: record.role,
-    includeGlobal: record.include_global, origin: record.origin,
+    includeGlobal: record.include_global, origin: record.origin, ...(record.project ? { project: true } : {}),
   };
 }
 
 function statusFields(value) {
   if (!value || !["soul", "memory"].includes(value.mode) || typeof value.role !== "string" ||
       typeof value.write !== "boolean" || typeof value.include_global !== "boolean") throw new Error("invalid");
-  return { mode: value.mode, write: value.write, role: value.role.slice(0, 100), include_global: value.include_global };
+  return { mode: value.mode, write: value.write, role: value.role.slice(0, 100), include_global: value.include_global, ...(value.project === true ? { project: true } : {}) };
 }
 
 export function createBridge(ctx, fetcher = globalThis.fetch) {
@@ -180,10 +180,25 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
         }
         return { removed: true };
       }
+      if (body.action === "project" || body.action === "progress") {
+        if (!current?.token || !current.project) throw new Error("denied");
+        const { task_id, revision, progress, next_step, handoff } = body;
+        if ([next_step, handoff].some(s => s && (typeof s !== "string" || secret.test(s.normalize("NFKC"))))) {
+          throw new Error("note");
+        }
+        const patch = body.action === "project" ? {} : { task_id, revision, progress, next_step, handoff };
+        try {
+          const view = await send(current, body.action, patch);
+          return { title: view.title, stage: view.stage, tasks: view.tasks, notes: view.notes, can_write: view.can_write };
+        } catch (error) {
+          if (error.message !== "conflict") await fail(w, current, error);
+          throw error;
+        }
+      }
       if (body.action === "check" && current?.token) {
         try {
           const status = statusFields(await send(current, "status"));
-          await update(w, old => old?.workspace === current.workspace ? { ...old, ...status } : old);
+          await update(w, old => old?.workspace === current.workspace ? { ...old, project: false, ...status } : old);
           notices.delete(w.id);
           return status;
         } catch (error) { await fail(w, current, error); throw error; }

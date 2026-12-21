@@ -9,6 +9,7 @@ import { api } from "../api";
 import { ErrorNote, useAction } from "../bits";
 import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
 import { fmtTime } from "../labels";
+import { useProjects } from "../lib/useProjects";
 import { useApp } from "../store";
 
 const linksPath = "/dsh/links";
@@ -64,6 +65,9 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
   const [links, setLinks] = useState<DshLink[]>([]);
   const [plugin, setPlugin] = useState<Plugin>();
   const [form, setForm] = useState(false);
+  const projects = useProjects(open && form);
+  const [pid, setProject] = useState("");
+  const [updateProject, setUpdate] = useState(false);
   const [selected, setSelected] = useState("");
   const [pair, setPair] = useState<Pair>();
   const [focus, setFocus] = useState("");
@@ -76,6 +80,10 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
   const act = useAction();
   const generation = useRef(0);
   const soul = options.find(s => s.id === (selected || currentSoul?.id)) ?? (!selected ? options[0] : undefined);
+  const allowed = (projects.rows ?? []).filter(p => p.members.some(m => m.principal_id === soul?.id && m.can_read));
+  const project = allowed.find(p => p.id === pid);
+  const editable = project?.members.some(m => m.principal_id === soul?.id && m.can_write);
+  useEffect(() => { setProject(""); setUpdate(false); }, [soul?.id, form]);
   const { paired: connected } = dshSetup(links, souls, preference);
   const selectedLink = connected.find(row => row.link.token_id === focus);
   const scopeTip = soul && dshScopeTip(preference, soul.id, shared, soul.share_global);
@@ -122,7 +130,8 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
     const origin = location.origin;
     const started = Date.now();
     const issued = await act.run(() => api.post<{ id: string; token: string; expires_in: number }>(
-      linksPath, dshGrant(soul, { mode, label, write, includeGlobal: shared })));
+      linksPath, { ...dshGrant(soul, { mode, label, write, includeGlobal: shared }),
+        ...(project ? { project_id: project.id, project_write: !!editable && updateProject } : {}) }));
     if (!issued) return;
     const code = invitation(origin, issued.token);
     if (!code) { act.setError("请使用本机地址或 HTTPS 打开 Anima。请撤销未使用的连接码。"); return; }
@@ -221,9 +230,25 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
           <Switch className="mt-1 shrink-0" checked={shared} onCheckedChange={setShared}/>
           <span className="text-sm">也能读取「关于我」<span className={cn(help, "block")}>默认只读取这个角色的专属记忆。</span></span>
         </label>}
+        <div className="space-y-2 rounded-xl border bg-card/70 p-3">
+          <label className="block text-sm font-medium">工作区项目
+            <select className="mt-1.5 block h-9 w-full rounded-lg border bg-card px-2 font-normal" value={project?.id || ""}
+              onChange={e => { setProject(e.target.value); setUpdate(false); }}>
+              <option value="">不接入项目</option>
+              {allowed.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+          </label>
+          <ErrorNote error={projects.error}/>
+          {project ? <>
+            <p className={help}>将向这个工作区提供当前阶段、任务和近期项目笔记。项目权限与相处记忆分开。</p>
+            {editable ? <label className="flex items-center gap-3 text-sm">
+              <Switch checked={updateProject} onCheckedChange={setUpdate}/>允许在 DSH 面板手动更新进度和交接
+            </label> : <p className="text-xs text-primary">角色对该项目只有读取权限</p>}
+          </> : <p className={help}>只列出该角色能读的项目。可在<button type="button" className="mx-1 text-primary underline" onClick={() => go("projects")}>项目 → 协作权限</button>中添加。</p>}
+        </div>
         {scopeTip && <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-sm">{scopeTip}</p>}
         <p className={cn(help, "flex items-start gap-2")}><LockKeyhole size={15} className="mt-1 shrink-0"/>
-          {write ? "可读写" : "只读"} · 仅限本人工作区。记忆可能随上下文发给 DSH 使用的模型，并保留在会话历史里。{overview.remote_mode && "请在 DSH 可访问的 HTTPS 地址使用。"}</p>
+          个人记忆{write ? "可读写" : "只读"} · 仅限本人工作区。记忆可能随上下文发给 DSH 使用的模型，并保留在会话历史里。{overview.remote_mode && "请在 DSH 可访问的 HTTPS 地址使用。"}</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={act.busy} onClick={() => void issue()}>生成一次性连接码</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setForm(false)}>返回</Button>
@@ -239,6 +264,7 @@ export function DeepSeekHarness({ compact = false, preference, onUpdate }: Optio
           <div className="min-w-0 space-y-1">
             <div className="break-all text-sm font-medium">{row.label.replace(/^DSH · /, "")} · {row.soul_name}</div>
             <p className={help}>{dshModes[row.mode]} · {row.can_write ? "可读写" : "只读"}{row.include_global && " · 含关于我"}</p>
+            {row.project_title && <p className={help}>项目 · {row.project_title} · {row.project_write ? "可更新" : "只读"}</p>}
             <p className="text-xs text-primary">{dshReceipt(row)}{(row.last_capture_at || row.last_recall_at) && " · " + fmtTime([row.last_capture_at ?? "", row.last_recall_at ?? ""].sort()[1])}</p>
           </div>
           <Button type="button" size="sm" variant="outline" disabled={act.busy} onClick={() => void revoke(row)}>

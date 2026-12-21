@@ -178,7 +178,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const [name, setName] = useState("Anima");
   const [note, setNote] = useState("");
   const [savedId, setSavedId] = useState<string>();
-  const [privateNote, setPrivate] = useState(false);
+  const [privateNote, setPrivate] = useState(true);
   const [preference, setPreference] = useState<SavedPreference>();
   const [links, setLinks] = useState<DshLink[]>([]);
   const [dshError, setDshError] = useState("");
@@ -235,7 +235,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     await act.run(async () => {
       if (step === 0 && !created.current) {
         const soul = await api.post<{ id: string }>("/characters", {
-          name: name.trim(), preset: "full_soul", share_global: true,
+          name: name.trim(), preset: "full_soul", share_global: false,
         });
         selectSoul(soul.id);
         created.current = soul.id;
@@ -320,7 +320,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           <div className="start-examples">{["先讲结论", "喜欢举例", "直说分歧"].map((label,i) =>
             <button key={label} onClick={() => setNote(examples[i])} aria-pressed={note === examples[i]}>{label}</button>)}</div>
           <label className="start-share"><input type="checkbox" checked={privateNote} onChange={e => setPrivate(e.target.checked)}/>
-            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "存入角色专属空间，授权连接此角色的应用也可读取。" : "默认存入「关于我」，允许读取的应用会共享它。"}</small></span>
+            <span>只让 {currentSoul?.name || "当前灵魂"} 记住<small>{privateNote ? "存入角色专属空间，授权连接此角色的应用也可读取。" : "存入「关于我」，允许读取的应用会共享它。"}</small></span>
           </label>
           {!result && <label className="start-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
             <FileUp size={21}/><span>{act.busy ? "读取中…" : "选择或拖入聊天记录"}<small>ChatGPT ZIP、酒馆 JSONL、JSON 或 TXT</small></span>

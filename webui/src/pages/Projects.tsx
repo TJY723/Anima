@@ -142,6 +142,9 @@ function ProjectHeader({ project, pick, open, today, refresh, focus }: {
   focus?: Task;
   project: Project; pick: (p: Project) => void; open: (p: Panel) => void; today: string; refresh: () => Promise<void>;
 }) {
+  const { currentSoul, mems, setPeek, setCreating } = useApp();
+  const membership = project.members.find(m => m.principal_id === currentSoul?.id);
+  const notes = mems.filter(m => m.namespace_id === project.id && m.temporal !== "expired");
   const { steps, current } = project.plan ?? fromTasks(project.tasks);
   const upcoming = steps[current + 1];
   const due = upcoming?.on ? deadline(null, upcoming.on, today) : null;
@@ -168,6 +171,15 @@ function ProjectHeader({ project, pick, open, today, refresh, focus }: {
         <Button size="sm" variant="outline" onClick={() => open({ kind: "plan", project })}><Pencil />编辑阶段</Button>
       </div>
     </div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span className="min-w-0 break-all text-muted-foreground">项目归你所有 · 换灵魂保留　{currentSoul && <span className="text-primary">{currentSoul.name} {membership?.can_write ? "可更新" : membership?.can_read ? "只读" : "尚未获权"}</span>}</span>
+      <Button size="sm" variant="outline" onClick={() => { pick(project); setCreating(true, "fact", project.id); }}><Plus/>项目笔记</Button>
+    </div>
+    {!!notes.length && <details className="mb-4 rounded-xl border px-3 py-2 text-sm">
+      <summary className="cursor-pointer break-all">共用笔记 · {notes.length}　<span className="text-muted-foreground">{notes[0].content.slice(0, 26)}</span></summary>
+      <div className="mt-2 grid max-h-56 overflow-auto">{notes.map(note =>
+        <button className="break-all border-t py-2 text-left hover:text-primary" key={note.id} onClick={() => setPeek(note.id)}>{note.content}</button>)}</div>
+    </details>}
     {focus && <div className="mb-5"><TaskHeading task={focus} today={today} /></div>}
     <StageLine steps={steps} current={current} />
     <div className="mt-5 mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/[0.07] px-4 py-3 text-sm leading-6">
@@ -230,10 +242,13 @@ function PlanDialog({ initial, latest, history, refresh, close }: {
 }
 
 function CreateProject({ done }: { done: (project: Project) => Promise<void> }) {
+  const { souls } = useApp();
+  const companions = souls.filter(s => s.soul_type === "character");
+  const [members, setMembers] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const act = useAction();
   async function submit() {
-    const project = await act.run(() => api.post<Project>("/namespaces/projects", { title: title.trim() }));
+    const project = await act.run(() => api.post<Project>("/namespaces/projects", { title: title.trim(), member_soul_ids: members }));
     if (project) await done(project);
   }
   return <>
@@ -241,6 +256,12 @@ function CreateProject({ done }: { done: (project: Project) => Promise<void> }) 
     <DialogDescription>项目默认仅自己可见。创建后点「编辑阶段」设定路线，再添加任务和协作伙伴。</DialogDescription>
     <form onSubmit={e => { e.preventDefault(); void submit(); }} className="grid gap-4">
       <Input aria-label="项目名称" required maxLength={100} value={title} placeholder="项目名称，例如「期末复习」" onChange={e => setTitle(e.target.value)} />
+      {!!companions.length && <fieldset className="grid gap-2 rounded-xl border p-3 text-sm">
+        <legend className="px-1">一起工作的灵魂</legend>
+        <p className="text-xs text-muted-foreground">勾选后可读写项目，专属记忆仍各自独立。DSH 需单独配对。</p>
+        <button type="button" className="justify-self-start text-primary" onClick={() => setMembers(members.length === companions.length ? [] : companions.map(s => s.id))}>{members.length === companions.length ? "取消全选" : "选择全部角色"}</button>
+        {companions.map(s => <label key={s.id} className="flex items-center gap-2"><input type="checkbox" checked={members.includes(s.id)} onChange={e => setMembers(e.target.checked ? [...members,s.id] : members.filter(id => id !== s.id))}/>{s.name}</label>)}
+      </fieldset>}
       <ErrorNote error={act.error} />
       <Button className="justify-self-end" disabled={!title.trim() || act.busy}>创建项目</Button>
     </form>
@@ -295,7 +316,10 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
     if (result) { await refresh(); toast("任务已归档，可在「已归档」中重新打开"); }
   }
   const [preview, setPreview] = useState(false);
-  const text = handoffText(project, task, fmtTime(task.updated_at));
+  const { mems } = useApp();
+  const [include, setInclude] = useState(false);
+  const notes = mems.filter(m => m.namespace_id === project.id && m.temporal !== "expired").slice(0, 5);
+  const text = handoffText(project, task, fmtTime(task.updated_at)) + (include ? "\n\n项目笔记\n" + notes.map(n => "· " + n.content).join("\n") : "");
   async function copy() {
     const ok = await act.run(async () => {
       if (!navigator.clipboard?.writeText) throw new Error("浏览器不支持自动复制，请选择上面的文本手动复制。");
@@ -311,7 +335,7 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
     </div>
     <div className="mb-3 flex items-center justify-between gap-2 border-t pt-3">
       <h3 className="font-semibold">项目交接</h3>
-      <Button variant="ghost" size="sm" onClick={() => { act.setError(null); setPreview(true); }}><ClipboardCopy />复制交接</Button>
+      <Button variant="ghost" size="sm" onClick={() => { act.setError(null); setInclude(false); setPreview(true); }}><ClipboardCopy />复制交接</Button>
     </div>
     <Notes task={task} hideNext={!completed_at && project.tasks.length === 1 && task.next_step.length <= 48} />
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
@@ -328,6 +352,7 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
       <DialogContent className="max-h-[90dvh] overflow-y-auto bg-card">
         <DialogTitle>预览项目交接</DialogTitle>
         <DialogDescription>核对后复制到剪贴板，由你选择粘贴位置。末尾的编号可供获授权的助手查询最新进度。</DialogDescription>
+        {!!notes.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={include} onChange={e => setInclude(e.target.checked)}/>附上最近 {notes.length} 条项目笔记</label>}
         <Textarea aria-label="交接摘要" readOnly value={text} onFocus={e => e.target.select()} className="min-h-56 max-h-[48dvh] overflow-auto" />
         <ErrorNote error={act.error} />
         <Button disabled={act.busy} onClick={() => void copy()}><ClipboardCopy />确认复制</Button>

@@ -1,3 +1,4 @@
+import "../setup.css";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
@@ -5,7 +6,7 @@ import { api, type DetectedVessel, type ImportResult, type InfuseResult, type Re
 import { CapsulePicker } from "../components/CapsulePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
-import { checkedMemory, connectionState, startStep, type Progress } from "../lib/setup";
+import { checkedMemory, connectionState, setupState, startStep, type Progress } from "../lib/setup";
 import { LiveProgress, MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
 import { DeepSeekHarness } from "./DeepSeekHarness";
@@ -13,14 +14,6 @@ import { dshModes, dshReceipt, dshSetup, type DshLink, type SavedPreference } fr
 
 const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用具体的例子学习新知识。", "遇到分歧时，请直接说出你的看法。"];
 const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
-
-export function setupState(owner: string, next?: string) {
-  try {
-    const key = "anima.setup." + owner;
-    if (next !== undefined) localStorage.setItem(key, next);
-    return localStorage.getItem(key);
-  } catch { return null; }
-}
 
 function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; onUpdate: (apps: string[]) => void; connecting: (active: boolean) => void }) {
   const { reload, overview, agents } = useApp();
@@ -307,7 +300,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           {result && <>
             {result.warnings.map(w => <p className="start-tip" key={w}>{w}</p>)}
             {overview.dreaming?.configured ? <LiveProgress/> :
-              <p className="start-tip">未配置整理模型。原文在时间线里，你可以先手动保存一条偏好。</p>}
+              <p className="start-tip">未配置整理模型。原文在「聊天记录」里，你可以先手动保存一条偏好。</p>}
           </>}
           {phrases.length > 0 && <div className="start-phrases">
             <p>从你标为“我”的原话里选一句。可以先编辑，保存后才会成为偏好。</p>

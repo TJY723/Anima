@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { api, type Memory, type RecallResponse } from "../api";
 import { useApp } from "../store";
-import { Callout, ErrorNote, H2, Kbd, NsTag, Page, Tag, mono, useAction } from "../bits";
+import { Callout, ErrorNote, H2, Kbd, NsTag, Page, Tag, useAction } from "../bits";
 import { EPISTEMIC, TEMPORAL, fmtTime, kindLabel, platformLabel } from "../labels";
 
 type Blocked = Pick<Memory, "id" | "namespace_id" | "namespace_title" | "content">;
@@ -44,42 +44,41 @@ export default function Recall() {
 
   return (
     <Page
-      wide
-      title="双模召回对比测试"
-      desc="检查当前角色能读到哪些记忆。下方的权限对照仅在记忆库中按关键词查找，不会把其他空间的记录送入模型。"
+      title="查找测试"
+      desc="说一句话，看看伙伴会想起什么、又有哪些看不到。"
     >
       <div className="rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-[13.5px]">
-          <span className="text-muted-foreground">以</span>
+          <span className="text-muted-foreground">让</span>
           <Select value={who} onValueChange={(v) => { setWho(v); setRes(null); }}>
             <SelectTrigger size="sm" aria-label="以谁的视角" className="h-7 w-auto gap-1.5 border-none bg-[var(--hover)] px-2 shadow-none"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {chars.map((x) => <SelectItem key={x.id} value={x.id}>角色 · {x.name}</SelectItem>)}
-              {agents.map((a) => <SelectItem key={a.id} value={a.id}>工具 · {a.name}</SelectItem>)}
-              <SelectItem value={overview.owner_id}>我（全部空间与资料馆）</SelectItem>
+              {chars.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}
+              {agents.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              <SelectItem value={overview.owner_id}>我（查看全部）</SelectItem>
             </SelectContent>
           </Select>
 
-          <span className="text-muted-foreground">运行模式</span>
-          <div className="inline-flex rounded-full border p-0.5 text-[12px]">
+          <span className="text-muted-foreground">来回忆</span>
+          <div className="inline-flex rounded-lg bg-muted p-1 text-[13px]">
             <button
               type="button"
               onClick={() => setMode("eco")}
-              className={cn("flex items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors", mode === "eco" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+              className={cn("flex items-center gap-1 rounded-md px-2.5 py-0.5 transition-colors", mode === "eco" ? "bg-card font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
-              <Zap className="size-3" />节能（短上下文）
+              <Zap className="size-3" />快速
             </button>
             <button
               type="button"
               onClick={() => setMode("deep")}
-              className={cn("flex items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors", mode === "deep" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+              className={cn("flex items-center gap-1 rounded-md px-2.5 py-0.5 transition-colors", mode === "deep" ? "bg-card font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
-              <Brain className="size-3" />深度思考（长上下文）
+              <Brain className="size-3" />深度
             </button>
           </div>
 
           <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            上限
+            最多
             <Select value={k} onValueChange={setK}>
               <SelectTrigger size="sm" aria-label="最多召回条数" className="h-7 w-auto border-none bg-[var(--hover)] px-2 shadow-none"><SelectValue /></SelectTrigger>
               <SelectContent>{["4", "6", "10", "20"].map((x) => <SelectItem key={x} value={x}>{x} 条</SelectItem>)}</SelectContent>
@@ -92,17 +91,17 @@ export default function Recall() {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void run(); } }}
           rows={2}
-          placeholder="问一个问题或输入关键词（可跨长期记忆、知识库文档与历史对话原文联合召回）……"
+          placeholder="例如，周末适合做什么？"
           aria-label="测试用的话"
           className="block w-full resize-none bg-transparent px-4 py-3 text-[17px] outline-none placeholder:text-faint"
         />
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-          <span className="text-[12px] text-faint">
-            {mode === "eco" ? "在记忆库内检索，跳过沉睡记忆，不调用外部模型。" : "可唤醒沉睡记忆。已配置的向量或重排服务可能收到问题或授权范围内的候选内容，并产生费用。"}
+          <span className="text-[13px] text-muted-foreground">
+            {mode === "eco" ? "只查长期记忆，不调用模型。" : "也会找沉睡的记忆、资料和聊天原文。配置了语义查找时，问题和候选内容会发给模型，可能产生费用。"}
           </span>
           <span className="ml-auto hidden text-[12.5px] text-faint sm:inline"><Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd></span>
           <Button size="sm" disabled={!q.trim() || act.busy} onClick={() => void run()}>
-            <CornerDownLeft />{act.busy ? "检索中……" : mode === "deep" ? "深度思考检索" : "节能快速检索"}
+            <CornerDownLeft />{act.busy ? "正在查找…" : "查找"}
           </Button>
         </div>
       </div>
@@ -112,16 +111,16 @@ export default function Recall() {
       {res && (
         <>
           {/* Meta strip */}
-          <div className={cn(mono, "mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground")}>
-            <span>模式：<b className="text-foreground">{res.data.meta.runtime_mode === "deep" ? "深度思考模式" : "节能模式"}</b></span>
+          <div className={"mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-muted-foreground"}>
+            <span>方式 <b className="text-foreground">{res.data.meta.runtime_mode === "deep" ? "深度" : "快速"}</b></span>
             {res.data.compiled_context && (
-              <span>上下文：<b className="text-foreground">{res.data.compiled_context.estimated_tokens}</b> / {res.data.compiled_context.budget_tokens} tokens</span>
+              <span>长度 <b className="text-foreground">{res.data.compiled_context.estimated_tokens}</b> / {res.data.compiled_context.budget_tokens} Token</span>
             )}
             <span>耗时 <b className="text-foreground">{res.data.meta.latency_ms} ms</b></span>
-            <span>语义向量：{res.data.meta.embedding_used ? `已启用（${res.data.meta.embedding_model}）` : "未启用"}</span>
-            <span>重排序：{res.data.meta.rerank_used ? `已启用（${res.data.meta.rerank_model}）` : "未启用"}</span>
+            <span>按意思查找 {res.data.meta.embedding_used ? res.data.meta.embedding_model : "未启用"}</span>
+            <span>结果排序 {res.data.meta.rerank_used ? res.data.meta.rerank_model : "未启用"}</span>
             {(res.data.meta.woken_count ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1 text-primary"><Moon className="size-3" />深度唤醒 {res.data.meta.woken_count} 条沉睡记忆</span>
+              <span className="inline-flex items-center gap-1 text-primary"><Moon className="size-3" />重新想起 {res.data.meta.woken_count} 条</span>
             )}
           </div>
           {res.data.meta.notes.map((n) => (
@@ -130,8 +129,8 @@ export default function Recall() {
 
           {/* L1: Summaries */}
           {(res.data.summaries.global?.summary || res.data.summaries.own?.summary) && (
-            <section className="mt-5 rounded-2xl border bg-card/75 px-5 py-3.5 text-[13.5px]">
-              <div className="text-[12px] text-faint">L1 · 背景摘要（常驻带入）</div>
+            <section className="mt-5 rounded-2xl bg-[var(--wash)] px-5 py-3.5 text-[13.5px]">
+              <div className="text-[12px] text-faint">每次都会带上</div>
               {res.data.summaries.global?.summary && (
                 <p className="mt-1.5 text-foreground"><span className="text-muted-foreground">关于我：</span>{res.data.summaries.global.summary}</p>
               )}
@@ -169,11 +168,11 @@ export default function Recall() {
                 );
               })}
             </ol>
-          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有命中长期记忆。</p>}
+          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有想起相关的记忆。</p>}
 
           {/* L3: Knowledge Base */}
           <H2 right={<span className="text-[12.5px] text-faint">已授权 {res.data.readable_collections.length} 个文集</span>}>
-            <span className="inline-flex items-center gap-2"><BookOpen className="size-4 text-muted-foreground" />知识库段落 · {res.data.knowledge.length} 条</span>
+            <span className="inline-flex items-center gap-2"><BookOpen className="size-4 text-muted-foreground" />资料 · {res.data.knowledge.length} 条</span>
           </H2>
           {res.data.knowledge.length ? (
             <ul className="flex flex-col gap-2.5">
@@ -191,11 +190,11 @@ export default function Recall() {
                 </li>
               ))}
             </ul>
-          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有命中授权知识库文档。</p>}
+          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有找到可以查阅的资料。</p>}
 
           {/* L4: Cross-Conversation History */}
-          <H2 right={<span className="text-[12.5px] text-faint">即使尚未提炼为正式记忆，也可直接引用原话语境</span>}>
-            <span className="inline-flex items-center gap-2"><History className="size-4 text-muted-foreground" />跨对话历史片段 · {res.data.history.length} 段</span>
+          <H2 right={<span className="text-[12.5px] text-faint">还没有整理成记忆的原话</span>}>
+            <span className="inline-flex items-center gap-2"><History className="size-4 text-muted-foreground" />聊天原文 · {res.data.history.length} 段</span>
           </H2>
           {res.data.history.length ? (
             <ul className="flex flex-col gap-2.5">
@@ -203,19 +202,19 @@ export default function Recall() {
                 <li key={h.event_id} className="rounded-xl border bg-card px-4 py-3 text-[13.5px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
                     <span>{h.session_title} · {platformLabel(h.source_platform)} · {fmtTime(h.occurred_at)}</span>
-                    <button onClick={() => go(`timeline/${h.session_id}/${h.event_id}`)} className="text-primary hover:underline">展开整段对话 →</button>
+                    <button onClick={() => go(`timeline/${h.session_id}/${h.event_id}`)} className="text-primary hover:underline">查看整段对话</button>
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-muted-foreground">{h.snippet}</p>
                 </li>
               ))}
             </ul>
-          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有命中可访问的历史对话原话。</p>}
+          ) : <p className="py-3 text-[13.5px] text-muted-foreground">没有找到相关的原话。</p>}
 
           {/* Permission isolation proof */}
           {res.who !== overview.owner_id && (
             <>
               <H2 right={<span className="text-[12.5px] text-faint">相关，但 {name(res.who)} 没有读取权限</span>}>
-                <span className="flex items-center gap-2"><EyeOff className="size-4 text-muted-foreground" />权限对照 · {res.blocked.length} 条</span>
+                <span className="flex items-center gap-2"><EyeOff className="size-4 text-muted-foreground" />看不到的内容 · {res.blocked.length} 条</span>
               </H2>
               <p className="text-xs leading-5 text-muted-foreground">只有管理者能看到这份对照，最多显示 8 条。</p>
               {res.blocked.length ? (
@@ -227,7 +226,7 @@ export default function Recall() {
                     </li>
                   ))}
                 </ul>
-              ) : <p className="py-2 text-[13.5px] text-muted-foreground">本次没有在未授权空间中找到匹配的关键词。</p>}
+              ) : <p className="py-2 text-[13.5px] text-muted-foreground">没有其他相关内容。</p>}
             </>
           )}
         </>

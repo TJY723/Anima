@@ -72,7 +72,7 @@ class AgentService:
         if existing:
             if existing["archived_at"]:
                 raise PolicyViolation("该应用已停用。请先在「连接应用」中重新启用，再选择共享范围。")
-            raise PolicyViolation(f"已存在标识为 {clean_slug} 的工具或插件")
+            raise PolicyViolation(f"已经有叫「{clean_slug}」的伙伴或应用，换个名字试试")
 
         principal_kind = "app" if category == "app" else "agent"
         aid = new_id(principal_kind)

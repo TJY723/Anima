@@ -33,9 +33,9 @@ def test_webui_endpoints_exist(tmp_path):
         assert not missing
 
 
-def test_workbench_agent_categories():
-    workbench = (WEB / "pages" / "Home.tsx").read_text(encoding="utf-8")
-    branch = re.search(r'category:\s*newSoulPreset\s*===\s*"app_backend"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"', workbench)
+def test_new_companion_agent_categories():
+    form = (WEB / "companion" / "NewCompanion.tsx").read_text(encoding="utf-8")
+    branch = re.search(r'category:\s*preset\s*===\s*"app_backend"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"', form)
     assert branch
     for category in branch.groups():
         AgentCreate(name="Example", platform="manual", category=category)

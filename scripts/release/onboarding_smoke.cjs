@@ -68,8 +68,7 @@ async function run() {
     // New companions start private. Authorize the companion first, then the DSH
     // workspace below. Sharing a preference must not grant either permission.
     await button("稍后继续").click()
-    await button("伙伴设置").click()
-    await page.getByRole("menuitem", {name:"完整伙伴档案"}).click()
+    await page.locator(".frame-tabs").getByRole("link", {name:"设置", exact:true}).click()
     const permission = page.getByRole("switch", {name:/可读「关于我」/})
     await permission.waitFor()
     assert.equal(await permission.getAttribute("aria-checked"), "false")

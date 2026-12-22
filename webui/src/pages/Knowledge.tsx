@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Check, Cpu, FileText, FileUp, FolderPlus, Layers, Plus, RefreshCw, Trash2, Users } from "lucide-react";
+import { BookOpen, Check, FileText, FileUp, Layers, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { api, type KnowledgeCollection, type KnowledgeDocument, type VectorStats } from "../api";
 import { useApp } from "../store";
-import { Callout, Empty, ErrorNote, Loading, Page, Tag, mono, useAction } from "../bits";
+import { Callout, Empty, ErrorNote, Loading, Page, Tag, useAction } from "../bits";
+import { SoulAvatar } from "../components/SoulAvatar";
 import { fmtSize, fmtTime } from "../labels";
 
 export default function Knowledge() {
@@ -64,7 +65,7 @@ export default function Knowledge() {
       });
     });
     if (doc) {
-      toast(`已入库「${doc.title}」（${doc.chunk_count} 个分块）`);
+      toast(`已添加「${doc.title}」`);
       await Promise.all([load(selectedCol), reload()]);
     }
   };
@@ -79,7 +80,7 @@ export default function Knowledge() {
       })
     );
     if (doc) {
-      toast(`已保存并索引「${doc.title}」（${doc.chunk_count} 个分块）`);
+      toast(`已保存「${doc.title}」`);
       setAddingNote(false); setNoteTitle(""); setNoteBody("");
       await Promise.all([load(selectedCol), reload()]);
     }
@@ -108,7 +109,7 @@ export default function Knowledge() {
       })
     );
     if (updated) {
-      toast(!currentlyAllowed ? "已授权检索该文集" : "已收回该文集检索权限");
+      toast(!currentlyAllowed ? "已允许查阅这个文集" : "已收回查阅权限");
       await load(selectedCol);
     }
   };
@@ -116,7 +117,7 @@ export default function Knowledge() {
   const reindex = async () => {
     const r = await act.run(() => api.post<{ memories_indexed: number; chunks_indexed: number; skipped: number }>("/embeddings/reindex"));
     if (r) {
-      toast(`向量更新完成：新增嵌入 ${r.chunks_indexed} 知识块、${r.memories_indexed} 条记忆`);
+      toast(`索引已更新：资料 ${r.chunks_indexed} 段、记忆 ${r.memories_indexed} 条`);
       await Promise.all([load(selectedCol), reload()]);
     }
   };
@@ -125,27 +126,22 @@ export default function Knowledge() {
 
   return (
     <Page
-      wide
-      title="知识库"
-      desc="一次上传文档，按文集授权给指定角色与工具共享检索。文件按内容哈希去重存储，支持 Markdown 分块、全文索引与向量嵌入。"
+      title="资料库"
+      desc="放进文档和笔记，再选择哪些伙伴可以查阅。"
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {vec?.configured ? (
             <Button size="sm" variant="outline" disabled={act.busy} onClick={() => void reindex()}>
               <RefreshCw className={cn(act.busy && "animate-spin")} />
-              更新向量（{vec.embedded_chunks}/{vec.total_chunks} 块）
+              更新索引 {vec.embedded_chunks}/{vec.total_chunks}
             </Button>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => go("settings")}>
-              配置嵌入 / 重排模型 →
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={() => setAddingNote(!addingNote)}>
-            <Plus />粘贴笔记
+          ) : null}
+          <Button variant="outline" onClick={() => setAddingNote(!addingNote)}>
+            <Plus />写笔记
           </Button>
-          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary/90">
+          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] bg-primary px-4 text-sm focus-within:ring-[3px] focus-within:ring-ring font-medium text-primary-foreground hover:bg-primary/90">
             <input type="file" className="sr-only" accept=".md,.txt,.json,.jsonl,.csv,.yaml,.yml,.py,.ts,.tsx,.js,.html,.pdf" onChange={(e) => void uploadFile(e.target.files?.[0])} />
-            <FileUp className="size-3.5" />上传文档
+            <FileUp className="size-4" />上传文档
           </label>
         </div>
       }
@@ -155,10 +151,10 @@ export default function Knowledge() {
       {!cols || !docs ? (
         <Loading />
       ) : (
-        <div className="grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           {/* Left: Collections */}
           <aside className="flex flex-col gap-2">
-            <div className={cn(mono, "mb-1 flex items-center justify-between px-3 text-faint")}>
+            <div className={"mb-1 flex items-center justify-between px-3 text-[13px] text-muted-foreground"}>
               <span>文集</span>
               <button onClick={() => setAddingCol(!addingCol)} className="text-primary hover:underline">
                 + 新建
@@ -170,7 +166,7 @@ export default function Knowledge() {
                 onSubmit={(e) => { e.preventDefault(); void createCol(); }}
                 className="mb-2 rounded-xl border bg-card p-3"
               >
-                <Input placeholder="文集名称，如 技术规范" value={colTitle} onChange={(e) => setColTitle(e.target.value)} className="h-8 text-[13px]" required />
+                <Input placeholder="文集名称，例如菜谱" value={colTitle} onChange={(e) => setColTitle(e.target.value)} className="h-8 text-[13px]" required />
                 <Input placeholder="简短说明（可选）" value={colDesc} onChange={(e) => setColDesc(e.target.value)} className="mt-2 h-8 text-[13px]" />
                 <div className="mt-2.5 flex gap-1.5">
                   <Button size="sm" type="submit" className="h-7" disabled={act.busy || !colTitle.trim()}><Check />创建</Button>
@@ -183,7 +179,7 @@ export default function Knowledge() {
               onClick={() => setSelectedCol("all")}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] transition-colors",
-                selectedCol === "all" ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)] text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                selectedCol === "all" ? "bg-[var(--wash)] font-semibold text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
               )}
             >
               <Layers className="size-4 shrink-0" />
@@ -196,7 +192,7 @@ export default function Knowledge() {
                 onClick={() => setSelectedCol(c.id)}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] transition-colors",
-                  selectedCol === c.id ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)] text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                  selectedCol === c.id ? "bg-[var(--wash)] font-semibold text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
                 )}
               >
                 <BookOpen className="size-4 shrink-0" />
@@ -209,13 +205,13 @@ export default function Knowledge() {
           {/* Right: Collection Grants + Documents */}
           <div className="min-w-0">
             {activeCol && (
-              <section className="mb-5 rounded-2xl border bg-card/85 px-5 py-4">
+              <section className="mb-6 rounded-2xl bg-[var(--wash)] px-5 py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div>
-                    <h2 className="text-[18px] font-light">{activeCol.title}</h2>
+                    <h2 className="text-[18px] font-semibold">{activeCol.title}</h2>
                     {activeCol.description && <p className="mt-0.5 text-[13px] text-muted-foreground">{activeCol.description}</p>}
                   </div>
-                  <span className="text-[12px] text-faint">点击下方主体即可授权或撤回检索权限</span>
+                  <span className="text-[13px] text-muted-foreground">谁可以查阅</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {[
@@ -227,20 +223,21 @@ export default function Knowledge() {
                       <button
                         key={p.id}
                         disabled={act.busy}
+                        aria-pressed={on}
                         onClick={() => void toggleGrant(activeCol, p.id, on)}
                         className={cn(
-                          "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors",
+                          "inline-flex h-9 items-center gap-1.5 rounded-[10px] border bg-card px-3 text-[14px] transition-colors",
                           on ? "border-primary/50 bg-primary/15 text-foreground" : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                         )}
                       >
-                        {p.kind === "char" ? <Users className="size-3" /> : <Cpu className="size-3" />}
+                        <SoulAvatar name={p.name} size={20} />
                         {p.name}
                         {on && <Check className="size-3 text-primary" />}
                       </button>
                     );
                   })}
                   {chars.length === 0 && agents.length === 0 && (
-                    <span className="text-[12.5px] text-faint">还没有角色或接入的工具。</span>
+                    <span className="text-[12.5px] text-faint">还没有伙伴。</span>
                   )}
                 </div>
               </section>
@@ -251,42 +248,42 @@ export default function Knowledge() {
                 onSubmit={(e) => { e.preventDefault(); void createNote(); }}
                 className="mb-5 rounded-2xl border bg-card p-5"
               >
-                <Input placeholder="文档标题（例如：项目架构规范）" value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} required />
+                <Input placeholder="标题" value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} required />
                 <Textarea
                   rows={6}
-                  placeholder="支持 Markdown 标题分块（# / ## / ###），保存后立即建立全文索引；若已配置 Embedding 模型会自动生成向量。"
+                  placeholder="写点什么。用 # 开头的行会作为小标题。"
                   value={noteBody}
                   onChange={(e) => setNoteBody(e.target.value)}
-                  className="mt-3 font-mono text-[13px]"
+                  className="mt-3"
                   required
                 />
                 <div className="mt-3 flex gap-2">
-                  <Button size="sm" type="submit" disabled={act.busy || !noteBody.trim()}><Check />保存并建索引</Button>
+                  <Button size="sm" type="submit" disabled={act.busy || !noteBody.trim()}><Check />保存笔记</Button>
                   <Button size="sm" type="button" variant="ghost" onClick={() => setAddingNote(false)}>取消</Button>
                 </div>
               </form>
             )}
 
             {docs.length === 0 ? (
-              <Empty title="这个文集里还没有文档">
-                上传 Markdown、TXT、JSON 或代码文件，或点击上方「粘贴笔记」，即可被授权的角色和 Agent 实时检索。
+              <Empty title={activeCol ? "这个文集里还没有文档" : "还没有文档"}>
+                支持 PDF、Markdown、TXT、JSON 和代码文件。只有你允许的伙伴才能查阅。
                 <div className="mt-4 flex justify-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setAddingNote(true)}><FolderPlus />新建笔记</Button>
+                  <Button size="sm" variant="outline" onClick={() => setAddingNote(true)}><Plus />写笔记</Button>
                 </div>
               </Empty>
             ) : (
-              <ul className="divide-y rounded-2xl border bg-card">
+              <ul className="divide-y">
                 {docs.map((d) => {
                   const isOpen = openDoc?.id === d.id;
                   return (
-                    <li key={d.id} className="px-5 py-3.5">
+                    <li key={d.id} className="py-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <button onClick={() => void inspectDoc(d.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                           <FileText className="size-4 shrink-0 text-muted-foreground" />
                           <div className="min-w-0">
                             <div className="truncate text-[15px] text-foreground">{d.title}</div>
-                            <div className={cn(mono, "mt-0.5 flex flex-wrap gap-x-3 text-[11.5px] text-faint")}>
-                              <span>{d.chunk_count} 分块</span>
+                            <div className={"mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground"}>
+                              <span>{d.chunk_count} 段</span>
                               <span>{fmtSize(d.size)}</span>
                               <span>{fmtTime(d.created_at, false)}</span>
                             </div>
@@ -294,11 +291,9 @@ export default function Knowledge() {
                         </button>
                         <div className="flex items-center gap-2">
                           {d.embedded_chunks && d.embedded_chunks >= d.chunk_count ? (
-                            <Tag color="green">向量已建</Tag>
-                          ) : (
-                            <Tag>FTS5</Tag>
-                          )}
-                          <Button size="sm" variant="ghost" className="size-7 p-0 text-faint hover:text-destructive" onClick={() => void removeDoc(d)}>
+                            <Tag color="green">可按意思查找</Tag>
+                          ) : null}
+                          <Button size="sm" variant="ghost" className="size-9 p-0 text-faint hover:text-destructive" aria-label={"删除 " + d.title} onClick={() => void removeDoc(d)}>
                             <Trash2 className="size-3.5" />
                           </Button>
                         </div>
@@ -308,8 +303,8 @@ export default function Knowledge() {
                         <div className="mt-3 space-y-2 border-t pt-3">
                           {openDoc.chunks.map((chk) => (
                             <div key={chk.id} className="rounded-xl bg-muted/40 px-3.5 py-2.5 text-[13px]">
-                              <div className={cn(mono, "mb-1 text-[10.5px] text-faint")}>
-                                分块 #{chk.ordinal + 1} · 约 {chk.token_count} tokens
+                              <div className={"mb-1 text-[12.5px] text-muted-foreground"}>
+                                第 {chk.ordinal + 1} 段
                               </div>
                               <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{chk.content}</p>
                             </div>
@@ -324,7 +319,7 @@ export default function Knowledge() {
 
             {vec && !vec.configured && docs.length > 0 && (
               <Callout className="mt-4">
-                当前使用 SQLite FTS5 全文检索（已可用）。在「模型与设置」中配置 Embedding 与 Rerank API 后，深度检索将同时启用语义向量与交叉重排序。
+                现在按关键词查找。配置语义查找模型后，也能按意思找到内容。<button className="ml-1 text-primary hover:underline" onClick={() => go("settings")}>去设置</button>
               </Callout>
             )}
           </div>

@@ -207,7 +207,7 @@ export default function Playground({ soul }: { soul: SoulProfile }) {
             {configError || (config ? "还没有设置对话或整理模型。" : "正在读取模型设置…")}
             <button className="ml-2 text-primary hover:underline" onClick={() => go("settings")}>打开模型设置</button>
           </div>}
-        {save && <p>{audience === "dm" ? "保存的私聊可用于相处观察。" : "保存到时间线，不参与私聊观察。"}
+        {save && <p>{audience === "dm" ? "保存的私聊可用于相处观察。" : "只保存原文，不参与私聊观察。"}
           {audience === "dm" && "开启自动整理后，整理服务也可能收到原话。"}</p>}
       </div>
       <div className="relative flex flex-1 flex-col justify-center rounded-2xl border bg-gradient-to-b from-primary/[.06] to-muted/20">

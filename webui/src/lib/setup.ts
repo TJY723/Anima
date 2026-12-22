@@ -32,3 +32,11 @@ export function startStep(hasSoul: boolean, saved: string | null) {
 export function checkedMemory<T extends { id: string }>(hits: T[], savedId?: string): T | undefined {
   return savedId ? hits.find(hit => hit.id === savedId) : hits[0];
 }
+
+export function setupState(owner: string, next?: string) {
+  try {
+    const key = "anima.setup." + owner;
+    if (next !== undefined) localStorage.setItem(key, next);
+    return localStorage.getItem(key);
+  } catch { return null; }
+}

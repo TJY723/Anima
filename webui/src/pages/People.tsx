@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ContactRound, Globe2, Link2, LockKeyhole, Pencil, Plus, Search, Unlink2, Users } from "lucide-react";
+import { Check, Globe2, Link2, LockKeyhole, Pencil, Plus, Search, Unlink2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,11 +66,11 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
     toast(edit === "link" ? "已确认账号归属" : typeof edit === "object" ? "账号已解绑" : "人物档案已保存");
   }
 
-  return <Page wide title="人物与关系" desc="先选一个人，再切换伙伴，看看彼此是怎么相处的。"
+  return <Page title="人物" desc="你的伙伴认识谁，又怎么称呼他们。"
     actions={<Button disabled={!person} onClick={() => open("create")}><Plus />新增人物</Button>}>
     {!edit && <ErrorNote error={error} />}
     {!people && !error && <Loading />}
-    {person && <div className="grid gap-5 md:grid-cols-[minmax(204px,26%)_minmax(0,1fr)]">
+    {person && <div className="grid gap-x-10 gap-y-5 md:grid-cols-[220px_minmax(0,1fr)]">
       <aside className="min-w-0">
         <div className="relative">
           <Search className="absolute left-3 top-2.5 size-4 text-faint" />
@@ -79,9 +79,9 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
         </div>
         <div className="mt-3 flex gap-1 overflow-auto md:max-h-[64vh] md:flex-col">
           {matches?.map(p => <button key={p.id} onClick={() => select(p.id)} aria-pressed={p.id === person.id}
-            className={cn("flex min-w-36 items-center gap-3 rounded-xl border p-3 text-left md:min-w-0",
-              p.id === person.id ? "border-primary/30 bg-card shadow-xs" : "border-transparent hover:bg-card/60")}>
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-base font-medium text-primary">
+            className={cn("flex min-w-36 items-center gap-3 rounded-xl p-2.5 text-left md:min-w-0",
+              p.id === person.id ? "bg-[var(--wash)] font-semibold" : "hover:bg-hover")}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-full border bg-card text-base font-medium text-primary">
               {Array.from(p.name)[0]}
             </span>
             <span className="min-w-0">
@@ -95,7 +95,6 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
-            <ContactRound className="size-5 shrink-0 text-primary" />
             <h2 className="truncate text-xl font-semibold">{person.name}</h2>
             {person.is_owner && <Tag color="green">本人</Tag>}
             <Button size="sm" variant="ghost" onClick={() => open("rename")}><Pencil />改备注</Button>
@@ -113,12 +112,12 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
           </div>}
         </div>
         {soul && <PairMemory key={person.id + soul.id} person={person.name} soul={soul.name}
-          chat={person.is_owner ? () => go("home/" + soul.id + "/playground") : undefined}
+          chat={person.is_owner ? () => go("workbench/" + soul.id + "/playground") : undefined}
           path={"/people/" + person.id + "/relationships/" + soul.id} />}
-        <section className="rounded-2xl border bg-card shadow-xs">
-          <div className="px-5 pb-2 pt-3">
+        <section className="part border-t pt-5">
+          <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">平台账号</h3>
+              <h2>聊天账号</h2>
               <div className="flex flex-wrap items-center gap-2">
                 {!overview.preview_mode && soul && person.accounts.length > 0 &&
                   <Button variant="link" size="sm" className="px-1" onClick={() => go("vessels/astrbot")}>连接 AstrBot</Button>}
@@ -133,11 +132,11 @@ export default function People({ initialSoul, initialPerson }: { initialSoul?: s
             </div>)}
           </div>
         </section>
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
-          <h3 className="break-all font-semibold">{soul?.name ?? "伙伴"}如何称呼{person.name}</h3>
+        <section className="part border-t pt-5">
+          <h2 className="break-all">{soul?.name ?? "伙伴"}怎么称呼{person.name}</h2>
           {soul ? <Addresses key={person.id + soul.id} person={person} soulId={soul.id} reload={load} />
-            : <Empty className="mt-4" title="先添加一个角色或助手">
-              <Button variant="link" onClick={() => go("characters")}>打开角色档案</Button>
+            : <Empty className="mt-4" title="先新建一个伙伴">
+              <Button variant="link" onClick={() => go("new-soul")}>新建伙伴</Button>
               <Button variant="link" onClick={() => go("vessels")}>连接应用</Button>
             </Empty>}
         </section>

@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Cpu, Lock, LockOpen, Merge, Pin, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, User, Users, X } from "lucide-react";
+import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Lock, LockOpen, Merge, Pin, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, UserRound, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { SoulAvatar } from "../components/SoulAvatar";
 import { api, type Digest, type Memory } from "../api";
 import { useApp, type MemView } from "../store";
-import { Bar, EASE, Num, Segmented } from "../motion";
-import { Callout, CharMark, Empty, NsTag, Tag, mono, useAction } from "../bits";
+import { Bar, EASE, Segmented } from "../motion";
+import { Callout, Empty, NsTag, Page, Tag, useAction } from "../bits";
 import { EPISTEMIC, IMP_NAMES, KIND, TEMPORAL, fmtTime, kindLabel, memDate, memWhen, memYear, platformLabel, toDots } from "../labels";
 import { MemTags } from "./Peek";
 import { applyBatch, MergeDialog, offerUndo, RecycleBin, type MemoryAction } from "./MemoryTools";
@@ -28,59 +29,40 @@ export default function Memories() {
   const initialSubject = route.page === "memories" ? route.subject : undefined;
   const [filter, setFilter] = useState<Filter>({});
   const [trash, setTrash] = useState(false);
-  const n = (f: (m: Memory) => boolean) => mems.filter(f).length;
   const toTable = (f: Filter) => { setFilter(f); go("memories/table"); };
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] px-5 pb-24 pt-7 md:px-10">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="text-[28px] font-light leading-tight tracking-[-0.02em]"><Num value={mems.length} /> 条记忆</h1>
-          <p className="mt-1.5 max-w-[640px] text-[14px] text-muted-foreground">
-            按归属看谁记住了什么。在「全部」里勾选多条，就能一起整理。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setTrash(true)}><ArchiveRestore />回收站</Button>
-          <Button onClick={() => setCreating(true)}><Plus />新建记忆</Button>
-        </div>
-        {trash && <RecycleBin close={() => setTrash(false)} />}
-      </div>
-      <div className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11.5px] text-muted-foreground">
-        <span>常驻 <b className="font-medium text-foreground">{n((m) => !!m.pinned)}</b></span>
-        <span>已锁定 <b className="font-medium text-foreground">{n((m) => !!m.locked)}</b></span>
-        <span>已过期 <b className="font-medium text-foreground">{n((m) => m.temporal === "expired")}</b></span>
-      </div>
-
-      <div className="sticky top-0 z-20 -mx-5 mt-5 flex flex-wrap items-center gap-3 bg-background/95 px-5 py-2.5 md:-mx-10 md:px-10">
-        <Segmented id="memview" size="lg" value={view} onChange={(k) => go(`memories/${k}`)} items={VIEWS.map((v) => ({ k: v.k, l: v.l, icon: v.icon }))} />
-      </div>
-
+    <Page title="全部记忆" bar={<Segmented id="memview" value={view} onChange={k => go(`memories/${k}`)} items={VIEWS.map(v => ({ k: v.k, l: v.l, icon: v.icon }))} />}
+      actions={<>
+        <Button variant="ghost" onClick={() => setTrash(true)}><ArchiveRestore />回收站</Button>
+        <Button onClick={() => setCreating(true)}><Plus />新建记忆</Button>
+      </>}>
+      {trash && <RecycleBin close={() => setTrash(false)} />}
       {mems.length === 0 ? (
         <Empty title="还没有记忆" className="mt-6">
           先手动记一条，或连接常用的 AI。导入聊天记录后，可以在整理页核对提取结果。
           <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button size="sm" onClick={() => go("vessels")}>前往容器中心</Button>
+            <Button size="sm" onClick={() => go("vessels")}>连接应用</Button>
             <Button size="sm" variant="outline" onClick={() => go("import")}>导入聊天记录</Button>
             <Button size="sm" variant="ghost" onClick={() => setCreating(true)}><Plus />手动记一条</Button>
           </div>
         </Empty>
       ) : (
         <AnimatePresence mode="wait">
-          <motion.div key={view} className="mt-4" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.24, ease: EASE }}>
+          <motion.div key={view} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.24, ease: EASE }}>
             {view === "owners" && <Owners initialSubject={initialSubject} />}
             {view === "years" && <Years onAll={(year) => toTable({ year })} />}
             {view === "table" && <MemTable filter={filter} setFilter={setFilter} />}
           </motion.div>
         </AnimatePresence>
       )}
-    </div>
+    </Page>
   );
 }
 
 /* 按归属: the clearest, calmest way to read memories — Me vs each Character (about-me / self-lore) vs each Tool/Agent */
 function Owners({ initialSubject }: { initialSubject?: string }) {
-  const { mems, chars, agents, digests, overview, charColor, agentColor, setPeek, reload, go } = useApp();
+  const { mems, chars, agents, digests, overview, setPeek, reload, go } = useApp();
   const [selected, setSelected] = useState<string>(initialSubject ?? "global");
   const [platform, setPlatform] = useState<string>("all");
   const act = useAction();
@@ -96,6 +78,15 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
   const char = chars.find((c) => c.id === selected);
   const agent = agents.find((a) => a.id === selected);
   const isGlobal = !char && !agent;
+  const subjects = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of mems) counts.set(m.namespace_id, (counts.get(m.namespace_id) ?? 0) + 1);
+    const of = (id?: string) => id ? counts.get(id) ?? 0 : 0;
+    return [
+      ["伙伴", chars.map(c => ({ id: c.id, name: c.name, count: of(c.character_namespace_id) + of(c.self_namespace_id) }))],
+      ["助手与应用", agents.map(a => ({ id: a.id, name: a.name, count: of(a.namespace_id) }))],
+    ] as const;
+  }, [mems, chars, agents]);
 
   const platforms = useMemo(() => {
     const s = new Set<string>();
@@ -133,109 +124,33 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[248px_minmax(0,1fr)]">
-      {/* Left quiet subject selector */}
-      <aside className="flex flex-col gap-5 lg:sticky lg:top-20 lg:self-start">
-        <div>
-          <div className={cn(mono, "mb-1.5 px-3 text-faint")}>公用现实</div>
-          <button
-            onClick={() => setSelected("global")}
-            aria-current={isGlobal ? "true" : undefined}
-            className={cn(
-              "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[14px] transition-colors",
-              isGlobal ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)] text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
-            )}
-          >
-            <User className="size-4 shrink-0" />
-            <span className="flex-1 truncate">关于我</span>
-            <span className="font-mono text-[12px] tabular-nums text-faint">{globalMems.length}</span>
-          </button>
-        </div>
-
-        <div>
-          <div className={cn(mono, "mb-1.5 flex items-center justify-between px-3 text-faint")}>
-            <span>对话角色</span>
-            <span>{chars.length}</span>
-          </div>
-          {chars.length === 0 ? (
-            <p className="px-3 text-[12.5px] text-faint">暂无角色</p>
-          ) : (
-            <ul className="flex flex-col gap-0.5">
-              {chars.map((c) => {
-                const cnt = mems.filter((m) => m.namespace_id === c.character_namespace_id || m.namespace_id === c.self_namespace_id).length;
-                const on = selected === c.id;
-                return (
-                  <li key={c.id}>
-                    <button
-                      onClick={() => setSelected(c.id)}
-                      aria-current={on ? "true" : undefined}
-                      className={cn(
-                        "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] transition-colors",
-                        on ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)] text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
-                      )}
-                    >
-                      <CharMark name={c.name} color={charColor(c.id)} size={22} />
-                      <span className="flex-1 truncate">{c.name}</span>
-                      <span className="font-mono text-[12px] tabular-nums text-faint">{cnt}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div>
-          <div className={cn(mono, "mb-1.5 flex items-center justify-between px-3 text-faint")}>
-            <span>工具与 Agent</span>
-            <button onClick={() => go("vessels")} className="text-primary hover:underline">管理</button>
-          </div>
-          {agents.length === 0 ? (
-            <button onClick={() => go("vessels")} className="px-3 text-left text-[12.5px] text-faint hover:text-primary">
-              接入 MCP 或插件后自动出现 →
-            </button>
-          ) : (
-            <ul className="flex flex-col gap-0.5">
-              {agents.map((a) => {
-                const cnt = mems.filter((m) => m.namespace_id === a.namespace_id).length;
-                const on = selected === a.id;
-                return (
-                  <li key={a.id}>
-                    <button
-                      onClick={() => setSelected(a.id)}
-                      aria-current={on ? "true" : undefined}
-                      className={cn(
-                        "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] transition-colors",
-                        on ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)] text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
-                      )}
-                    >
-                      <span className="grid size-[22px] shrink-0 place-items-center rounded-md border" style={{ borderColor: agentColor(a.id) + "99", color: agentColor(a.id) }}>
-                        <Cpu className="size-3" />
-                      </span>
-                      <span className="flex-1 truncate">{a.name}</span>
-                      <span className="font-mono text-[12px] tabular-nums text-faint">{cnt}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </aside>
+    <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <nav aria-label="记忆归属" className="subject-list no-sb">
+        <button onClick={() => setSelected("global")} aria-current={isGlobal ? "true" : undefined}>
+          <UserRound /><span>关于我</span><small>{globalMems.length}</small>
+        </button>
+        {subjects.map(([title, rows]) => rows.length > 0 && <section key={title} aria-label={title}>
+          <h3>{title}</h3>
+          {rows.map(row => <button key={row.id} onClick={() => setSelected(row.id)} aria-current={selected === row.id ? "true" : undefined}>
+            <SoulAvatar name={row.name} size={24} /><span>{row.name}</span><small>{row.count}</small>
+          </button>)}
+        </section>)}
+        {!agents.length && <button onClick={() => go("vessels")}><Plus /><span>连接一个应用</span></button>}
+      </nav>
 
       {/* Right calm reading pane */}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
           <div>
-            <h2 className="text-[21px] font-light">
+            <h2 className="text-[19px] font-semibold">
               {isGlobal ? "关于我" : char ? char.name : agent!.name}
             </h2>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
               {isGlobal
-                ? "所有被授权的角色和工具共同看到的现实画像。"
+                ? "你自己的事实和偏好。只有你允许的伙伴才能读到。"
                 : char
-                  ? "清晰区分「TA 对我的记忆」与「TA 自己的设定」，不混为一谈。"
-                  : `来自 ${platformLabel(agent!.platform)} · 专属工作偏好与上下文，${agent!.share_global ? "同时可读「关于我」" : "未开启读取「关于我」"}。`}
+                  ? "关于你的事和 TA 自己的设定分开存放。"
+                  : `来自 ${platformLabel(agent!.platform)} ，${agent!.share_global ? "可以读取「关于我」" : "看不到「关于我」"}。`}
             </p>
           </div>
 
@@ -254,8 +169,8 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
 
         {/* Auto-Digest summary card: one calm glance, zero manual digging */}
         {digest && digest.memory_count > 0 && (
-          <section className="mt-4 rounded-2xl border bg-card/85 px-5 py-4">
-            <div className="flex items-center justify-between gap-2 text-[12px] text-faint">
+          <section className="mt-4 rounded-2xl bg-[var(--wash)] px-5 py-4">
+            <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="size-3.5 text-primary" />
                 自动总结 · {digest.generated_by === "llm" ? "模型归纳" : "本地汇总"}
@@ -272,7 +187,7 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
             {digest.highlights.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {digest.highlights.map((h) => (
-                  <span key={h} className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground">
+                  <span key={h} className="rounded-md bg-card px-2.5 py-0.5 text-[12.5px] text-muted-foreground">
                     {h}
                   </span>
                 ))}
@@ -284,9 +199,9 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
         {/* Crisp, uncluttered lists */}
         {isGlobal && (
           <MemorySection
-            title="关于我的现实记忆"
+            title="我记下的事"
             count={aboutMeMems.length}
-            empty="当前筛选下还没有公用记忆。"
+            empty="还没有内容。"
             items={aboutMeMems}
             onPeek={setPeek}
           />
@@ -295,18 +210,18 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
         {char && (
           <>
             <MemorySection
-              title={`${char.name} 对我的记忆`}
-              hint="你们之间的共同经历、约定与专属话题"
+              title={`关于你`}
+              hint="共同经历、约定和话题"
               count={charAboutMe.length}
-              empty={`还没有记录「${char.name} 对我的记忆」。`}
+              empty={`${char.name} 还没有记住关于你的事。`}
               items={charAboutMe}
               onPeek={setPeek}
             />
             <MemorySection
-              title={`${char.name} 自己的记忆与设定`}
-              hint="仅属于角色自身的背景、习惯或虚构世界，不当作现实"
+              title={`${char.name} 自己的设定`}
+              hint="背景、习惯和虚构世界，不当作现实"
               count={charSelfLore.length}
-              empty={`还没有记录「${char.name} 自己的设定」。`}
+              empty={`还没有写下设定。`}
               items={charSelfLore}
               onPeek={setPeek}
             />
@@ -315,10 +230,10 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
 
         {agent && (
           <MemorySection
-            title={`${agent.name} 对我的记忆`}
-            hint="此工具 / 插件在交互中沉淀的偏好与上下文"
+            title={`TA 记住的`}
+            hint="使用中留下的偏好和背景"
             count={agentMems.length}
-            empty={`「${agent.name}」还没有写入任何专属记忆。`}
+            empty={`${agent.name} 还没有写入记忆。`}
             items={agentMems}
             onPeek={setPeek}
           />
@@ -348,15 +263,15 @@ function MemorySection({
   return (
     <section className="mt-7">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
-        <h3 className="text-[15px] font-medium">
-          {title} <span className="ml-1 font-mono text-[12px] font-normal text-faint">{count}</span>
+        <h3 className="text-[16px] font-semibold">
+          {title} <span className="ml-1 text-[13px] font-normal text-faint">{count}</span>
         </h3>
         {hint && <span className="text-[12px] text-faint">{hint}</span>}
       </div>
       {items.length === 0 ? (
         <p className="py-3 text-[13.5px] text-muted-foreground">{empty}</p>
       ) : (
-        <ul className="divide-y divide-dashed">
+        <ul className="divide-y">
           {items.slice(0, limit).map((m) => (
             <li key={m.id}>
               <button
@@ -407,14 +322,14 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
     return parts.map((l, i) => [i + 1, l] as const).filter(([, l]) => l.length).reverse();
   }, [list]);
   return (
-    <div className="grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)]">
+    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[220px_minmax(0,1fr)]">
       <ol className="flex flex-col lg:sticky lg:top-20 lg:self-start">
         {years.map(([y, l], i) => (
           <li key={y}>
-            <button onClick={() => { setYear(y); setLimits({}); }} aria-current={y === year} className={cn("grid w-full grid-cols-[52px_1fr_36px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors", y === year ? "bg-[var(--pill)] shadow-[inset_0_0_0_1px_var(--border)]" : "hover:bg-hover")}>
-              <span className={cn("font-mono text-[13px]", y === year ? "text-foreground" : "text-muted-foreground")}>{y}</span>
+            <button onClick={() => { setYear(y); setLimits({}); }} aria-current={y === year} className={cn("grid w-full grid-cols-[52px_1fr_36px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors", y === year ? "bg-secondary font-medium" : "hover:bg-hover")}>
+              <span className={cn("text-[14px]", y === year ? "text-foreground" : "text-muted-foreground")}>{y}</span>
               <span className="h-1 rounded-full bg-border"><Bar className="h-1 rounded-full" pct={(l.length / peak) * 100} color="var(--primary)" delay={i * 0.05} /></span>
-              <span className="text-right font-mono text-[12px] tabular-nums text-muted-foreground">{l.length}</span>
+              <span className="text-right text-[13px] tabular-nums text-muted-foreground">{l.length}</span>
             </button>
           </li>
         ))}
@@ -422,16 +337,16 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
       </ol>
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-2.5">
-          <h2 className="text-[20px] font-light">{year} · 这一年留下了 {list.length} 条</h2>
+          <h2 className="text-[19px] font-semibold">{year} · 这一年留下了 {list.length} 条</h2>
           <button onClick={() => onAll(year)} className="flex items-center gap-1 text-[13px] text-primary hover:underline">在表格中整理<ArrowRight className="size-3.5" /></button>
         </div>
         {months.map(([mo, l]) => (
           <section key={mo} className="mt-6">
-            <h3 className={cn(mono, "mb-2 text-muted-foreground")}>{year}.{String(mo).padStart(2, "0")} · {l.length} 条</h3>
+            <h3 className="mb-1 text-[14px] font-medium text-muted-foreground">{mo} 月 · {l.length} 条</h3>
             <ul className="flex flex-col">
               {l.slice(0, limits[mo] ?? 40).map((m) => (
                 <li key={m.id}>
-                  <button onClick={() => setPeek(m.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-dashed py-2.5 text-left last:border-0 hover:bg-hover/50">
+                  <button onClick={() => setPeek(m.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-2.5 text-left last:border-0 hover:bg-hover/50">
                     <span className={cn("text-[15px] leading-relaxed", m.temporal === "expired" && "text-muted-foreground line-through decoration-border")}>{m.content}</span>
                     <span className="flex items-center gap-2 pt-1 text-[12px] text-faint">
                       <span>{m.namespace_title ?? ""}</span>

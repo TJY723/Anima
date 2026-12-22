@@ -1,0 +1,127 @@
+/* Companion pages: the mood room, the timeline and the shorter lists around it. */
+.levels { display: grid; gap: 10px; }
+.levels > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.levels dt, .bond-rows dt, .traits dt { color: var(--muted-foreground); font-size: 14px; }
+.levels dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
+.levels dd > span:not(.level) { grid-column: 1 / -1; font-size: 13px; color: var(--muted-foreground); }
+.levels b { font-size: 14px; font-weight: 620; color: var(--primary); }
+.level { height: 6px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--primary) 15%, var(--card)); }
+.level i { display: block; height: 100%; border-radius: 6px; background: var(--primary); }
+.levels > p { font-size: 13px; color: var(--muted-foreground); }
+
+/* The room: mood on the left, the bond it grew from on the right. */
+.now-stage {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); overflow: hidden; margin-bottom: 36px;
+  border: 1px solid var(--border); border-radius: 20px;
+  --soul-light: hsl(var(--soul-hue) 70% 62%);
+  --soul-ink: hsl(var(--soul-hue) 52% 32%);
+  --vista: color-mix(in srgb, var(--primary) 72%, var(--soul-light));
+  background:
+    radial-gradient(ellipse 34% 80% at 47% 46%, hsl(var(--soul-hue) 84% 70% / calc(.16 + .16 * var(--strength))), transparent),
+    linear-gradient(102deg, var(--card) 8%, var(--wash) 44%, color-mix(in srgb, var(--primary) 14%, var(--card)));
+}
+.dark .now-stage { --soul-ink: hsl(var(--soul-hue) 82% 82%); }
+.now-stage .soul-now { background: none; min-height: 336px; padding: 28px 30px; }
+.now-stage .soul-now-text { width: 62%; }
+.now-stage .soul-aura { width: 116%; right: 19%; top: 47%; mask-image: linear-gradient(90deg, transparent 22%, rgb(0 0 0 / .08) 41%, black 60%, black 92%, transparent); }
+.dark .soul-landscape { opacity: .62; }
+.soul-landscape { color: var(--vista); }
+.soul-kicker { font-size: 13.5px; color: var(--muted-foreground); }
+.soul-reading h2 { margin: 6px 0 8px; font-size: clamp(38px, 4.4vw, 54px); font-weight: 640; line-height: 1.16; letter-spacing: -.03em; color: var(--soul-ink); }
+.soul-reading p { font-size: 17px; line-height: 1.65; text-wrap: pretty; }
+.soul-reading .soul-other { font-size: 14.5px; color: var(--muted-foreground); }
+.soul-arc { display: flex; flex-wrap: wrap; align-items: center; margin: 14px 0 0 -7px; }
+.soul-arc li { display: flex; align-items: center; }
+.soul-arc li + li::before { content: ""; width: 14px; height: 1px; background: var(--input); }
+.soul-arc button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 7px; border-radius: 8px; font-size: 13.5px; color: var(--muted-foreground); }
+.soul-arc button:hover { background: var(--card); }
+.soul-arc button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--step-hue) 58% 56%); }
+.soul-arc [aria-current] button { font-weight: 620; color: var(--soul-ink); }
+.soul-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; }
+.now-bond { display: flex; flex-direction: column; padding: 22px 24px 18px; background: color-mix(in srgb, var(--card) 78%, transparent); border-left: 1px solid var(--border); overflow-wrap: anywhere; }
+.now-bond > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.bond-rows { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 6px; }
+.bond-rows > div { display: grid; grid-template-columns: 40px minmax(0, 1fr) 34px; gap: 6px; align-items: baseline; padding: 4px 0; font-size: 14.5px; line-height: 1.65; }
+.bond-rows .quiet-icon { align-self: start; margin-right: -8px; height: 28px; }
+.bond-rows small { margin-left: 8px; font-size: 12.5px; color: var(--muted-foreground); }
+.now-off { grid-column: 1; padding: 28px 30px; }
+.now-off p { margin-top: 6px; color: var(--muted-foreground); }
+
+.rehearsal { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; margin: -20px 0 36px; padding: 22px 26px; border-radius: 18px; background: var(--muted); }
+.rehearsal .part-hint { margin: 2px 0 12px; }
+.rehearsal input { background: var(--card); }
+.rehearsal .chips { margin-top: 10px; }
+.rehearsal .chips button:not([aria-pressed=true]) { background: var(--card); }
+.rehearsal-reply { align-self: center; }
+.rehearsal-reply > p, .rehearsal-reply:not(:has(*)) { font-size: 14px; color: var(--muted-foreground); }
+.rehearsal-reply strong { font-size: 13.5px; font-weight: 600; color: var(--primary); }
+.rehearsal-reply blockquote { margin: 6px 0; font-size: 19px; line-height: 1.6; }
+
+/* One line of time. Moments carry the colour of the mood they left. */
+.recent { margin-bottom: 14px; }
+.recent li { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 34px; }
+.recent li::before { content: ""; position: absolute; left: 91px; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.recent li:first-child::before { top: 23px; }
+.recent li:last-child::before { bottom: calc(100% - 23px); }
+.recent li::after {
+  content: ""; position: absolute; left: 87px; top: 18px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--dot, var(--background)); border: 1.5px solid var(--dot, var(--faint)); box-shadow: 0 0 0 4px var(--background);
+}
+.recent time { white-space: nowrap; padding-top: 11px; font-size: 13.5px; color: var(--muted-foreground); }
+.recent button { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 6px 12px; margin-left: -12px; border-radius: 10px; text-align: left; }
+.recent button:hover { background: var(--hover); }
+.recent button > span { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; }
+.recent small { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 13px; color: var(--muted-foreground); }
+.recent small svg { width: 13px; height: 13px; }
+.book-link { display: flex; align-items: center; gap: 14px; padding: 13px 18px; border-radius: 14px; background: var(--wash); font-weight: 550; }
+.book-link:hover { background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.book-link span { flex: 1; }
+.book-link small { display: block; font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
+.book-link svg { width: 18px; height: 18px; color: var(--primary); }
+.insights li { display: flex; align-items: baseline; gap: 16px; padding: 9px 0; }
+.insights li + li { border-top: 1px solid var(--border); }
+.insights small { flex: none; min-width: 32px; font-size: 13px; color: var(--muted-foreground); }
+.insights p { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.insights b { font-weight: 600; color: var(--primary); margin-right: 6px; }
+.traits > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; padding: 9px 0; }
+.traits > div + div { border-top: 1px solid var(--border); }
+.traits dd p + p { margin-top: 4px; }
+.traits dd :is(small, span) { display: block; font-size: 13px; color: var(--muted-foreground); }
+.clarity { display: flex; gap: 4px; margin: 4px 0 12px; }
+.clarity > div { flex: 0 1 64px; min-width: 64px; padding-top: 14px; font-size: 13px; color: var(--muted-foreground); background: linear-gradient(var(--primary), var(--primary)) top / 100% 7px no-repeat; border-radius: 4px 4px 0 0; }
+.clarity b { margin-right: 6px; font-size: 17px; font-weight: 640; color: var(--foreground); }
+.clarity [data-state=vivid] { background-image: linear-gradient(color-mix(in srgb, var(--primary) 62%, var(--card)) 0 0); }
+.clarity [data-state=fading] { background-image: linear-gradient(color-mix(in srgb, var(--primary) 30%, var(--card)) 0 0); }
+.clarity [data-state=dormant] { background-image: linear-gradient(var(--input) 0 0); }
+
+.first-meeting { display: grid; justify-items: center; align-content: center; min-height: 72vh; text-align: center; }
+.first-meeting h1 { margin: 18px 0 8px; font-size: clamp(26px, 3.4vw, 36px); font-weight: 650; letter-spacing: -.02em; }
+.first-meeting p { max-width: 42ch; font-size: 16px; line-height: 1.8; color: var(--muted-foreground); }
+.first-meeting div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
+.new-companion { display: grid; gap: 14px; max-width: 760px; }
+.new-companion h2 { margin-top: 14px; font-size: 17px; font-weight: 640; }
+.new-name { display: flex; align-items: center; gap: 16px; }
+.new-name input { flex: 1; height: 54px; font-size: 20px !important; background: var(--card); }
+
+@media (max-width: 860px) {
+  .now-stage, .rehearsal { grid-template-columns: minmax(0, 1fr); }
+  .now-bond { border-left: 0; border-top: 1px solid var(--border); }
+  .now-stage .soul-now { min-height: 280px; }
+  .now-stage { background: radial-gradient(ellipse 60% 40% at 78% 22%, hsl(var(--soul-hue) 84% 70% / .26), transparent), linear-gradient(150deg, var(--card) 10%, var(--wash) 60%); }
+  .rehearsal { gap: 18px; }
+}
+@media (max-width: 560px) {
+  .now-stage .soul-now { padding: 20px 18px; min-height: 250px; align-items: flex-start; }
+  .now-stage .soul-now-text { width: 100%; }
+  .now-stage .soul-kicker, .now-stage .soul-reading { max-width: 64%; }
+  .now-stage .soul-aura { top: 92px; right: 20%; width: min(120%, 560px); }
+  .now-stage .soul-now h2 { max-width: none; margin-top: 6px; font-size: 36px; }
+  .soul-reading p { font-size: 16px; }
+  .now-bond { padding: 18px; }
+  .rehearsal { padding: 18px; }
+  .recent li { grid-template-columns: 66px minmax(0, 1fr); gap: 24px; }
+  .recent li::before { left: 77px; }
+  .recent li::after { left: 73px; }
+  .recent button { gap: 10px; }
+  .insights li { gap: 10px; }
+}

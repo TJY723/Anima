@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ChevronRight, FileUp, MessagesSquare, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, MessagesSquare, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { api, type ChatEvent } from "../api";
 import { useApp } from "../store";
 import { Empty, ErrorNote, Loading, Page, Tag } from "../bits";
-import { FORMAT, fmtTime } from "../labels";
+import { FORMAT, fmtTime, platformLabel } from "../labels";
 import "./timeline.css";
 
 type Entry = {
@@ -35,7 +35,7 @@ function Archive({ focus, anchor }: { focus?: string; anchor?: string }) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [open, setOpen] = useState<string[]>(focus ? [focus] : []);
-  const filters = [["all", "全部"], ...chars.map(c => [c.id, c.name]), ["none", "未关联角色"]];
+  const filters = [["all", "全部"], ...chars.map(c => [c.id, c.name]), ["none", "未归属"]];
   useEffect(() => {
     let current = true;
     setResults(undefined);
@@ -67,9 +67,9 @@ function Archive({ focus, anchor }: { focus?: string; anchor?: string }) {
   const pager = results && results.total > LIST && <Pager offset={offset} total={results.total} size={LIST} label="对话列表"
     move={next => { setOffset(next); setOpen([]); document.querySelector("main")?.scrollTo(0, 0); }}/>;
   const back = <Button variant="outline" size="sm" onClick={() => go("timeline")}><ArrowLeft/>全部对话</Button>;
-  return <Page title="时间线" desc={focus ? "已定位到原始对话。你可以翻页查看当时的上下文。" :
-    "本机搜索不调用模型。删除记忆会保留原文，导入记录可按批次撤销。"}
-    actions={focus ? back : <Button size="sm" variant="outline" onClick={() => go("import")}><FileUp/>导入聊天记录</Button>}>
+  return <Page title="聊天记录" desc={focus ? "已定位到原始对话。你可以翻页查看当时的上下文。" :
+    "完整保存的原话。删除记忆不会影响这里。"}
+    actions={focus ? back : undefined}>
     {!focus && <div className="timeline-tools">
       <form role="search" onSubmit={e => { e.preventDefault(); reset(draft.trim(), who); }}>
         <Search aria-hidden size={17}/>
@@ -78,7 +78,7 @@ function Archive({ focus, anchor }: { focus?: string; anchor?: string }) {
         {(draft || q) && <button aria-label="清空搜索" type="button" onClick={() => reset("", who)}><X size={16}/></button>}
         <Button size="sm" type="submit">搜索</Button>
       </form>
-      <div className="timeline-filters" aria-label="按角色筛选">
+      <div className="timeline-filters" aria-label="按伙伴筛选">
         {filters.map(([id, name]) => <button key={id} onClick={() => reset(draft.trim(), id)}
           aria-pressed={who === id}>{name}</button>)}
       </div>
@@ -109,9 +109,9 @@ function Archive({ focus, anchor }: { focus?: string; anchor?: string }) {
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate font-medium">{s.title || "未命名对话"}</strong>
                   {s.snippet && <span className="mt-1 line-clamp-2 text-[13px] text-muted-foreground"><Mark text={s.snippet} q={q}/></span>}
-                  <small>{s.partner || "未关联角色"} · {s.event_count.toLocaleString()} 条{q && !s.event_id && " · 标题匹配"}</small>
+                  <small>{s.partner || "未归属"} · {s.event_count.toLocaleString()} 条{q && !s.event_id && " · 标题匹配"}</small>
                 </span>
-                <span className="hidden shrink-0 sm:flex"><Tag>{FORMAT[format] ?? s.platform}</Tag></span>
+                <span className="hidden shrink-0 sm:flex"><Tag>{FORMAT[format] ?? platformLabel(s.platform)}</Tag></span>
                 <time>{fmtTime(s.sort_at).slice(-5)}</time>
               </button>
               {expanded && <Conversation id={s.id} anchor={s.event_id ?? anchor} q={q}/>}

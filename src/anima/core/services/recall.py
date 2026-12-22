@@ -208,7 +208,7 @@ class RecallService:
                     use_deep = False
                     runtime_mode = "eco"
                     auto_escalated = False
-                    notes.append("今日外部模型预算已达上限，已自动优雅降级为纯本地节能模式")
+                    notes.append("今天的模型用量已到上限，这次改用本机快速查找")
 
         budget_tokens = DEEP_TOKEN_BUDGET if use_deep else ECO_TOKEN_BUDGET
 
@@ -219,9 +219,9 @@ class RecallService:
             if emb_cfg:
                 query_vec = self.vectors.embed_query(clean_q)
                 if query_vec is None:
-                    notes.append("嵌入模型调用失败，已回退本地词法检索")
+                    notes.append("语义查找暂时不可用，这次按关键词查找")
             else:
-                notes.append("未配置 Embedding 模型，深度思考本次未启用语义向量")
+                notes.append("还没有配置语义查找模型，这次按关键词查找")
 
         # 2. L1: Subject summary + optional authorized personal base card (O(1) cached read)
         summaries: dict[str, Any] = {}
@@ -275,9 +275,9 @@ class RecallService:
             mem_hits.append(h)
 
         if dormant_skipped > 0 and not use_deep:
-            notes.append(f"节能模式跳过了 {dormant_skipped} 条已沉睡记忆，切换至「深度思考模式」可将其重新唤醒")
+            notes.append(f"有 {dormant_skipped} 条沉睡的记忆没有参与，切换到「深度」可以重新想起")
         if blocked_private_count > 0:
-            notes.append(f"受众隐私闸门已拦截 {blocked_private_count} 条仅限私密（private）场景的记忆")
+            notes.append(f"这个场合不能提起的私密内容有 {blocked_private_count} 条，已拦下")
 
         # 4. L3: Authorized knowledge base chunks
         kb_hits: list[dict[str, Any]] = []
@@ -301,9 +301,9 @@ class RecallService:
                     mem_hits, kb_hits, hist_hits = self._rerank_all(clean_q, mem_hits, kb_hits, hist_hits)
                     rerank_used = True
                 except ModelGatewayError as exc:
-                    notes.append(f"重排序模型调用失败（{exc}），已保留混合打分顺序")
+                    notes.append(f"结果排序模型调用失败（{exc}），已使用默认排序")
             else:
-                notes.append("未配置重排序（Rerank）模型，深度思考按混合相关度排序")
+                notes.append("还没有配置结果排序模型，使用默认排序")
 
         effective_mem_limit = limit if use_deep else min(limit, 6)
         effective_kb_limit = knowledge_limit if use_deep else min(knowledge_limit, 2)

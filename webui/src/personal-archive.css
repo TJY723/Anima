@@ -4,54 +4,28 @@
   padding-block: 24px;
   overflow-wrap: anywhere;
 }
-.archive-head, .archive-actions, .archive-tabs, .archive-tabs button,
 .archive-stamp, .archive-tools, .archive-search, .archive-bar, .archive-bar div,
 .archive-meta, .archive-meta span, .archive-origin, .archive-reader button:not([data-slot]) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.archive-head { justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
-.archive-actions { flex-wrap: wrap; gap: 4px; }
-.archive-actions button { font-size: 13px; border-radius: 10px; padding-inline: 11px; gap: 6px; }
-.archive-actions button:not(.archive-compose) { color: var(--muted-foreground); }
-.archive-actions button:hover { color: var(--primary); }
-.archive-actions .archive-compose { margin-left: 6px; padding-inline: 16px; }
-.archive-actions .archive-compose:hover { color: var(--primary-foreground); }
-@media (min-width: 761px) {
-  .personal-archive:has(.writer-open[data-primary=true]) .archive-compose {
-    color: var(--primary); background: var(--card); border: 1px solid var(--border);
-  }
-}
-.archive-head h1 { font: 620 26px/1.3 var(--font-sans); }
 .archive-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 14px; }
-.archive-mode-bar {
-  display: inline-flex; align-items: center; gap: 4px; padding: 4px;
-  border-radius: 13px; background: var(--card); border: 1px solid var(--border);
-}
-.archive-mode-bar button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
-  padding: 5px 14px; border-radius: 9px; font-size: 14px; font-weight: 500;
-  color: var(--muted-foreground); transition: background-color .15s, color .15s;
-}
-.archive-mode-bar button span { font-size: 12px; opacity: .82; }
-.archive-mode-bar button:hover { color: var(--foreground); }
-.archive-mode-bar button[aria-pressed=true] { background: var(--selection); color: var(--primary); font-weight: 620; }
-.archive-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.archive-subtabs button {
-  display: inline-flex; align-items: center; gap: 5px; min-height: 32px;
-  padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 500;
-  color: var(--muted-foreground); background: transparent; transition: background-color .15s, color .15s;
-}
-.archive-subtabs button span { font-size: 11.5px; opacity: .75; }
-.archive-subtabs button:hover { background: var(--wash); color: var(--foreground); }
-.archive-subtabs button[aria-pressed=true] { background: var(--card); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 24, 33, .08); font-weight: 600; }
+.archive-mode-bar { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--muted); }
+.archive-mode-bar button, .archive-subtabs button { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted-foreground); }
+.archive-mode-bar button { min-height: 34px; padding: 0 13px; border-radius: 9px; }
+.archive-mode-bar button[aria-pressed=true] { background: var(--pill); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 3px rgb(10 20 40 / .12); }
+.archive-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-right: auto; }
+.archive-subtabs button { min-height: 34px; padding: 0 11px; border-radius: 9px; }
+.archive-mode-bar span, .archive-subtabs span { font-size: 13px; font-weight: 400; opacity: .8; }
+.archive-mode-bar button:hover, .archive-subtabs button:hover { color: var(--foreground); }
+.archive-subtabs button[aria-pressed=true] { background: var(--selection); color: var(--primary); font-weight: 600; }
 .archive-pages {
   display: grid;
   grid-template-columns: minmax(295px, 32%) minmax(0,1fr);
-  height: clamp(425px, calc(100dvh - 232px), 1060px);
+  height: clamp(425px, calc(100dvh - 246px), 1060px);
   background: var(--card); border: 1px solid var(--border); border-radius: 19px;
-  overflow: hidden; box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 .archive-index, .archive-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .archive-index { background: var(--paper); }
@@ -64,13 +38,6 @@
 .archive-search input { min-width: 0; width: 100%; min-height: 39px; font-size: 14px; color: var(--foreground); outline: none; }
 .archive-search input::-webkit-search-cancel-button { display: none; }
 .archive-tools { padding: 7px 17px; color: var(--muted-foreground); font-size: 13px; }
-.archive-filter { position: relative; max-width: 38%; }
-.archive-filter select {
-  appearance: none; max-width: 100%; cursor: pointer; border-radius: 8px;
-  padding: 7px 24px 7px 7px; text-overflow: ellipsis;
-}
-.archive-filter select:hover { background: var(--wash); color: var(--primary); }
-.archive-filter svg { position: absolute; top: 50%; right: 6px; width: 13px; translate: 0 -50%; pointer-events: none; }
 .archive-tools option { background: var(--card); }
 .archive-tools > span { margin-left: auto; font-size: 12px; }
 .archive-list, .archive-reader > article { overflow-y: auto; scrollbar-width: thin; flex: 1; min-height: 0; }
@@ -121,22 +88,13 @@
 .personal-archive [role=alert] { color: var(--destructive); font-size: 14px; }
 @media (max-width: 760px) {
   .personal-archive { padding-block: 14px 8px; }
-  .archive-head { margin-bottom: 10px; gap: 10px; }
-  .archive-head h1 { font-size: 22px; }
-  .archive-head button[data-slot] { font-size: 12px; padding-inline: 9px; gap: 4px; }
-  .archive-head button[data-slot] svg { width: 14px; }
-  .archive-tabs { gap: 0 15px; margin-bottom: 9px; }
-  .archive-tabs button:nth-child(2)::before { left: -8px; }
-  .archive-actions .archive-compose { margin-left: 0; }
-  .archive-actions { gap: 1px; }
-  .archive-tabs button { font-size: 13px; gap: 5px; min-height: 34px; }
   .archive-pages { grid-template-columns: minmax(0,1fr); height: max(360px,calc(100dvh - 313px)); }
   .archive-index { border-right: none; }
   .archive-search input { font-size: 16px; }
   .archive-search { margin: 11px 12px 0; }
   .archive-tools { padding-block: 4px; }
   .personal-archive[data-reading=false] .archive-reader { display: none; }
-  .personal-archive[data-reading=true] :is(.archive-index,.archive-head,.archive-nav) { display: none; }
+  .personal-archive[data-reading=true] :is(.archive-index, .archive-nav) { display: none; }
   .personal-archive[data-reading=true] .archive-pages { height: max(350px, calc(100dvh - 150px)); }
   .archive-reader .archive-bar button.archive-back { display: flex; flex: none; gap: 2px; }
   .archive-bar { padding: 8px 11px; gap: 6px; font-size: 12px; }
@@ -145,22 +103,11 @@
   .archive-prose { font-size: 16px; line-height: 1.9; }
   .archive-meta { gap: 6px 11px; }
 }
-@media (max-width: 405px) {
-  .archive-actions { gap: 0; }
-  .archive-head button[data-slot] { padding-inline: 8px; }
-  .archive-head button[data-slot] svg { display: none; }
-}
-
 @media (max-width: 350px) {
   .personal-archive[data-reading=false] .archive-pages { height: max(345px, calc(100dvh - 341px)); }
 }
 @media (min-width: 761px) and (max-width: 900px) {
   .archive-pages { height: max(395px, calc(100dvh - 283px)); }
-}
-@media (min-width: 761px) and (max-width: 930px) {
-  .archive-tabs { gap: 2px 13px; }
-  .archive-tabs button { gap: 5px; font-size: 13px; }
-  .archive-tabs button:nth-child(2)::before { left: -7px; }
 }
 
 .archive-links { border-top: 1px solid var(--border); margin-top: 18px; }
@@ -172,3 +119,10 @@
 .archive-links button:hover { background: var(--selection); }
 .archive-links button span:nth-child(2), .archive-links time { font-size: 13px; color: var(--muted-foreground); }
 .archive-links button svg { margin-left: auto; }
+.aside-impression h2 { margin: 8px 0; font-size: 18px; font-weight: 640; line-height: 1.6; }
+.aside-impression .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--primary); }
+.aside-impression .eyebrow span, .aside-impression p { font-size: 14px; color: var(--muted-foreground); }
+.impression em { font-style: normal; color: var(--primary); }
+.impression-actions { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; }
+.impression-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 14px; color: var(--primary); }
+.impression-actions svg, .eyebrow svg { width: 16px; height: 16px; }

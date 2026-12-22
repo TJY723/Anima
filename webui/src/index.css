@@ -3,44 +3,45 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Neutral paper and ink stay constant when switching people. */
-:root, [data-tone="tide"] { --tone: #2b6e73; --night-tone: #94d5d2; }
-[data-tone="mist"] { --tone: #6e6399; --night-tone: #cec3ee; }
-[data-tone="fern"] { --tone: #536d4b; --night-tone: #b8d4ac; }
-[data-tone="clay"] { --tone: #97583e; --night-tone: #edb69d; }
-[data-tone="rose"] { --tone: #92576a; --night-tone: #e8b3c6; }
-[data-tone="dune"] { --tone: #85622e; --night-tone: #e3c595; }
+/* Every companion lights the room in its own colour. Neutrals take the cool
+   silver-blue of the Anima flame and stay put when switching people. */
+:root, [data-tone="tide"] { --tone: #1f6786; --night-tone: #92d0e8; }
+[data-tone="mist"] { --tone: #6355a4; --night-tone: #c9bdf6; }
+[data-tone="fern"] { --tone: #37694c; --night-tone: #a8d8b6; }
+[data-tone="clay"] { --tone: #a04f33; --night-tone: #f2b59b; }
+[data-tone="rose"] { --tone: #9b4568; --night-tone: #f0b2ca; }
+[data-tone="dune"] { --tone: #825b18; --night-tone: #e8ca90; }
 
 :root {
-  --radius: 0.875rem;
-  --background: #f7f5f0;
-  --foreground: #1c1b19;
+  --radius: 0.75rem;
+  --background: #f8f9fd;
+  --foreground: #1a2036;
   --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
   --primary: var(--tone);
   --primary-foreground: #ffffff;
-  --secondary: #efede7;
+  --secondary: #e8ebf4;
   --secondary-foreground: var(--foreground);
-  --muted: #f5f3ef;
-  --muted-foreground: #6b6862;
+  --muted: #f1f3f9;
+  --muted-foreground: #5a627a;
   --accent: color-mix(in srgb, var(--primary) 9%, transparent);
   --accent-foreground: var(--foreground);
   --destructive: #b5433b;
-  --border: rgb(57 49 36 / 10%);
-  --input: rgb(57 49 36 / 18%);
+  --border: rgb(35 48 96 / 11%);
+  --input: rgb(35 48 96 / 20%);
   --ring: color-mix(in srgb, var(--primary) 40%, transparent);
-  --sidebar: #f3f0e9;
-  --faint: #766f67;
-  --hover: rgb(68 55 31 / 4%);
+  --sidebar: color-mix(in srgb, var(--primary) 5%, #e9ecf5);
+  --faint: #676f87;
+  --hover: rgb(35 48 96 / 5%);
   --panel2: #ffffff;
   --pill: #ffffff;
   --hi: rgba(255, 255, 255, 0.94);
   --glow: color-mix(in srgb, var(--primary) 22%, transparent);
   --soul: var(--primary);
   --soul-warm: var(--primary);
-  --shadow-card: 0 2px 4px rgb(47 36 18 / 3%), 0 8px 26px -12px rgb(47 36 18 / 8%);
+  --shadow-card: 0 1px 2px rgb(28 40 84 / 4%);
   --ground: var(--background);
   --tag-gray: #eef0f3; --tag-gray-fg: #454d5c;
   --tag-brown: #f2ebe2; --tag-brown-fg: #5c412d;
@@ -51,29 +52,29 @@
   --tag-purple: #efecfc; --tag-purple-fg: #4a3f94;
   --tag-pink: #fae8ef; --tag-pink-fg: #7b2d4b;
   --tag-red: #fbe6e5; --tag-red-fg: #942626;
-  --callout: rgb(63 51 32 / 4%);
+  --callout: rgb(35 48 96 / 4%);
 }
 
 .dark {
-  --background: #1b1b1a;
-  --foreground: #f4f1e9;
-  --card: #252523;
-  --popover: #2b2a28;
+  --background: #151a2b;
+  --foreground: #eaeefb;
+  --card: #1c2236;
+  --popover: #232a41;
   --primary: var(--night-tone);
-  --primary-foreground: #191917;
-  --secondary: #343431;
-  --muted: #302f2d;
-  --muted-foreground: #bfbab0;
+  --primary-foreground: #10152a;
+  --secondary: #2b3350;
+  --muted: #232a41;
+  --muted-foreground: #aeb7d2;
   --destructive: #f28585;
-  --border: rgb(247 241 225 / 12%);
-  --input: rgb(247 241 225 / 22%);
-  --sidebar: #20201f;
-  --faint: #aca69e;
-  --hover: rgb(247 241 225 / 6%);
-  --panel2: #2c2b28;
-  --pill: rgb(247 241 225 / 9%);
-  --hi: rgb(247 241 225 / 6%);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -10px rgba(0, 0, 0, 0.45);
+  --border: rgb(206 217 255 / 13%);
+  --input: rgb(206 217 255 / 24%);
+  --sidebar: color-mix(in srgb, var(--primary) 4%, #0e1220);
+  --faint: #9aa4c2;
+  --hover: rgb(206 217 255 / 7%);
+  --panel2: #232a41;
+  --pill: rgb(206 217 255 / 12%);
+  --hi: rgb(206 217 255 / 6%);
+  --shadow-card: none;
   --ground: var(--background);
   --tag-gray: rgba(175,195,215,.12); --tag-gray-fg: #c9d2e0;
   --tag-brown: rgba(205,165,130,.16); --tag-brown-fg: #e6cfb9;
@@ -84,7 +85,7 @@
   --tag-purple: rgba(180,170,255,.16); --tag-purple-fg: #d4cffc;
   --tag-pink: rgba(235,160,192,.15); --tag-pink-fg: #f0c0d6;
   --tag-red: rgba(242,133,133,.15); --tag-red-fg: #f7b8b8;
-  --callout: rgba(165, 200, 215, 0.06);
+  --callout: rgba(165, 185, 235, 0.07);
 }
 
 @theme inline {
@@ -124,25 +125,16 @@
   * { @apply border-border outline-ring/50; min-width: 0; }
   html, body, #root { height: 100%; }
   body { @apply text-foreground font-sans antialiased; background: var(--ground); font-size: 14.5px; line-height: 1.65; }
-  h1, h2, h3, .soul-serif { font-family: var(--font-sans); letter-spacing: -0.015em; }
-  .dark body, .dark { --hi: rgba(255,255,255,.045); }
-  time, input[type=date], input[type=datetime-local], .font-mono, .tabular, .tabular-nums { font-variant-numeric: tabular-nums; }
+  h1, h2, h3 { font-family: var(--font-sans); letter-spacing: -0.015em; }
+  time, input[type=date], input[type=datetime-local], .font-mono, .tabular-nums { font-variant-numeric: tabular-nums; }
   ::selection { background: var(--glow); }
 }
 
 .surface-card { background: var(--card); box-shadow: var(--shadow-card); }
-.memo { font-family: var(--font-sans); }
-.tag { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-family: var(--font-sans); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-family: var(--font-sans); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
 .scroll-thin { scrollbar-width: thin; }
 mark { background: rgba(232,194,132,.3); color: inherit; border-radius: 2px; padding: 0 1px; }
 .dark mark { background: rgba(232,194,132,.25); }
 
 .no-sb { scrollbar-width: none; overflow-y: hidden; }
 .no-sb::-webkit-scrollbar { display: none; }
-
-@keyframes breath { 0%, 100% { opacity: .55; transform: scale(.98); } 50% { opacity: 1; transform: scale(1.03); } }
-.soul-breath { animation: breath 5.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .soul-breath { animation: none; } }
-
-@keyframes draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
-.draw { stroke-dasharray: 1; animation: draw 1.6s cubic-bezier(.22,1,.36,1) both; }

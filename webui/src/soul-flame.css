@@ -43,34 +43,21 @@
 .soul-billow { transform-origin: 0 60px; }
 .soul-ripple { transform-origin: 0 84px; }
 .soul-tide { transform-origin: 0 45px; }
-.soul-links button.soul-try {
-  padding: 2px 14px;
-  min-height: 36px;
-  color: var(--card);
-  background: var(--soul-ink);
-  border-radius: 10px;
-  box-shadow: 0 4px 12px hsl(var(--soul-hue) 68% 36% / .12);
-}
-.soul-links button.soul-try:hover { text-decoration: none; opacity: .9; }
 .soul-now button.soul-still {
   position: absolute;
   right: 14px;
   bottom: 12px;
+  display: grid;
+  place-items: center;
   min-height: 34px;
   width: 34px;
   border-radius: 50%;
-  justify-content: center;
   color: var(--soul-ink);
   background: color-mix(in srgb, var(--card) 66%, transparent);
   border: 1px solid var(--border);
 }
+.soul-still svg { width: 15px; height: 15px; }
 .soul-now button.soul-still:hover { background: var(--card); }
-.soul-strength { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; }
-.soul-strength > i { display: inline-flex; gap: 2px; align-items: end; }
-.soul-strength i i { width: 3px; height: 5px; background: var(--soul-ink); border-radius: 3px; opacity: .21; }
-.soul-strength i i:nth-child(2) { height: 9px; }
-.soul-strength i i:nth-child(3) { height: 13px; }
-.soul-strength i [data-lit=true] { opacity: 1; }
 @keyframes flame-float {
   0%,100% { transform: translateY(1px) rotate(calc(var(--sway) * -.7)); }
   46% { transform: translateY(var(--lift)) rotate(var(--sway)) scale(1.024,1.048); }
@@ -112,8 +99,8 @@
   .soul-now[data-motion="live"] .soul-aura stop { transition: stop-color .65s ease; }
   .soul-now[data-motion="live"] .soul-aura path { transition: fill .55s ease; }
   .soul-now[data-motion="live"] .soul-height { transition: transform 260ms cubic-bezier(.23,1,.32,1); }
-  .soul-links button.soul-try, .soul-now button.soul-still { transition: transform 140ms ease-out, opacity 140ms ease-out; }
-  .soul-links button:active, .soul-now button.soul-still:active { transform: scale(.97); }
+  .soul-now button.soul-still { transition: transform 140ms ease-out, opacity 140ms ease-out; }
+  .soul-now button.soul-still:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
   .soul-now button.soul-still { display: none; }
@@ -131,15 +118,7 @@
   .soul-now-text { width: 100%; }
   .soul-aura { top: 52px; right: 19%; width: min(90%, 351px); mask-image: linear-gradient(90deg, transparent 36%, black 57%); }
   .soul-now button.soul-still { top: 4px; bottom: auto; right: 3px; min-height: 30px; width: 30px; background: transparent; border: none; }
-  .soul-strength { margin-left: 8px; }
-  .soul-links button.soul-try { padding: 2px 9px; }
-  .soul-now h1 { max-width: 67%; font-size: 34px; }
-  .soul-kicker { max-width: 67%; font-size: 12px; }
-  .soul-reading > p { font-size: 16px; margin-top: 18px; }
-}
+    }
 @media (max-width: 360px) {
   .soul-now { padding-inline: 13px; }
-  .soul-now h1 { font-size: 30px; }
-  .soul-strength > i { display: none; }
-  .soul-links button.soul-try { padding-inline: 5px; }
-}
+    }

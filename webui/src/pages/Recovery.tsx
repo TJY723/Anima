@@ -75,13 +75,13 @@ export default function Recovery() {
   }
 
   const pending = state?.state === "pending";
-  return <section className="surface-card flex min-w-0 flex-col justify-between gap-4 rounded-2xl border p-5">
+  return <section className="part grid gap-4">
     <div>
-      <h2 className="flex items-center gap-2 text-[15px] font-medium"><ShieldCheck className="size-4 text-primary" />备份与恢复</h2>
-      <p className="mt-2 text-[13px] leading-6 text-muted-foreground">
-        保存角色、记忆、对话、项目与知识库。备份未加密，请放在自己信任的位置。
+      <h2><ShieldCheck />备份与恢复</h2>
+      <p className="mt-2 text-[14px] leading-6 text-muted-foreground">
+        一个文件存下全部伙伴、记忆、对话、项目和资料。备份没有加密，请放在自己信任的位置。
       </p>
-      <details className="mt-2 text-xs leading-5 text-muted-foreground">
+      <details className="mt-2 text-[13px] leading-6 text-muted-foreground">
         <summary className="cursor-pointer hover:text-primary">数据保存在这里</summary>
         <p className="mt-1 break-all font-mono">{overview.data_dir}</p>
       </details>

@@ -195,7 +195,7 @@ function PeekBody({ id }: { id: string }) {
               onClick={() => { const src = m.source_events?.[0]; setPeek(null); go(src ? `timeline/${src.session_id}/${src.id}` : "timeline"); }}
               className="text-primary hover:underline"
             >
-              在时间线展开整段对话 →
+              查看整段对话
             </button>
           </div>
           <ul className="space-y-1.5">
@@ -237,7 +237,7 @@ function PeekBody({ id }: { id: string }) {
             <span>{r.name} · {r.action === "recall" ? "召回" : "读取"}</span><span>{fmtTime(r.at)}</span>
           </li>)}
         </ul> : <p className="mb-2">还没有其他角色或应用单独访问这条记忆。</p>}
-        {m.sources?.some((s) => s.source_kind !== "manual") && <button onClick={() => { setPeek(null); go("timeline"); }} className="ml-1 text-primary hover:underline">去时间线看原始对话 →</button>}
+        {m.sources?.some((s) => s.source_kind !== "manual") && <button onClick={() => { setPeek(null); go("timeline"); }} className="ml-1 text-primary hover:underline">去聊天记录看原话</button>}
       </section>
 
       <div className="mt-10 border-t pt-4">
@@ -256,8 +256,7 @@ export function NewMemory() {
   const writable = namespaces.filter((n) => n.kind in NS_KIND);
   const shared = writable.find(n => n.kind === "global")?.id;
   const personal = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id ?? currentSoul?.own_namespace_ids[0];
-  const useGlobal = (route.page === "home" && route.soulId === "owner_card") ||
-    (route.page === "memories" && !route.subject);
+  const useGlobal = route.page === "memories" && !route.subject;
   const projectId = initialProject ?? (route.page === "projects" ? route.projectId : undefined);
   const selected = projectId && writable.find(n => n.id === projectId && n.kind === "project" && n.owner_principal_id === overview.owner_id);
   const first = selected ? selected.id : (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";

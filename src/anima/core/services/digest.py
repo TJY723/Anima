@@ -198,12 +198,12 @@ def _local_digest(label: str, mems: list[dict[str, Any]]) -> tuple[str, list[str
     plans = [m["content"] for m in mems if m["temporal"] in ("planned", "ongoing")]
     top = [m["content"] for m in mems[:4]]
     highlights = list(dict.fromkeys([*pinned[:2], *plans[:2], *top]))[:4]
-    parts = [f"当前共沉淀 {len(mems)} 条有效记忆"]
+    parts = [f"记着 {len(mems)} 件事"]
     if pinned:
-        parts.append(f"其中 {len(pinned)} 条为常驻核心")
+        parts.append(f"{len(pinned)} 件一直放在心上")
     if plans:
-        parts.append(f"{len(plans)} 条进行中或计划中")
+        parts.append(f"{len(plans)} 件正在进行或打算做")
     lead = "，".join(parts) + "。"
     if highlights:
-        lead += " 重点包括：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
+        lead += "最近的重点：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
     return lead, highlights

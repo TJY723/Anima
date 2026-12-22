@@ -117,7 +117,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
       </div>;
   const hasPattern = !!data.automatic.impression;
   const edit = () => { clearError(); setDraft({ values: data.manual, original: data.manual, revision: data.revision }); };
-  return <section className={featured === "archive" ? "min-w-0" : featured ? "soul-wrap" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
+  return <section className={featured ? "min-w-0" : "min-w-0 rounded-2xl border bg-card shadow-xs"}>
     {featured ? <>
       {featured === "archive" ? <PersonalArchive data={data} path={path}
         correct={item => <Understanding single data={{ ...data, insights:[item] }} busy={busy} error={error} save={save} soul={soul}/>}
@@ -313,8 +313,8 @@ function Understanding({ data, soul, busy, save, error, compact, single }: {
     : current.filter(i => filter === "全部" || i.category === filter);
   return <>
     {single ? <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Pencil/>核对与纠正</Button>
-      : compact ? <button className="soul-understand" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
-      查看与纠正 <ChevronRight/>
+      : compact ? <button className="text-link" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
+      查看与纠正<ChevronRight/>
     </button> : <button type="button" onClick={() => setOpen(true)}
       className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Waves size={20}/></span>

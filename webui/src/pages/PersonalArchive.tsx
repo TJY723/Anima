@@ -11,6 +11,7 @@ import { archiveEntries, linkedTerms, attachHistory, bookPage, chapterOf, splitN
 import { displaySource, type FeelingPage, type Moment } from "../lib/feelings";
 import type { Relationship } from "./RelationshipPanel";
 import "../personal-archive.css";
+import { entryLabel as label, entryTitle as title } from "../entryText";
 import { Memoirs, useMemoirCount } from "./Memoirs";
 
 type Props = {
@@ -46,22 +47,6 @@ function useMoments(data?: Relationship, path?: string) {
     finally { setLoading(false); }
   }
   return { page, loading, error, more };
-}
-
-function title(row: Entry) {
-  switch (row.type) {
-    case "memory": return row.item.content.trimStart().split(/\r?\n/,1)[0];
-    case "insight": return row.item.category === "用语" ? "「" + row.item.term + "」" : row.item.meaning;
-    case "moment": return row.item.label + (row.item.topic_label ? " · " + row.item.topic_label : "");
-  }
-}
-
-function label(row: Entry) {
-  switch (row.type) {
-    case "memory": return kindLabel(row.item.kind);
-    case "insight": return "默契 · " + row.item.category;
-    case "moment": return chapterOf(row) === "plans" ? "约定" : "相处经历";
-  }
 }
 
 function preview(row: Entry, query: string) {
@@ -226,17 +211,9 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
   const writing = inBook ? "note" : about && soul ? "note" : kind && Object.hasOwn(KIND, kind) ? kind :
     chapter === "plans" ? "agreement" : chapter === "stories" ? "event" : "note";
   const action = about && soul ? "写专属手记" : writing === "note" ? "写手记" : "记" + kindLabel(writing);
-  return <div className="personal-archive soul-wrap" data-reading={inBook ? reading : mobileOpen}>
-    <header className="archive-head">
-      <h1>{soul ? "我与" + soul.name : "关于我"}</h1>
-      <div className="archive-actions">
-        {children && <Button variant="ghost" onClick={() => configure(true)}><Settings2/>相处设置</Button>}
-        <Button variant="ghost" onClick={() => go("memories")}>管理全部空间<ArrowUpRight/></Button>
-        <Button className="archive-compose" onClick={() => setCreating(true,writing)}>
-          <Feather/>{action}
-        </Button>
-      </div>
-    </header>
+  const compose = <Button className="archive-compose" variant="outline" onClick={() => setCreating(true,writing)}><Feather/>{action}</Button>;
+  return <div className="personal-archive page" data-reading={inBook ? reading : mobileOpen}>
+    {!soul && <header className="page-head"><div><h1>关于我</h1></div><div className="page-actions">{compose}</div></header>}
     {soul && <div className="archive-nav">
       <div className="archive-mode-bar" role="tablist" aria-label="浏览方式">
         <button type="button" role="tab" aria-selected={!inBook} aria-pressed={!inBook} onClick={() => { memoir(false); reset(); }}>
@@ -258,6 +235,8 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
           ))}
         </nav>
       )}
+      {children && <Button variant="ghost" onClick={() => configure(true)}><Settings2/>相处设置</Button>}
+      {!inBook && writing !== "note" && compose}
     </div>}
     {inBook && storiesPath && data ? <Memoirs initialTopic={topic} key={storiesPath} path={storiesPath} paused={data.paused}
       revision={revision} onCount={countChapters}

@@ -6,28 +6,39 @@ import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse,
 /* One place that holds what the server knows. Pages read from here and call reload() after a write,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
-export type WorkbenchPanel = "personality" | "settings" | "calibrate" | "package" | "channels";
+/* Pages of one companion that live under #/workbench/<id>. A panel scrolls to one part of the page. */
+export type CompanionTab = "chat" | "personality" | "card" | "settings";
+export type CompanionPanel = "calibrate" | "channels" | "package";
 
 export type Route =
   | { page: "overview"; soulId?: string }
   | { page: "shared"; soulId?: string; topic?: string; notes?: boolean }
-  | { page: "home"; soulId?: string; playground?: boolean; create?: boolean; panel?: WorkbenchPanel }
+  | { page: "companion"; soulId?: string; tab: CompanionTab; panel?: CompanionPanel }
+  | { page: "new" }
   | { page: "memories"; view: MemView; subject?: string }
   | { page: "knowledge" }
   | { page: "people"; soulId?: string; personId?: string }
   | { page: "projects"; projectId?: string; archive?: boolean }
   | { page: "setup" }
   | { page: "dream" }
-  | { page: "characters" }
-  | { page: "character"; id: string }
   | { page: "vessels"; astrbot?: boolean; dsh?: boolean }
   | { page: "recall" }
   | { page: "timeline"; id?: string; eventId?: string }
   | { page: "import" }
-  | { page: "general"; tools?: boolean }
-  | { page: "settings" }
+  | { page: "general" }
+  | { page: "settings"; section: SettingsSection }
   | { page: "missing"; path: string };
+export type SettingsSection = "models" | "rules" | "data";
 export type MemView = "owners" | "years" | "table";
+
+function companion(id: string | undefined, part?: string): Route {
+  const soulId = id?.replace(/^(char|agent):/, "");
+  if (soulId === "owner_card") return { page: "memories", view: "owners" };
+  if (part === "playground") return { page: "companion", soulId, tab: "chat" };
+  if (part === "personality" || part === "calibrate")
+    return { page: "companion", soulId, tab: "personality", panel: part === "calibrate" ? part : undefined };
+  return { page: "companion", soulId, tab: "settings", panel: part === "channels" || part === "package" ? part : undefined };
+}
 
 function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -38,12 +49,9 @@ function parse(): Route {
     case "": case "me": return { page: "overview", soulId: a };
     case "shared": return { page: "shared", soulId: a, notes: b === "notes",
       topic: b === "book" ? raw.split("/")[3] || "" : undefined };
-    case "home": if (!a) return { page: "overview" };
-      return { page: "home", soulId: a.replace(/^(char|agent):/, ""), playground: b === "playground" };
-    case "new-soul": return { page: "home", create: true };
-    case "workbench": case "soul": case "souls": case "graph":
-      return { page: "home", soulId: a ? a.replace(/^(char|agent):/, "") : undefined, playground: b === "playground",
-        panel: b === "settings" || b === "personality" || b === "calibrate" || b === "package" || b === "channels" ? b : undefined };
+    case "home": return a ? companion(a, b) : { page: "overview" };
+    case "new-soul": return { page: "new" };
+    case "workbench": case "soul": case "souls": case "graph": return companion(a, b);
     case "memories": {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
       return { page: "memories", view, subject: b || (a && a !== "owners" && a !== "years" && a !== "table" ? a : undefined) };
@@ -53,13 +61,13 @@ function parse(): Route {
     case "knowledge": case "kb": return { page: "knowledge" };
     case "people": return { page: "people", soulId: a, personId: b };
     case "projects": return projectRoute(a, b);
-    case "characters": return a ? { page: "character", id: a } : { page: "characters" };
+    case "characters": return a === "new" ? { page: "new" } : { page: "companion", soulId: a, tab: "card" };
     case "vessels": case "connect": case "agents": return { page: "vessels", astrbot: a === "astrbot", dsh: a === "dsh" };
     case "recall": return { page: "recall" };
     case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };
-    case "general": return { page: "general", tools: a === "tools" };
-    case "settings": case "models": return { page: "settings" };
+    case "general": return { page: "general" };
+    case "settings": case "models": return { page: "settings", section: a === "rules" || a === "data" ? a : "models" };
     default: return { page: "missing", path: raw };
   }
 }
@@ -237,6 +245,3 @@ export function AppProvider({ children }: { children: ReactNode }) {
     </C.Provider>
   );
 }
-
-/* namespaces a character can read, straight from its active grants */
-export const readable = (c: Character) => new Set((c.grants ?? []).filter((g) => g.can_read).map((g) => g.namespace_id));

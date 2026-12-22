@@ -17,6 +17,7 @@ import { StageEditor, type PathDraft } from "./StageEditor";
 
 import { byDeadline, fromTasks, handoffText, projectPath, type Plan, type Project, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
+import "./work.css";
 
 type Panel = { kind: "new" } | { kind: "access" | "plan" | "versions"; project: Project } | { kind: "task"; task?: Task } | { kind: "history"; task: Task };
 const selectStyle = "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2 text-sm";
@@ -57,10 +58,10 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
   const pick = (p?: Project) => go(projectPath(p?.id, archived));
   const addTask = () => setPanel(all.length ? { kind: "task" } : { kind: "new" });
 
-  return <div className="soul-wrap projects-page">
-    <div className="projects-title">
-      <h1>我的项目</h1>
-      <div className="flex flex-wrap items-center gap-2">
+  return <div className="page page-body">
+    <div className="page-head">
+      <div><h1>项目</h1></div>
+      <div className="page-actions">
         <span className="mr-3 hidden items-center gap-2 text-sm text-muted-foreground md:flex"><CalendarDays className="size-4" />{today}</span>
         <Button variant="outline" onClick={() => setPanel({ kind: "new" })}><FolderPlus />新建项目</Button>
         {all.length > 0 && <Button onClick={addTask}><Plus />新建任务</Button>}

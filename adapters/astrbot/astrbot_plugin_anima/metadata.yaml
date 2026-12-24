@@ -1,10 +1,21 @@
 name: astrbot_plugin_anima
 display_name: Anima · 聊天记忆
-author: Anima Contributors
-version: v0.3.0
+author: TJY723
+version: v0.3.1
 desc: 让伙伴带着性格和记忆来到 QQ 与微信。按已确认的账号找回私聊偏好，也可以进入获准的 QQ 群。需要独立运行的 Anima 服务。
 short_desc: 只把授权的记忆带进对应的聊天
+repo: https://github.com/TJY723/astrbot_plugin_anima
+category: ai_context
+tags:
+  - 长期记忆
+  - 陪伴
+  - 人格
+social_link: https://github.com/TJY723
 astrbot_version: ">=4.29.4,<5"
 support_platforms:
   - aiocqhttp
   - weixin_oc
+links:
+  homepage: https://github.com/TJY723/Anima
+  issues: https://github.com/TJY723/Anima/issues
+  documentation: https://github.com/TJY723/Anima/blob/main/docs/adapters/astrbot.md

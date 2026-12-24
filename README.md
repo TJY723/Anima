@@ -50,7 +50,7 @@
 <td width="50%"><img src="docs/design/together.png" alt="两个伙伴和你坐在一桌聊天，各有各的看法"></td>
 </tr>
 <tr>
-<td align="center"><sub>每句回答都写明想起了什么</sub></td>
+<td align="center"><sub>回答下面写着 TA 想起了哪件事</sub></td>
 <td align="center"><sub>一起聊，也会各执一词</sub></td>
 </tr>
 </table>

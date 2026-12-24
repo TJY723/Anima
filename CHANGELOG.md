@@ -2,6 +2,10 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## 未发布
+
+- 修复：DeepSeek Harness 里「记住」后面跟着很长一串空格时，服务会卡住几秒。
+
 ## 1.3.0 · 公开测试版
 
 ### 第一次使用

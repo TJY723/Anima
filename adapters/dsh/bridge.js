@@ -10,7 +10,7 @@ const secret = /(?:anm_|anb_|abp_|adh_|adp_|sk-)[\w-]{12,}|\b(?:gh[pousr]_|githu
 const optedOut = /(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条段](?:话|内容)?)?(?:记|留|保存|存下|存档|存储|记录|回忆|同步|(?:存|写|放)(?:进|入|到)(?:长期|你的)?记忆)|(?:don't|do not|don’t) (?:remember|save|record|store|retain|log|sync|recall)|\b(?:incognito|off the record)\b|临时对话|无痕模式/iu;
 function explicit(text) {
   if (/[?？]$/.test(text)) return "";
-  const found = text.match(/^(?:(?:请|帮我|请帮我)?(?:记住|记下)(?:这[句条]话?)?|(?:please )?remember\b(?: that\b)?)\s*[:：，,]?\s*([^\r\n]{1,360})$/iu);
+  const found = text.match(/^(?:(?:请|帮我|请帮我)?(?:记住|记下)(?:这[句条]话?)?|(?:please )?remember\b(?: that\b)?)\s*(?:[:：，,]\s*)?(\S[^\r\n]{0,359})$/iu);
   return found?.[1].replace(/^[,：:，\s]+/u, "").trim() || "";
 }
 

@@ -1,6 +1,7 @@
 """Exercise owner approvals and the real DeepSeek Harness HTTP boundaries."""
 
 import hashlib
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from access_helpers import owner_client
 from anima import Anima
 from anima.core.secrets import MemorySecretStore
+from anima.core.services.dsh import _fact
 from anima.core.services.relationships import Correction
 from anima.core.services.voice import Voice
 
@@ -562,3 +564,14 @@ def test_authorized_mcp_handoff_visible_to_dsh_without_personal_context(scene):
     updated = call("get_project", project_id=pid)
     assert updated["tasks"][0]["progress"] == 60
     assert not any(s in str(updated) for s in ("核对目标", "不听我说话", "茉莉花茶"))
+
+
+def test_a_long_run_of_spaces_after_remember_does_not_stall_the_service():
+    began = time.perf_counter()
+    # Something after the line break keeps the spaces from being trimmed on arrival.
+    assert _fact("记住" + " " * 1990 + "x\ny") == _fact("remember" + " " * 1980 + "x\ny") == ""
+    assert time.perf_counter() - began < 1
+    assert _fact("请记住： 我喜欢先看例子 ") == _fact("remember that 我喜欢先看例子") == "我喜欢先看例子"
+    assert _fact("记住这句话\n我喜欢先看例子") == "我喜欢先看例子"
+    assert _fact("记住：") == _fact("记住") == _fact("记住我喜欢什么？") == ""
+    assert _fact("记住" + "长" * 361) == ""

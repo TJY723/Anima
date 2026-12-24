@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 TAG = "^[a-f0-9]{64}$"
 EXPLICIT = re.compile(
     r"^(?:(?:请|帮我|请帮我)?(?:记住|记下)(?:这[句条]话?)?|(?:please )?remember\b(?: that\b)?)"
-    r"\s*[:：，,]?\s*([^\r\n]{1,360})$",
+    r"\s*(?:[:：，,]\s*)?(\S[^\r\n]{0,359})$",
     re.I,
 )
 

@@ -113,6 +113,8 @@ uv run --locked --extra server python benchmarks/relationship_journey.py
 
 核心库仅依赖 `pydantic` 与 `httpx`。服务层提供本地管理界面、REST 和 MCP。参阅[当前架构和接口](docs/architecture/current.md)、[Windows 构建](scripts/windows/README.md)、[路线图](ROADMAP.md)、[更新日志](CHANGELOG.md)及[完整文档](docs/README.md)。
 
+想参与请看[贡献说明](CONTRIBUTING.md)。发现安全问题请[私下报告](SECURITY.md)。
+
 ## 许可证
 
 原创代码、文档和图标采用 [Apache License 2.0](LICENSE)。第三方组件和字体沿用各自的许可，见 [NOTICE.md](NOTICE.md)。该许可不授予对用户私有记忆、对话、角色或导入资料的使用权。

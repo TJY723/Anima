@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私下报告安全问题
+    url: https://github.com/TJY723/Anima/security/advisories/new
+    about: 可能泄露记忆、越过授权或拿到密钥的问题，请不要公开发帖。

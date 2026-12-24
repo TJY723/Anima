@@ -78,4 +78,4 @@ uv run --locked --extra server python benchmarks/chat_quality.py
 
 In the included 10,000-record fixture, local lexical search ranked the expected memory first on 30 of 32 author-written queries. Both paraphrases without overlapping terms missed. The conversation suite replays annotated responses by default. It measures how Anima handles structured output and continuity across restarts. Live model quality requires a separate evaluation.
 
-[Architecture and MCP](docs/architecture/current.md) · [Changelog](CHANGELOG.md) · [1.1.0 verification](docs/development/verification/1.1.0.md) · [RC2 notes](docs/development/verification/1.0-rc2.md) · [Privacy](docs/security/principles.md) · [Third-party notices](NOTICE.md)
+[Architecture and MCP](docs/architecture/current.md) · [Changelog](CHANGELOG.md) · [1.1.0 verification](docs/development/verification/1.1.0.md) · [RC2 notes](docs/development/verification/1.0-rc2.md) · [Privacy](docs/security/principles.md) · [Third-party notices](NOTICE.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

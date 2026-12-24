@@ -205,5 +205,5 @@ def _local_digest(label: str, mems: list[dict[str, Any]]) -> tuple[str, list[str
         parts.append(f"{len(plans)} 件正在进行或打算做")
     lead = "，".join(parts) + "。"
     if highlights:
-        lead += "最近的重点：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
+        lead += "比如：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
     return lead, highlights

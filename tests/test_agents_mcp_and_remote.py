@@ -130,6 +130,14 @@ def test_http_mcp_server_realtime_lifecycle(tmp_path):
             tools = c.post("/mcp", headers={"Mcp-Session-Id": sid},
                            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]
             assert {t["name"] for t in tools} >= {"get_profile_summary", "recall_memory", "remember", "log_conversation"}
+            # No channel to listen on. A 404 would tell the client that its session has expired.
+            quiet = c.get("/mcp", headers={"Mcp-Session-Id": sid, "Accept": "text/event-stream"})
+            assert quiet.status_code == 405 and quiet.headers["allow"] == "POST"
+            # Clients let lookups and additions through without asking each time, but not replacements.
+            hints = {t["name"]: t["annotations"] for t in tools}
+            assert hints["recall_memory"] == {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+            assert not hints["remember"]["readOnlyHint"] and not hints["remember"]["destructiveHint"]
+            assert hints["update_project_task"]["destructiveHint"]
 
             # 3. Remember into agent space & about_me space (with idempotent dedupe).
             r_mem = c.post("/mcp", headers={"Mcp-Session-Id": sid}, json={

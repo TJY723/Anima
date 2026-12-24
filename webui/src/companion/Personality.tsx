@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Check, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -9,6 +9,8 @@ import { api, type CoreValueItem, type SoulGoal, type SoulProfile } from "../api
 import { MOOD_PRESETS, fmtRel, fmtTime } from "../labels";
 import { moodLabel } from "../lib/soulHome";
 import { Block, Level } from "../bits";
+import { SoulAvatar } from "../components/SoulAvatar";
+import { LifeSettings } from "./Life";
 import type { Companion } from "./useCompanion";
 
 const goalKinds = { goal: "目标", intention: "习惯", preference: "偏好" };
@@ -28,7 +30,12 @@ export default function Personality({ companion, calibrate }: { companion: Compa
       {!values_self && !will && <p className="empty-line">没有开启「自我与原则」。可以在「设置」里打开。</p>}
     </div>
     {/* The form starts from saved values, so wait for them before it can open. */}
-    <aside>{affect && loaded && <Feelings key={soul.affect.updated_at} {...companion} open={calibrate}/>}</aside>
+    <aside>
+      <a className="dress-link" href={"#/workbench/" + soul.id + "/look"}><SoulAvatar id={soul.id} name={soul.name} size={44}/>
+        <span>TA 的样子<small>头像、风景和专属色系</small></span><ChevronRight/></a>
+      <LifeSettings soul={soul}/>
+      {affect && loaded && <Feelings key={soul.affect.updated_at} {...companion} open={calibrate}/>}
+    </aside>
   </div>;
 }
 
@@ -79,7 +86,7 @@ function Goals({ soul, path, busy, change }: Companion) {
   const style = soul.will.autonomy ?? "suggest";
   return <Block title="目标与主动习惯" action={!draft &&
     <Button size="sm" variant="ghost" onClick={() => edit({ kind: "goal", title: "", detail: "" })}><Plus/>新目标</Button>}>
-    <div className="choices" role="group" aria-label="主动程度">
+    <div className="choices thirds" role="group" aria-label="主动程度">
       {(Object.keys(autonomy) as (keyof typeof autonomy)[]).map(k => <button key={k} aria-pressed={style === k} disabled={busy}
         onClick={() => void change(() => api.patch<SoulProfile>(path + "/identity", { will_autonomy: k }), "已更新主动习惯")}>
         <strong>{autonomy[k][0]}</strong><span>{autonomy[k][1]}</span>
@@ -130,7 +137,7 @@ function Feelings({ soul, path, busy, change, open }: Companion & { open: boolea
   });
   const history = soul.affect_history ?? [];
   const levels = [["warmth", "亲近感"], ["trust", "信任度"]] as const;
-  return <Block id="partner-calibrate" className="tinted" title="心情与关系" hint={"现在是「" + moodLabel(a.mood) + "」，" + fmtRel(a.updated_at) + "更新。"}
+  return <Block tile="rose" id="partner-calibrate" className="tinted" title="心情与关系" hint={"现在是「" + moodLabel(a.mood) + "」，" + fmtRel(a.updated_at) + "更新。"}
     action={!editing && <Button size="sm" variant="outline" onClick={() => edit(true)}>校准</Button>}>
     {!editing ? <dl className="levels">
       {levels.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>

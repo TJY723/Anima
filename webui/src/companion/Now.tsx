@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, type DetectedVessel } from "../api";
+import { api, type DetectedVessel, type SoulProfile } from "../api";
 import { profileParts } from "../lib/soulHome";
 import { PairMemory } from "../pages/RelationshipPanel";
 import { useApp } from "../store";
 import { CompanionFrame, NoCompanion } from "./CompanionFrame";
+import { Greeting, SharedTime } from "../pages/SoulHome";
+import { FirstSteps } from "./FirstSteps";
 import NextProject from "./NextProject";
-import { Recent } from "./Recent";
-import { Traits } from "./Traits";
+import { useHome } from "./useHome";
 
 function LegacyNotice() {
   const { overview, go } = useApp();
@@ -28,17 +29,23 @@ function LegacyNotice() {
   </div>;
 }
 
+/* An assistant that only keeps notes has no mood to show, so its page starts with what you can do. */
+function Plain({ soul }: { soul: SoulProfile }) {
+  const at = useHome(soul.id);
+  return <><div className="plain-greeting"><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/><SharedTime soul={soul} at={at}/></>;
+}
+
 export default function Now() {
-  const { currentSoul: soul, overview } = useApp();
+  const { currentSoul: soul, overview, prefs } = useApp();
   if (!soul) return <><div className="page"><LegacyNotice/></div><NoCompanion/></>;
   return <CompanionFrame soul={soul}>
     {/* Reset the whole profile together, including any pending reader state. */}
     <div className="page page-body" key={soul.id}>
       <LegacyNotice/>
       {profileParts(soul.modules).simple
-        ? <div className="split"><div><Recent soul={soul}/></div><aside><Traits soul={soul}/></aside></div>
+        ? <Plain soul={soul}/>
         : <PairMemory featured person="我" soul={soul.name} path={"/people/" + overview.owner_id + "/relationships/" + soul.id}/>}
-      <NextProject/>
+      {prefs.space !== "companion" && <NextProject/>}
     </div>
   </CompanionFrame>;
 }

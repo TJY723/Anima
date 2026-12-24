@@ -184,3 +184,72 @@ def test_packaged_privacy_rules_agree_with_both_paired_chat_routes():
         "我又失眠了。",
     ]:
         assert skip_text(text) == private_chat_text(text)
+
+
+def test_groups_are_matched_by_opaque_tags_and_bystanders_are_not_recorded():
+    from astrbot_plugin_anima.bridge import group_tag
+
+    code, key = sample()
+    target = Endpoint.parse(f"anima1 https://memory.example.org {code}")
+    mine, place = identity_tag(key, "qq", "demo", "10001"), group_tag(key, "qq", "demo", "555")
+    digest = lambda v: hashlib.sha256(v.encode()).hexdigest()  # noqa: E731
+    sent, status = [], {"platform": "qq", "adapter_id": "demo", "mode": "both", "accounts": [digest(mine)]}
+
+    def handle(req):
+        if req.url.path.endswith("/status"):
+            return httpx.Response(200, json=status)
+        sent.append(json.loads(req.content))
+        return httpx.Response(200, json={"context": "群里的话"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            link = Bridge(target, client)
+            await link.connect(key)  # A server without group support.
+            assert link.accept_group("qq", "demo", "555") is None and link.persona == ""
+            status.update(groups=[digest(place)], persona="你是「星舟」。")
+            await link.connect()
+            assert link.accept_group("qq", "demo", "555") == place and link.persona
+            assert link.accept_group("qq", "demo", "556") is None and link.accept("qq", "demo", "555") is None
+            stranger = identity_tag(key, "qq", "demo", "777")
+            assert await link.recall(stranger, "你好", place) == "群里的话"
+            assert sent[-1]["audience"] == "group" and sent[-1]["group_tag"] == place
+            with pytest.raises(Refused):
+                await link.capture(stranger, "你好", "在", "m", "c", place)
+            with pytest.raises(Refused):
+                await link.recall(stranger, "你好")
+            await link.capture(mine, "你好", "在", "m", "c", place)
+            assert len(sent) == 2 and "555" not in json.dumps([s["message"] for s in sent])
+
+    asyncio.run(run())
+
+
+def test_a_first_word_only_goes_to_a_known_private_chat():
+    code, key = sample()
+    target = Endpoint.parse(f"anima1 https://memory.example.org {code}")
+    mine = identity_tag(key, "qq", "demo", "10001")
+    note, sent = {"id": "car_1", "text": "摄影展快到了", "to": mine}, []
+
+    def handle(req):
+        if req.url.path.endswith("/status"):
+            return httpx.Response(200, json={"platform": "qq", "adapter_id": "demo", "mode": "recall", "deliver": True,
+                                             "accounts": [hashlib.sha256(mine.encode()).hexdigest()]})
+        sent.append((req.url.path.rsplit("/", 1)[1], json.loads(req.content)))
+        return httpx.Response(200, json={"note": note} if req.url.path.endswith("/outbox") else {"ok": True})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            link = Bridge(target, client)
+            await link.connect(key)
+            assert link.deliver
+            stranger = identity_tag(key, "qq", "demo", "777")
+            assert await link.waiting([mine, stranger], False) == ("car_1", "摄影展快到了", mine)
+            assert sent[-1] == ("outbox", {"adapter_id": "demo", "homes": [mine], "busy": False})
+            await link.arrived("car_1", True)
+            assert sent[-1][1]["arrived"] is True
+            for bad in ({**note, "to": stranger}, {**note, "text": "密码是 1"}, {**note, "text": "长" * 401}, {"id": "x"}):
+                note.clear()
+                note.update(bad)
+                with pytest.raises(Refused):
+                    await link.waiting([mine], False)
+
+    asyncio.run(run())

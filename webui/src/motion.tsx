@@ -11,13 +11,13 @@ export function Segmented<T extends string>({ id, items, value, onChange, size =
 }) {
   const pad = size === "lg" ? "h-10 px-4 text-[14.5px]" : size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-8 px-3 text-[13.5px]";
   return (
-    <div role="tablist" className={cn("inline-flex max-w-full overflow-x-auto no-sb rounded-xl bg-muted p-1", className)}>
+    <div role="tablist" className={cn("inline-flex max-w-full overflow-x-auto no-sb gap-0.5", className)}>
       {items.map((it) => {
         const on = it.k === value;
         return (
           <button key={it.k} role="tab" aria-selected={on} title={it.title} onClick={() => onChange(it.k)}
             className={cn("relative flex shrink-0 items-center gap-1.5 rounded-lg transition-colors [&_svg]:size-4", pad, on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            {on && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-[var(--pill)] shadow-[inset_0_1px_0_var(--hi),0_1px_3px_rgba(10,20,40,.12)]" transition={SPRING} />}
+            {on && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-secondary" transition={SPRING} />}
             <span className="relative flex items-center gap-1.5">{it.icon}{it.l}</span>
           </button>
         );

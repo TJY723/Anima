@@ -46,6 +46,10 @@ def identity_tag(key: str, platform: str, adapter: str, sender: str) -> str:
     return hmac.digest(key.encode(), f"{platform}\n{adapter}\n{sender}".encode(), "sha256").hex()
 
 
+def group_tag(key: str, platform: str, adapter: str, group: str) -> str:
+    return identity_tag(key, platform, adapter, group + "\ngroup")
+
+
 @dataclass(frozen=True, repr=False)
 class Endpoint:
     base: str
@@ -101,7 +105,16 @@ class Bridge:
         self.adapter = ""
         self.platform = ""
         self.accounts: set[str] = set()
+        self.groups: set[str] = set()
+        self.persona = ""
+        self.deliver = False
         self.mode = ""
+
+    def forget(self) -> None:
+        self.accounts.clear()
+        self.groups.clear()
+        self.persona = ""
+        self.deliver = False
 
     async def _request(self, route: str, payload: dict | None = None) -> dict:
         headers = {"X-Anima-Client": "astrbot"}
@@ -120,7 +133,7 @@ class Bridge:
                 follow_redirects=False,
             ) as response:
                 if response.status_code in (401, 403):
-                    self.accounts.clear()
+                    self.forget()
                     raise Refused("授权不可用，请核对配对有效期、绑定账号和读写权限")
                 if not response.is_success:
                     raise Refused(f"服务未接受本次操作（HTTP {response.status_code}）")
@@ -140,7 +153,7 @@ class Bridge:
         # Preserve the last snapshot during a concurrent refresh. Each turn still
         # rechecks membership after its own status request and on the server.
         if saved and self.key != saved:
-            self.accounts.clear()
+            self.forget()
             self.key = saved
         if not self.key:
             self.key = (await self._request("access/astrbot", {})).get("token", "")
@@ -149,11 +162,18 @@ class Bridge:
             raise Refused("配对未完成，请重新生成配对串")
         status = await self._request("v1/astrbot/status")
         accounts = status.get("accounts")
+        # Older servers know neither groups nor personas.
+        groups, persona = status.get("groups", []), status.get("persona", "")
         platform, adapter, mode = status.get("platform"), status.get("adapter_id"), status.get("mode")
         if (
             not isinstance(accounts, list)
             or len(accounts) > 64
             or not all(isinstance(x, str) and HASH.fullmatch(x) for x in accounts)
+            or not isinstance(groups, list)
+            or len(groups) > 32
+            or not all(isinstance(x, str) and HASH.fullmatch(x) for x in groups)
+            or not isinstance(persona, str)
+            or len(persona) > 1000
             or platform not in ("qq", "wechat")
             or not isinstance(adapter, str)
             or not adapter
@@ -161,7 +181,8 @@ class Bridge:
         ):
             raise Refused("请核对 Anima 与插件版本")
         self.platform, self.adapter, self.mode = platform, adapter, mode
-        self.accounts = set(accounts)
+        self.accounts, self.groups, self.persona = set(accounts), set(groups), persona
+        self.deliver = status.get("deliver") is True
         return self.key
 
     def accept(self, platform: str, adapter: str, sender: str) -> str | None:
@@ -177,23 +198,51 @@ class Bridge:
         tag = identity_tag(self.key, platform, adapter, sender)
         return tag if _digest(tag) in self.accounts else None
 
-    def _message(self, tag: str, text: str) -> dict:
-        if _digest(tag) not in self.accounts or skip_text(text) or len(text) > 4096:
-            raise Refused("当前消息不参与记忆")
-        return dict(platform=self.platform, adapter_id=self.adapter, audience="dm", sender_tag=tag, message=text)
+    def accept_group(self, platform: str, adapter: str, group: str) -> str | None:
+        if not self.groups or self.platform != platform or self.adapter != adapter or not group.isdigit():
+            return None
+        tag = group_tag(self.key, platform, adapter, group)
+        return tag if _digest(tag) in self.groups else None
 
-    async def recall(self, tag: str, text: str) -> str:
+    def _message(self, tag: str, text: str, group: str = "") -> dict:
+        known = _digest(group) in self.groups if group else _digest(tag) in self.accounts
+        if not known or skip_text(text) or len(text) > 4096:
+            raise Refused("当前消息不参与记忆")
+        body = dict(platform=self.platform, adapter_id=self.adapter, sender_tag=tag, message=text)
+        return body | (dict(audience="group", group_tag=group) if group else dict(audience="dm"))
+
+    async def recall(self, tag: str, text: str, group: str = "") -> str:
         if self.mode not in ("recall", "both"):
             raise Refused("未开启召回")
-        result = await self._request("v1/astrbot/recall", self._message(tag, text))
+        result = await self._request("v1/astrbot/recall", self._message(tag, text, group))
         value = result.get("context")
         if not isinstance(value, str) or len(value) > 3000:
             raise Refused("跳过无效的记忆内容")
         return value
 
-    async def capture(self, tag: str, text: str, reply: str, event_id: str, conversation: str) -> None:
+    async def waiting(self, homes: list[str], busy: bool) -> tuple[str, str, str] | None:
+        """A first word the companion would like to say: its id, the words, and whose private chat it is for."""
+        known = [tag for tag in homes if _digest(tag) in self.accounts][:64]
+        body = {"adapter_id": self.adapter, "homes": known, "busy": busy}
+        note = (await self._request("v1/astrbot/outbox", body)).get("note")
+        if note is None:
+            return None
+        if not isinstance(note, dict) or not all(isinstance(note.get(k), str) and note[k] for k in ("id", "text", "to")):
+            raise Refused("请核对 Anima 与插件版本")
+        if note["to"] not in known or busy or len(note["text"]) > 400 or skip_text(note["text"]):
+            raise Refused("跳过了一句不合适的话")
+        return note["id"], note["text"], note["to"]
+
+    async def arrived(self, note: str, arrived: bool) -> None:
+        await self._request("v1/astrbot/arrived", {"adapter_id": self.adapter, "note_id": note, "arrived": arrived})
+
+    async def capture(
+        self, tag: str, text: str, reply: str, event_id: str, conversation: str, group: str = ""
+    ) -> None:
+        if _digest(tag) not in self.accounts:
+            raise Refused("当前账号不参与记录")
         if self.mode not in ("capture", "both") or skip_text(reply) or len(reply) > 8192:
             raise Refused("当前回复不参与记录")
-        body = self._message(tag, text)
+        body = self._message(tag, text, group)
         body.update(reply=reply, message_id=event_id, conversation_id=conversation)
         await self._request("v1/astrbot/capture", body)

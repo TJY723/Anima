@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Literal
 
 from anima.core import textsearch
@@ -37,7 +38,13 @@ from anima.core.services.relationships import RelationshipService
 from anima.core.services.vectors import VectorService
 
 if TYPE_CHECKING:
+    from anima.core.services.circle import CircleService
+    from anima.core.services.dates import DateService
+    from anima.core.services.life import LifeService
+    from anima.core.services.manner import MannerService
     from anima.core.services.souls import SoulService
+    from anima.core.services.together import Together
+    from anima.core.services.world import WorldService
 
 RecallMode = Literal["auto", "eco", "fast", "deep"]
 Audience = Literal["dm", "group", "public"]
@@ -94,6 +101,11 @@ class RecallService:
         souls: "SoulService | None" = None,
         people: PeopleService | None = None,
         relationships: RelationshipService | None = None,
+        world: "WorldService | None" = None,
+        dates: "DateService | None" = None,
+        life: "LifeService | None" = None,
+        manner: "MannerService | None" = None,
+        circle: "CircleService | None" = None,
     ) -> None:
         self.db = db
         self.owner_id = owner_id
@@ -109,6 +121,12 @@ class RecallService:
         self.souls = souls
         self.people = people
         self.relationships = relationships
+        self.world = world
+        self.together: Together | None = None  # Needs this service itself, so it is set afterwards.
+        self.dates = dates
+        self.life = life
+        self.manner = manner
+        self.circle = circle
 
     def recall(
         self,
@@ -128,6 +146,8 @@ class RecallService:
         rehearse: bool = False,
         local_only: bool = False,
         log_access: bool = True,
+        skip_events: frozenset[str] = frozenset(),
+        include_manner: bool = True,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         clean_q = (query or "").strip()
@@ -153,6 +173,7 @@ class RecallService:
         if self.souls and principal_id != self.owner_id and own_readable:
             try:
                 soul_info = self.souls.get_soul(principal_id, include_history=False)
+                soul_info.pop("appearance", None)
             except NotFound:
                 soul_info = None
 
@@ -290,7 +311,7 @@ class RecallService:
         if include_history and clean_q and personal:
             hist_pool_limit = max(history_limit * 3, 12) if use_deep else min(history_limit, 2)
             hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit,
-                                            local_names=local_only or not use_deep)
+                                            local_names=local_only or not use_deep, skip=skip_events)
 
         # 6. Deep mode Rerank API across memories + knowledge + history
         rerank_cfg = None if local_only else self.gateway.get_role("rerank")
@@ -353,6 +374,13 @@ class RecallService:
             hist_hits=hist_hits,
             woken_ids=woken_memory_ids,
             dormant_skipped=dormant_skipped,
+            world=self.world.for_turn(principal_id, clean_q) if self.world and personal and soul_info else "",
+            together=self.together.for_turn(principal_id, clean_q) if self.together and personal and soul_info else "",
+            dates=self.dates.for_turn(principal_id, clean_q) if self.dates and personal and soul_info else "",
+            life=self.life.for_turn(principal_id, clean_q) if self.life and personal and soul_info else "",
+            circle=self._circle(principal_id, person, clean_q, personal) if audience == "dm" and soul_info else "",
+            manner=self.manner.hint(principal_id, clean_q, audience=audience, to_owner=not other_sender)
+            if include_manner and self.manner and soul_info and mods.get("persona_facets") else "",
         )
 
         if log_access:
@@ -415,6 +443,12 @@ class RecallService:
 
     # ------------------------------------------------------------------ context compiler
 
+    def _circle(self, soul: str, person: str | None, message: str, to_owner: bool) -> str:
+        """With somebody else, what is known about them. With the owner, only who a name belongs to."""
+        if not self.circle or not person:
+            return ""
+        return self.circle.mentioned(soul, message) if to_owner else self.circle.for_turn(soul, person, message)
+
     def _compile_context(
         self,
         *,
@@ -432,13 +466,19 @@ class RecallService:
         hist_hits: list[dict[str, Any]],
         woken_ids: list[str],
         dormant_skipped: int,
+        world: str = "",
+        together: str = "",
+        dates: str = "",
+        life: str = "",
+        circle: str = "",
+        manner: str = "",
     ) -> dict[str, Any]:
         is_deep = runtime_mode == "deep"
         mods = (soul_info or {}).get("modules") or {}
         sections: list[dict[str, Any]] = []
         used = 0
 
-        def push(sec_id: str, label: str, body: str, count: int) -> None:
+        def push(sec_id: str, label: str, body: str, count: int, refs: Iterable[tuple[str, str]] = ()) -> None:
             nonlocal used
             text = body.strip()
             if not text:
@@ -446,12 +486,14 @@ class RecallService:
             rem = budget_tokens - used
             if rem <= 24:
                 return
-            block = f"## {label}\n{text}"
+            block = whole = f"## {label}\n{text}"
             tok = estimate_tokens(block)
             if tok > rem:
                 block = _truncate_to_tokens(block, rem)
                 tok = estimate_tokens(block)
-            sections.append({"id": sec_id, "label": label, "count": count, "tokens": tok, "text": block})
+            # Name only what really made it into the text: a full budget can cut the last entries.
+            sections.append({"id": sec_id, "label": label, "count": count, "tokens": tok, "text": block,
+                             "refs": [ref for ref, line in refs if whole.find(line) < len(block)]})
             used += tok
 
         if address is not None:
@@ -465,6 +507,28 @@ class RecallService:
         style = (soul_info or {}).get("persona", {}).get("speaking_style")
         if not hold_style and mods.get("persona_facets") and isinstance(style, str) and style.strip():
             push("speaking_style", "表达偏好（随语境自然调整）", style.strip()[:320], 1)
+
+        personality = (soul_info or {}).get("persona", {}).get("personality")
+        if mods.get("persona_facets") and isinstance(personality, str) and personality.strip():
+            push("personality", "你的性格", personality.strip()[:320], 1)
+
+        if manner:
+            # Set by the owner for every reply, so it gets room of its own and never pushes a memory out.
+            budget_tokens += estimate_tokens(manner) + 12
+            push("manner", "你怎么说话（对方当下的明确要求优先）", manner, manner.count("\n") + 1)
+
+        if dates:
+            push("dates", "对方记下的日子（合适时自然提起，不必播报）", dates, dates.count("\n"))
+
+        # Their own life among themselves, kept apart from everything known about the owner.
+        if world:
+            push("world", "小世界里的往事", world, world.count("\n"))
+        if together:
+            push("together", "大家一起聊过的话", together, together.count("\n"))
+        if circle:
+            push("circle", "你认识的人", circle, circle.count("\n") + 1)
+        if life:
+            push("life", "你今天的生活（想象）", life, life.count("\n"))
 
         # 1. Soul Affect & Impression (only if module enabled, strictly isolated!)
         if soul_info:
@@ -530,13 +594,13 @@ class RecallService:
                     tags.append(m["source_platform"])
                 prefix = f"[{' · '.join(tags)}] " if tags else ""
                 lines.append(f"- {prefix}{m['content']}")
-            push("vivid_memories", "鲜活与铭刻记忆", "\n".join(lines), len(lines))
+            push("vivid_memories", "鲜活与铭刻记忆", "\n".join(lines), len(lines), zip([m["id"] for m in normal_mems], lines, strict=False))
 
         # 3. Woken Dormant Memories (Deep Thinking exclusive!)
         woken_mems = [m for m in mem_hits if m.get("woken_from_dormant")]
         if is_deep and woken_mems:
             lines = [f"- [深度唤醒 · {m.get('project_title') or '记忆'}] {m['content']}" for m in woken_mems[:6]]
-            push("woken_memories", "重新唤醒的沉睡记忆", "\n".join(lines), len(lines))
+            push("woken_memories", "重新唤醒的沉睡记忆", "\n".join(lines), len(lines), zip([m["id"] for m in woken_mems], lines, strict=False))
 
         # 4. Optional Authorized Personal Card (only if user explicitly granted)
         if summaries.get("global", {}).get("summary") and (is_deep or not normal_mems):
@@ -550,7 +614,7 @@ class RecallService:
             for k in kb_hits[:max_kb]:
                 excerpt = k["content"] if is_deep else k["content"][:110]
                 lines.append(f"- 《{k['document_title']}》：{excerpt}")
-            push("knowledge", "授权知识库参考", "\n".join(lines), len(lines))
+            push("knowledge", "授权知识库参考", "\n".join(lines), len(lines), zip([k["id"] for k in kb_hits], lines, strict=False))
 
         # 6. Cross-group / Cross-platform Raw History (Deep Thinking prioritized)
         if hist_hits and is_deep:
@@ -558,7 +622,7 @@ class RecallService:
             for h in hist_hits[:4]:
                 ch_tag = h.get("channel_label") or h.get("source_platform") or "历史对话"
                 lines.append(f"[{ch_tag} · {h['session_title']}]\n{h['snippet']}")
-            push("history", "跨群/跨平台历史原文回溯", "\n\n".join(lines), len(lines))
+            push("history", "跨群/跨平台历史原文回溯", "\n\n".join(lines), len(lines), zip([h["event_id"] for h in hist_hits], lines, strict=False))
 
         full_text = "\n\n".join(s["text"] for s in sections)
         return {
@@ -691,7 +755,7 @@ class RecallService:
         return merged[:limit]
 
     def search_history(self, principal_id: str, query: str, *, limit: int = 5,
-                       local_names: bool = True) -> list[dict[str, Any]]:
+                       local_names: bool = True, skip: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
         """Permission-scoped cross-group / cross-platform search over ``raw_events_fts`` with ±1 turn context."""
         # Filter on the joined session itself. Building one SQL parameter per session
         # eventually exceeded SQLite's variable limit on long-lived libraries.
@@ -727,6 +791,8 @@ class RecallService:
 
         scored: list[dict[str, Any]] = []
         for row in candidates.values():
+            if row["id"] in skip:
+                continue
             lex = textsearch.overlap_score(query, row["content"])
             if lex <= 0:
                 continue

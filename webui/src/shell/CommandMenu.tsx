@@ -5,7 +5,7 @@ import { SoulAvatar } from "../components/SoulAvatar";
 import { matchProject, personalMemories } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 import { useApp } from "../store";
-import { EXTRAS, PLACES } from "./places";
+import { EVERYWHERE } from "./places";
 
 export default function CommandMenu() {
   const { cmd, setCmd, go, mems, souls, setPeek, currentSoul, overview, route } = useApp();
@@ -52,11 +52,11 @@ export default function CommandMenu() {
       </CommandGroup>
       <CommandGroup heading="伙伴">
         {souls.map(s => <CommandItem key={s.id} value={"伙伴 角色 助手 " + s.name} onSelect={() => pick(() => go("me/" + s.id))}>
-          <SoulAvatar name={s.name} size={22}/>{s.name}
+          <SoulAvatar id={s.id} name={s.name} size={22}/>{s.name}
         </CommandItem>)}
       </CommandGroup>
       <CommandGroup heading="页面">
-        {[...PLACES, ...EXTRAS].map(p => <CommandItem key={p.key} value={"页面 " + p.label} keywords={p.words}
+        {EVERYWHERE.map(p => <CommandItem key={p.key} value={"页面 " + p.label} keywords={p.words}
           onSelect={() => pick(() => go(p.key))}>{p.icon}{p.label}</CommandItem>)}
       </CommandGroup>
       {!query && notes}

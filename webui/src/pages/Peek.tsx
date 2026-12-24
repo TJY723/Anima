@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, CircleDot, Clock, Eye, FileText, Hash, History, Layers, Lock, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
+import { Check, CircleDot, Clock, Eye, FileText, Gem, Hash, History, Layers, Lock, RotateCcw, Send, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Memory } from "../api";
+import { LevelPick, levelWords } from "../companion/LevelPick";
+import { levelOf } from "../lib/time";
 import { applyBatch, offerUndo } from "./MemoryTools";
 import { useApp } from "../store";
 import { Callout, ErrorNote, Loading, NsTag, Tag, useAction } from "../bits";
@@ -107,7 +109,7 @@ function PeekBody({ id }: { id: string }) {
     <div className="px-6 pb-16 pt-12 sm:px-10">
       {guess && (
         <Callout tone="yellow" className="mb-5" icon={<Sparkles className="size-4" />}>
-          这条是{EPISTEMIC[m.epistemic]}，还没经你确认。确认前不能设为常驻。
+          这条是{EPISTEMIC[m.epistemic]}，还没经你确认。确认前不能铭刻。
           <div className="mt-2"><Button size="sm" disabled={act.busy} onClick={() => void patch({ epistemic: "user_confirmed" }, "你确认属实", "已确认")}><Check />确认属实</Button></div>
         </Callout>
       )}
@@ -159,10 +161,7 @@ function PeekBody({ id }: { id: string }) {
             className="h-7 rounded-md border bg-background px-2 text-[13.5px]" />
           {!m.occurred_at && <span className="ml-2 text-[12.5px] text-faint">未填写，按记录时间显示</span>}
         </Prop>
-        <Prop icon={<Pin />} label="常驻">
-          <label className="flex items-center gap-2"><Switch aria-label="常驻" checked={!!m.pinned} disabled={act.busy || (guess && !m.pinned)} onCheckedChange={(v) => void patch({ pinned: v }, v ? "设为常驻" : "取消常驻")} />
-            <span className="text-[12.5px] text-faint">{guess && !m.pinned ? "未经确认的推断不能常驻" : "常驻会优先召回，仍受权限和对话场合限制"}</span></label>
-        </Prop>
+        <Prop icon={<Gem />} label="记在哪一层"><LevelPick memory={m} busy={act.busy} change={tier => void patch({ tier }, levelWords(tier))}/></Prop>
         <Prop icon={<Lock />} label="锁定">
           <label className="flex items-center gap-2"><Switch aria-label="锁定" checked={!!m.locked} disabled={act.busy} onCheckedChange={(v) => void lock(v)} /><span className="text-[12.5px] text-faint">锁定后，自动整理不能修改它；你仍然可以改</span></label>
         </Prop>
@@ -219,7 +218,7 @@ function PeekBody({ id }: { id: string }) {
                 <span className="text-muted-foreground">{fmtTime(h.created_at)} · {h.author_kind === "automation" ? "自动整理" : "你"}{h.reason ? ` · ${h.reason}` : ""}</span>
                 {h.version === m.current_version ? <span className="ml-auto text-[12px] text-faint">当前</span> : (
                   <Button size="sm" variant="ghost" className="ml-auto h-7" disabled={act.busy}
-                    onClick={() => void patch({ content: h.snapshot.content, kind: h.snapshot.kind, epistemic: h.snapshot.epistemic, temporal: h.snapshot.temporal, importance: h.snapshot.importance, pinned: !!h.snapshot.pinned },
+                    onClick={() => void patch({ content: h.snapshot.content, kind: h.snapshot.kind, epistemic: h.snapshot.epistemic, temporal: h.snapshot.temporal, importance: h.snapshot.importance, pinned: !!h.snapshot.pinned, tier: h.snapshot.pinned ? "core" : h.snapshot.tier ?? null },
                       `恢复到 v${h.version}`, `已把 v${h.version} 的内容存为 v${m.current_version + 1}`)}><RotateCcw />恢复这一版</Button>
                 )}
               </div>
@@ -306,7 +305,7 @@ export function NewMemory() {
           <div className={row}><span className={lab}>发生日期</span>
             <input type="date" value={f.occurred_at} onChange={(e) => setF({ ...f, occurred_at: e.target.value })} aria-label="发生日期（可不填）" className="h-8 w-fit rounded-md border bg-background px-2 text-[13.5px]" />
           </div>
-          <label className={cn("flex items-center gap-2 text-[13.5px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />常驻：每次对话都带上{!canPin && "（未经确认的推断不能常驻）"}</label>
+          <label className={cn("flex items-center gap-2 text-[13.5px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />铭刻：永远不会淡忘，聊天时最先想起{!canPin && "（未经确认的推断不能铭刻）"}</label>
           <ErrorNote error={act.error} />
           <div className="mt-1 flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCreating(false)}>取消</Button>
@@ -324,7 +323,7 @@ export const MemTags = ({ m }: { m: Memory }) => (
     <Tag>{kindLabel(m.kind)}</Tag>
     {GUESS.has(m.epistemic) && <Tag color="yellow">{EPISTEMIC[m.epistemic]}</Tag>}
     {m.temporal === "expired" && <Tag>已过期</Tag>}
-    {!!m.pinned && <Tag color="blue">常驻</Tag>}
+    {levelOf(m) === "core" && <Tag color="brown">铭刻</Tag>}
     {!!m.locked && <Lock className="size-3.5 text-faint" aria-label="已锁定" />}
   </>
 );

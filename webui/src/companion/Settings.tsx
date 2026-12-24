@@ -6,6 +6,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { api, type Audience, type SoulProfile } from "../api";
 import { Block, ErrorNote } from "../bits";
+import { LookPicker } from "../components/LookPicker";
+import { hangPortrait } from "../lib/avatar";
+import type { Appearance } from "../lib/look";
 import { clarityStateOf, platformLabel } from "../labels";
 import SoulPackage from "../pages/SoulPackage";
 import { useApp } from "../store";
@@ -22,15 +25,22 @@ export default function Settings({ companion }: { companion: Companion }) {
   const { moduleSpecs } = useApp();
   const file = useSoulFile();
   const names = new Map(moduleSpecs.modules.map(m => [m.id, m.label]));
+  // Four everyday plans make an even grid. The one for developers waits below.
+  const [everyday, technical] = [false, true].map(app => moduleSpecs.presets.filter(p => (p.id === "app_backend") === app));
+  const plans = (list: typeof everyday) => list.map(p => <button key={p.id} aria-pressed={soul.preset === p.id} disabled={busy}
+    onClick={() => void change(() => api.patch<SoulProfile>(path + "/modules", { preset: p.id }), `已切换为「${p.label}」`)}>
+    <strong>{p.label}{soul.preset === p.id && <Check/>}</strong><span>{p.tagline}</span>
+  </button>);
   return <div className="split">
     <div>
+      <Dress {...companion}/>
       <Block title="记忆与权限">
         <label className="switch-line"><span>可读「关于我」<small>让 TA 知道你写在「关于我」里的基本情况。关闭后立即看不到。</small></span>
           <Switch checked={soul.share_global} disabled={busy} onCheckedChange={share => void change(
             () => api.patch<SoulProfile>(path, { share_global: share }),
             share ? `已允许「${soul.name}」读取「关于我」` : `已收回「${soul.name}」对「关于我」的读取权`)}/>
         </label>
-        <div className="choices" role="group" aria-label="回忆方式">
+        <div className="choices pairs" role="group" aria-label="回忆方式">
           {(["eco", "deep"] as const).map(m => {
             const { label, hint, Icon } = modes[m];
             return <button key={m} aria-pressed={soul.default_mode === m} disabled={busy} onClick={() => {
@@ -42,14 +52,10 @@ export default function Settings({ companion }: { companion: Companion }) {
       {soul.modules.forgetting && <Fading {...companion}/>}
       <Channels {...companion}/>
       <Block title="使用方式" hint="先选一种方案，再按需要单独开关。关闭的功能不会出现在页面上，也不产生模型费用。">
-        <div className="choices plans" role="group" aria-label="使用方案">
-          {moduleSpecs.presets.map(p => <button key={p.id} aria-pressed={soul.preset === p.id} disabled={busy}
-            onClick={() => void change(() => api.patch<SoulProfile>(path + "/modules", { preset: p.id }), `已切换为「${p.label}」`)}>
-            <strong>{p.label}{soul.preset === p.id && <Check/>}</strong><span>{p.tagline}</span>
-          </button>)}
-        </div>
-        <details className="more">
-          <summary>单独开关功能</summary>
+        <div className="choices pairs" role="group" aria-label="使用方案">{plans(everyday)}</div>
+        <details className="more" open={soul.preset === "app_backend" || undefined}>
+          <summary>单独开关功能和开发者接入</summary>
+          <div className="choices" role="group" aria-label="开发者接入">{plans(technical)}</div>
           {moduleSpecs.modules.map(m => <label key={m.id} className="switch-line">
             <span>{m.label}<small>{m.description}{m.depends_on.length > 0 && "需要先开启" + m.depends_on.map(d => "「" + (names.get(d) ?? d) + "」").join("、") + "。"}</small></span>
             <Switch checked={!!soul.modules[m.id]} disabled={!m.toggleable || busy}
@@ -68,6 +74,22 @@ export default function Settings({ companion }: { companion: Companion }) {
       </Block>
     </aside>
   </div>;
+}
+
+/* How the companion looks. A choice shows here at once and everywhere else as soon as it is saved. */
+function Dress({ soul, path, busy, change }: Companion) {
+  const [draft, wear] = useState<Partial<Appearance>>({});
+  const value = { ...soul.appearance, ...draft };
+  return <Block id="partner-look" title="TA 的样子">
+    <LookPicker id={soul.id} name={soul.name} value={value} busy={busy} onChange={async next => {
+      wear(d => ({ ...d, ...next }));
+      await change(() => api.patch<SoulProfile>(path, { appearance: next }), "已换上新样子");
+      wear({});
+    }} onPicture={picture => void change(async () => {
+      await (picture ? hangPortrait(soul.id, picture.portrait) : api.del(path + "/portrait"));
+      return api.patch<SoulProfile>(path, { appearance: { avatar: picture?.avatar ?? null } });
+    }, picture ? "已挂上新肖像" : "已移除肖像")}/>
+  </Block>;
 }
 
 /* Clarity belongs to forgetting: how much is fresh, and what is about to slip away. */

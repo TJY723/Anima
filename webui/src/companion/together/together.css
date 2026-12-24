@@ -1,0 +1,68 @@
+/* Everyone's words stand on the page like in a private chat. A small face in front says whose they are. */
+.together .chat-log { gap: 22px; }
+.together article[data-by=me] { margin-top: 8px; }
+.together article[data-by=ta] + article[data-by=ta] { margin-top: -8px; }
+/* Two words at the end of the tabs need their own room. */
+.frame-bar:has(+ .together .table-line, + .together .hearth) .frame-tabs { padding-right: calc(var(--gutter) + 96px); }
+.table-line { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
+.table-line > .soul-avatar { margin-top: 2px; }
+.table-line small { font-size: 13px; color: var(--muted-foreground); }
+.table-line .told { margin-top: 2px; }
+.table-line[data-new] .told { text-wrap: wrap; }
+.table-line footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-left: -7px; font-size: 13px; color: var(--faint); }
+.table-memory { min-height: 30px; padding-left: 7px; text-align: left; }
+.table-memory:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.line-tools { display: inline-flex; opacity: 0; transition: opacity .15s; }
+.line-tools button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; }
+.line-tools button:hover { background: var(--hover); color: var(--foreground); }
+.line-tools svg { width: 14px; height: 14px; }
+.table-line:is(:hover, :focus-within) .line-tools, .line-tools:has([data-phase]) { opacity: 1; }
+@media (pointer: coarse) { .line-tools { opacity: 1; } .line-tools button { width: 36px; height: 36px; } }
+
+/* The flames sit together above the field. Whoever speaks burns higher, a chosen one is underlined. */
+.hearth { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 66px; padding-bottom: 6px; }
+.hearth > div { display: flex; gap: 2px; margin-left: -8px; }
+.hearth > p { font-size: 13.5px; color: var(--muted-foreground); text-align: right; }
+.seat { position: relative; display: grid; grid-template-rows: 42px auto; justify-items: center; align-items: end; gap: 2px; width: 66px; padding: 2px 4px 5px; border-radius: 12px; font-size: 13px; color: var(--muted-foreground); transition: background .15s, color .15s, opacity .3s; }
+.seat > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .presence-flame { width: 40px; transition: width .4s cubic-bezier(.22, 1, .36, 1); }
+.seat .soul-avatar { align-self: center; }
+.seat:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
+.seat[aria-pressed=true] { color: var(--foreground); font-weight: 600; background: var(--accent); }
+.seat[data-state=thinking], .seat[data-state=speaking] { color: var(--foreground); }
+.seat[data-state=speaking] .presence-flame { width: 48px; }
+.seat[data-state=quiet] { opacity: .6; }
+.hearth[data-large] { flex-direction: column; justify-content: center; gap: 10px; padding-bottom: 22px; }
+.hearth[data-large] > div { flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; }
+.hearth[data-large] .seat { grid-template-rows: 104px auto; width: 128px; padding-bottom: 8px; font: 400 16px/1.6 var(--font-serif); }
+.hearth[data-large] .presence-flame { width: 108px; }
+.go-on[data-slot=button] { height: 36px; border-radius: 12px; }
+
+.table-faces { display: flex; }
+.table-faces .soul-avatar + .soul-avatar { margin-left: -12px; box-shadow: 0 0 0 3px var(--background); }
+.table-new { display: grid; gap: 30px; max-width: 640px; }
+.guests { display: grid; gap: 16px; }
+.guests > [data-slot=button] { justify-self: start; }
+.guest-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+.guest-list button { position: relative; display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 18px 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); transition: border-color .15s, box-shadow .15s, transform .2s; }
+.guest-list button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--lift); }
+.guest-list button[aria-pressed=true] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.guest-list button:disabled { opacity: .45; }
+.guest-list strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 16px var(--font-serif); }
+.guest-list svg { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; color: var(--primary); }
+.table-rules { display: grid; gap: 8px; padding-top: 22px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.75; color: var(--muted-foreground); }
+.table-rules li { text-wrap: pretty; }
+.table-end { justify-self: start; color: var(--muted-foreground); }
+.table-end svg { width: 14px; height: 14px; }
+
+@media (max-width: 560px) {
+  .table-line { grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
+  .table-line > .soul-avatar { --size: 28px !important; }
+  .hearth { min-height: 60px; }
+  .hearth > p { font-size: 13px; }
+  .seat { width: 58px; }
+  .hearth[data-large] .seat { grid-template-rows: 84px auto; width: 88px; }
+  .hearth[data-large] .presence-flame { width: 84px; }
+  .together .chat-terms { font-size: 12.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .seat .presence-flame, .guest-list button { transition: none; } .guest-list button:hover:not(:disabled) { transform: none; } }

@@ -57,7 +57,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "recall_memory",
-        "description": "按当前灵魂的授权范围联合检索「心境印象 + 记忆 + 授权知识库 + 跨群/跨平台历史原文」，并返回可直接注入的编译上下文。支持 mode='eco'（节能模式/快速回答，短上下文，不唤醒沉睡记忆）和 mode='deep'（深度思考模式/精准回答，长上下文，唤醒沉睡记忆 + 语义向量 + 重排）。",
+        "description": "查找用户本人的长期记忆。用户问起自己、过往约定，或说「你记得吗」「查一下我的记忆」时先用它，应用自带的记忆不能代替。按当前灵魂的授权范围联合检索「心境印象 + 记忆 + 授权知识库 + 跨群/跨平台历史原文」，并返回可直接注入的编译上下文。支持 mode='eco'（节能模式/快速回答，短上下文，不唤醒沉睡记忆）和 mode='deep'（深度思考模式/精准回答，长上下文，唤醒沉睡记忆 + 语义向量 + 重排）。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -136,6 +136,13 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+# Clients ask before every call to a tool that says nothing about itself. Looking something up here changes nothing,
+# and saving only adds. Changing a project task replaces what was there, so that one may still need a yes.
+_LOOKS = {"list_projects", "get_project", "get_profile_summary", "recall_memory", "list_subjects"}
+_REPLACES = {"update_project_task"}
+for _tool in TOOLS:
+    _tool["annotations"] = {"readOnlyHint": _tool["name"] in _LOOKS, "destructiveHint": _tool["name"] in _REPLACES, "openWorldHint": False}
+
 
 class McpDispatcher:
     """Stateless JSON-RPC 2.0 dispatcher over a ``Anima`` instance."""
@@ -181,9 +188,12 @@ class McpDispatcher:
                         "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False}},
                         "serverInfo": {"name": "Anima", "version": anima.__version__},
                         "instructions": (
-                            f"已作为「{ident['name']}」连接Anima。"
+                            f"已作为「{ident['name']}」连接 Anima，它保存用户自己管理、多个应用共用的长期记忆。"
+                            + ("你在这里就是这个伙伴，新对话先用 get_profile_summary 取得自己的性格和近况。"
+                               if self._self_view(ident["principal_id"]) else "") +
                             "接手项目时用 list_projects 和 get_project 读取最新交接，工作后用 update_project_task 写回进度，需专属应用令牌。"
-                            "需要了解用户背景时调用 get_profile_summary 或 recall_memory；"
+                            "用户问起自己、过往约定，或说「你记得吗」时，先调用 recall_memory 再回答，应用自带的记忆不能代替。"
+                            "没有查过，不要说没有记录。需要了解用户背景时调用 get_profile_summary；"
                             "对话中出现值得长期保留的事实、偏好或约定时调用 remember 实时写入。"
                         ),
                     },
@@ -261,6 +271,23 @@ class McpDispatcher:
                 "error": {"code": -32603, "message": "处理请求失败，请检查参数或服务状态。"},
             }, session_id
 
+    def _self_view(self, pid: str) -> dict[str, Any]:
+        """Who the client is when it is connected as a companion."""
+        if not self.jr.db.query_one("SELECT 1 FROM characters WHERE id=?", (pid,)) \
+                or not self.jr.permissions.may_use_personal_space(pid):
+            return {}
+        soul = self.jr.souls.get_soul(pid, include_history=False)
+        me: dict[str, Any] = {"name": soul["name"]}
+        if soul["modules"].get("persona_facets"):
+            card = self.jr.characters.get(pid)["persona"]
+            me |= {k: card[k][:400] for k in ("personality", "speaking_style", "background")
+                   if isinstance(card.get(k), str) and card[k].strip()}
+            if manner := self.jr.manner.hint(pid, "", audience="dm", to_owner=True):
+                me["how_you_talk"] = manner
+        if soul["modules"].get("affect"):
+            me["mood"] = soul["affect"]["mood"]
+        return me
+
     def _own_digest(self, pid: str) -> dict[str, Any]:
         if not self.jr.permissions.may_use_personal_space(pid):
             return {}
@@ -295,6 +322,8 @@ class McpDispatcher:
 
         if name == "get_profile_summary":
             out: dict[str, Any] = {"as_agent": ident["name"], "platform": plat}
+            if me := self._self_view(pid):
+                out["you_are"] = me
             if self.jr.permissions.can(pid, self.jr.global_namespace_id, "read"):
                 out["about_me"] = self.jr.digests.refresh("global", "global", use_llm=False)
             out["own_memories"] = self._own_digest(pid)

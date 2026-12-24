@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.services.agents import AgentCategory, AgentService
-from anima.core.services.client_config import edit_client, entry_hash, read_client
+from anima.core.services.client_config import edit_client, edit_guide, entry_hash, guide_text, has_guide, read_client
 from anima.core.services.digest import DigestService
 from anima.core.services.permissions import PermissionService
 
@@ -106,8 +106,11 @@ class VesselService:
         cursor_cfg = home / ".cursor" / "mcp.json"
         cursor_found = cursor_cfg.is_file() or (home / ".cursor").is_dir()
 
-        agy_cfg = home / ".gemini" / "antigravity" / "mcp_config.json"
-        agy_found = agy_cfg.is_file() or (home / ".gemini" / "antigravity").is_dir()
+        # Antigravity moved its settings to ~/.gemini/config. Older versions still read the folder of the app itself.
+        agy_dir = home / ".gemini" / "antigravity"
+        agy_new = home / ".gemini" / "config"
+        agy_cfg = (agy_new if agy_new.is_dir() else agy_dir) / "mcp_config.json"
+        agy_found = agy_cfg.is_file() or agy_dir.is_dir()
 
         astr_found, astr_cfg = _find_astrbot_mcp(home) if self._scan_drives else (False, None)
         if not astr_found:
@@ -204,6 +207,16 @@ class VesselService:
             },
         ]
 
+    def _guide_path(self, vid: str) -> Path | None:
+        """The instruction file each client reads in every project. Cursor keeps its own inside the app."""
+        if vid == "codex":
+            override = self._codex / "AGENTS.override.md"
+            return override if override.is_file() else self._codex / "AGENTS.md"
+        return {
+            "claude-code": self._home / ".claude" / "CLAUDE.md",
+            "antigravity": self._home / ".gemini" / "GEMINI.md",
+        }.get(vid)
+
     def _connection(self, vid: str, entry: dict | None) -> str:
         if entry is None:
             return "missing"
@@ -251,8 +264,18 @@ class VesselService:
                     state = self._connection(vid, entry)
                 except PolicyViolation:
                     state = "custom"
+            guide = self._guide_path(vid)
+            who = self.db.query_one(
+                "SELECT p.id,p.display_name AS name FROM managed_connections m JOIN app_tokens t ON t.id=m.token_id"
+                " JOIN principals p ON p.id=t.principal_id AND p.kind='character'"
+                " WHERE m.client_id=? AND t.revoked_at IS NULL", (vid,),
+            )
+            if who and state == "ready":
+                archived = False  # The connection belongs to a companion, not to the app's own identity.
             out.append({
-                **spec, "infused": state == "ready" and not archived, "connection": state,
+                **spec, "guide_path": str(guide or ""), "guided": bool(guide and has_guide(guide)),
+                "soul": dict(who) if who else None,
+                "infused": state == "ready" and not archived, "connection": state,
                 "archived": archived,
                 "agent_id": ag["id"] if ag else None,
                 "memory_count": ag["memory_count"] if ag else 0,
@@ -284,7 +307,9 @@ class VesselService:
 
     def infuse(self, vessel_id: str, *, server_url: str = "http://127.0.0.1:8730",
                token: str = "", config_path_override: str | None = None,
-               share_global: bool | None = None) -> dict[str, Any]:
+               share_global: bool | None = None, soul_id: str | None = None,
+               guide: bool = False) -> dict[str, Any]:
+        """Connect a client as itself, or as one companion that then shares its memories with it."""
         with self._config_lock:
             spec, path = self._target(vessel_id, config_path_override)
             url = server_url.rstrip("/")
@@ -302,14 +327,24 @@ class VesselService:
             except ValueError as exc:
                 raise PolicyViolation("请使用本机服务地址。远程连接需 HTTPS 和该服务器的专属令牌，远程 Codex 请手动配置。") from exc
 
+            soul = None
+            if soul_id:
+                if not local or vessel_id == "astrbot":
+                    raise PolicyViolation("这个应用不能以伙伴的身份自动连接。")
+                soul = self.db.query_one("SELECT id,display_name AS name FROM principals WHERE id=? AND kind='character'"
+                                         " AND archived_at IS NULL", (soul_id,))
+                if not soul:
+                    raise NotFound("未找到这个伙伴")
+
             before = self._read_managed(vessel_id, path)
             # Hold verification until the new grants and the configuration agree.
             # A failed write rolls back creation, rotation and grant changes.
             with self.db.tx():
                 category: AgentCategory = spec["category"]
-                ag = self.agents.ensure(vessel_id, name=spec["name"], platform=spec["platform"],
-                                        category=category, description=spec["description"], share_global=False)
-                issued = self.agents.issue_token(ag["id"], label=f"{spec['name']} · 本机自动连接") if local else None
+                ag = None if soul else self.agents.ensure(
+                    vessel_id, name=spec["name"], platform=spec["platform"],
+                    category=category, description=spec["description"], share_global=False)
+                issued = self.agents.issue_token(soul["id"] if soul else ag["id"], label=f"{spec['name']} · 本机自动连接") if local else None
                 credential = issued["token"] if issued else token.strip()
                 endpoint = f"{url}/mcp"
                 if local:
@@ -323,12 +358,25 @@ class VesselService:
                 if vessel_id == "claude-code":
                     entry["type"] = "http"
                 self._replace_connection(vessel_id, entry, issued["id"] if issued else None)
-                if share_global is not None and (ag["share_global"] != share_global or ag["can_write_global"]):
+                if ag and share_global is not None and (ag["share_global"] != share_global or ag["can_write_global"]):
                     self.agents.update(ag["id"], share_global=share_global, can_write_global=False)
                 _, backup = edit_client(path, entry, codex=vessel_id == "codex", before=before)
+            guided, note = self._guide(vessel_id, guide_text(soul["name"] if soul else "") if guide else None)
             return {"vessel_id": vessel_id, "name": spec["name"], "infused": True,
-                    "config_path": str(path), "backup_path": backup, "agent": self.agents.get(ag["id"]),
+                    "config_path": str(path), "backup_path": backup, "agent": self.agents.get(ag["id"]) if ag else None,
+                    "soul": dict(soul) if soul else None, "guided": guided, "guide_note": note,
                     "entry": {"url": endpoint}}
+
+    def _guide(self, vid: str, text: str | None) -> tuple[bool, str]:
+        """The connection is already saved. A problem with the instruction file is reported, not fatal."""
+        path = self._guide_path(vid)
+        if not path:
+            return False, ""
+        try:
+            edit_guide(path, text)
+            return text is not None, ""
+        except PolicyViolation as exc:
+            return has_guide(path), str(exc)
 
     def uninfuse(self, vessel_id: str, *, config_path_override: str | None = None) -> dict[str, Any]:
         with self._config_lock:
@@ -337,8 +385,9 @@ class VesselService:
             with self.db.tx():
                 self._replace_connection(vessel_id, None)
                 removed, backup = edit_client(path, None, codex=vessel_id == "codex", before=before)
+            _, note = self._guide(vessel_id, None)
             return {"vessel_id": vessel_id, "removed": removed, "config_path": str(path),
-                    "backup_path": backup}
+                    "backup_path": backup, "guide_note": note}
 
     # ------------------------------------------------------------------ Soul Capsule (for Web AI)
 
@@ -376,7 +425,7 @@ class VesselService:
                 header = section
                 if ns == self.global_namespace_id:
                     pinned = sum(bool(m["pinned"]) for m in rows)
-                    header += f"（{len(rows)} 条，其中 {pinned} 条常驻）"
+                    header += f"（{len(rows)} 条，其中 {pinned} 条铭刻）"
                 lines.append(f"## {header}")
                 for m in rows:
                     tag = {"planned": "（计划中）", "ongoing": "（进行中）"}.get(m["temporal"], "")

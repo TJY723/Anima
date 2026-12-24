@@ -253,6 +253,9 @@ class DshLinks:
                     lines.append("私聊称呼：" + name)
                 if hint.text:
                     lines.append(hint.text[:1100])
+                if modules.get("persona_facets") and (
+                        manner := a.manner.hint(soul, body.message, audience="dm", to_owner=True, limit=400)):
+                    lines.append("怎么说话：" + manner)
 
             if self._bound(link):
                 view = self._snapshot(link)

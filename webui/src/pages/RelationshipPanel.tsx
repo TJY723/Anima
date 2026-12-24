@@ -37,11 +37,16 @@ export type Correction = Partial<Overrides> & {
   disposition?: Disposition; reading?: { id: string; kind: string };
   insight_id?: string; meaning?: string; voice?: Voice; muted?: string[]; paused?: boolean; source_id?: string; excluded?: boolean };
 
+// The last reading of each pair, so coming back shows it at once while a fresh one is on its way.
+const readings = new Map<string, Relationship>();
+addEventListener("anima-lock", () => readings.clear());
+
 export function PairMemory({ person, soul, path, chat, featured }: { person: string; soul: string; path: string; featured?: boolean | "archive"; chat?: () => void }) {
   const { overview, reload } = useApp();
   // A saved turn in the embedded chat refreshes the overview before the next polling tick.
   const homeSnapshot = featured === true ? overview : undefined;
-  const [data, setData] = useState<Relationship>();
+  const [data, keep] = useState(() => readings.get(path));
+  const setData = useCallback((next: Relationship) => { readings.set(path, next); keep(next); }, [path]);
   const [problem, setProblem] = useState("");
   const sequence = useRef(0);
   const act = useAction();
@@ -51,7 +56,7 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
       const result = await api.get<Relationship>(path);
       if (seq === sequence.current) { setData(result); setProblem(""); }
     } catch (e) { if (seq === sequence.current) setProblem((e as Error).message); }
-  }, [path]);
+  }, [path, setData]);
   useEffect(() => {
     if (act.busy) return;
     void load();
@@ -95,12 +100,13 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
   const [voice, setVoice] = useState(false);
   const [journal, setJournal] = useState<{ moment?: string }>();
   const openJournal = () => { clearError(); setJournal({}); };
-  const speak = () => { clearError(); setVoice(true); };
+  // Towards the owner everything about talking has a page of its own. A friend only has these few settings.
+  const speak = () => { clearError(); if (featured || chat) go("workbench/" + path.split("/").pop() + "/voice"); else setVoice(true); };
   const change = (key: Key, value: string | null) => {
     if (draft) setDraft({ ...draft, values: { ...draft.values, [key]: value } });
   };
   const evidence = <div className="space-y-3 py-4 text-sm">
-        <p className="leading-6 text-muted-foreground">本地规则参考最近 60 条可用私聊。相同线索至少出现两次，口头习惯至少出现三次。判断有偏差时可以忽略整条原话。它也会退出心境判断，原对话会保留。</p>
+        <p className="leading-6 text-muted-foreground">本地规则参考最近 60 条可用私聊。相同线索至少出现两次，口头习惯至少出现三次。判断有偏差时可以忽略整条原话。忽略后也不再影响心境判断，原对话会保留。</p>
         {data.evidence.map(item => <div key={item.id} className="border-l-2 border-primary/30 pl-3">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs text-muted-foreground">{item.label} · {PLATFORM[item.platform] ?? item.platform} · {item.time_estimated ? "原文无日期" : fmtTime(item.at)}</span>
@@ -136,7 +142,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
           {evidence}
           <ErrorNote error={error} />
           <div className="flex flex-wrap justify-between gap-2">
-            {chat && <Button variant="outline" onClick={chat}>去试聊</Button>}
+            {chat && <Button variant="outline" onClick={chat}>和 TA 聊聊</Button>}
             <Button variant="outline" disabled={busy} onClick={() => void save({ paused: !data.paused }, data.revision)}>
               {data.paused ? <><CirclePlay />继续学习</> : <><CirclePause />暂停学习</>}
             </Button>
@@ -144,7 +150,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
         </DialogContent>
       </Dialog>
     </> : <>
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl bg-linear-to-r from-primary/10 to-transparent px-5 py-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3">
       <div className="min-w-0">
         <h3 className="break-all font-semibold">{soul} 眼中的{chat ? "我" : person}</h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -159,8 +165,8 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
     <div className="divide-y px-5">
       <FeelingSummary compact state={data.feelings} open={openJournal}/>
       {data.messages === 0 && !data.paused && <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm leading-6 text-muted-foreground">
-        {chat ? <><span>私聊时打开「保存本次对话」，就能从相处中慢慢了解你。</span>
-          <Button size="sm" variant="outline" onClick={chat}>去试聊</Button></>
+        {chat ? <><span>和 TA 私聊几次，就会从相处中慢慢了解你。</span>
+          <Button size="sm" variant="outline" onClick={chat}>和 TA 聊聊</Button></>
           : "绑定账号后，需要聊天应用同步带身份和场合的私聊。这里不会主动读取聊天记录。"}
       </div>}
       {data.paused && <p className="py-3 text-sm text-muted-foreground">暂停期间不会补学。已授权的应用仍能保存消息和明确要求记住的内容。</p>}
@@ -186,7 +192,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
           <History />{sources ? "收起依据" : "为什么这样想"}
         </Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={speak}><Waves />说话方式</Button>
-        {chat && data.messages > 0 && <Button variant="ghost" size="sm" onClick={chat}>去试聊</Button>}
+        {chat && data.messages > 0 && <Button variant="ghost" size="sm" onClick={chat}>和 TA 聊聊</Button>}
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void save({ paused: !data.paused }, data.revision)}>
           {data.paused ? <><CirclePlay />继续学习</> : <><CirclePause />暂停学习</>}
         </Button>
@@ -277,7 +283,7 @@ function Impression({ data, soul, edit, inspect, chat, busy, compact, speak, jou
         <button disabled={busy} onClick={edit}><PencilLine />修正印象</button>
         <button disabled={busy} onClick={speak}><Waves />说话方式</button>
         {!compact && current && state.enabled && <button aria-pressed={showQuotes} onClick={() => setShowQuotes(!showQuotes)}>{showQuotes ? "此刻心境" : "我的原话"}</button>}
-        {chat && !current && <button onClick={chat}>去试聊</button>}
+        {chat && !current && <button onClick={chat}>和 TA 聊聊</button>}
       </div>
     </div>
     {!compact && state.enabled && !(showQuotes && current) && <aside className="soul-feeling">
@@ -316,7 +322,7 @@ function Understanding({ data, soul, busy, save, error, compact, single }: {
       : compact ? <button className="text-link" aria-label="我们的默契 · 查看与纠正" type="button" onClick={() => setOpen(true)}>
       查看与纠正<ChevronRight/>
     </button> : <button type="button" onClick={() => setOpen(true)}
-      className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl border border-primary/15 bg-linear-to-r from-primary/[0.08] to-transparent p-3 text-left transition hover:border-primary/50 sm:p-4">
+      className="my-3 flex w-full min-w-0 items-center gap-3 rounded-2xl bg-[var(--wash)] p-3 text-left transition hover:border-primary/50 sm:p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Waves size={20}/></span>
       <span className="grid min-w-0 flex-1 gap-1">
         <strong className="text-sm font-medium">我们的默契　<span className="text-xs text-primary">{current.length ? current.length + " 条理解" : "从日常私聊中学习"}</span></strong>
@@ -333,7 +339,7 @@ function Understanding({ data, soul, busy, save, error, compact, single }: {
         </DialogDescription>
         {!single && <div className="flex flex-wrap gap-1.5">
           {categories.map(label => <button key={label} disabled={!!draft} aria-pressed={filter === label}
-            className="rounded-full border px-3 py-1.5 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            className="rounded-md border px-3 py-1.5 text-xs aria-pressed:border-fill aria-pressed:bg-fill aria-pressed:text-fill-foreground"
             onClick={() => { setFilter(label); setLimit(10); }}>{label}</button>)}
         </div>}
         <ErrorNote error={error}/>

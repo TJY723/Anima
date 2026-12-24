@@ -65,6 +65,12 @@ class DreamWorker:
             return
         if policy.get("auto_extract"):
             self.jr.writer.tick()
+        if not self._stop.is_set():
+            self.jr.world.tick(self._stop)
+        if not self._stop.is_set():
+            self.jr.life.tick(self._stop)
+        if not self._stop.is_set():
+            self.jr.circle.tick(self._stop)
         if self._stop.is_set() or not self.jr.gateway.is_configured("extraction"):
             return
 

@@ -11,20 +11,22 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import logging
 import re
 import secrets
 import tempfile
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -42,18 +44,31 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import astrbot, dsh, memory_feed
+from anima.core.services import astrbot, connections, dsh, memory_feed
 from anima.core.services.agents import AgentCategory, normalize_platform
+from anima.core.services.chronicle import View
+from anima.core.services.circle import ListenIn, PersonNoteIn, TieIn
+from anima.core.services.dates import DateIn, local_today
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
-from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind
+from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKind, Stopped
+from anima.core.services.journal import EntryPatch, WriteIn
+from anima.core.services.life import LifeIn
+from anima.core.services.live import Live
+from anima.core.services.manner import Manner, MannerIn, NoteIn
 from anima.core.services.memoirs import StoryEdit
 from anima.core.services.memory_actions import Batch, MemoryActions
+from anima.core.services.pictures import DrawIn, DrawingSave
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.recovery import RestoreService
 from anima.core.services.relationships import Correction, StylePreview
+from anima.core.services.speech import SayIn, SpeechSave
 from anima.core.services.story_writer import Role as WriterRole
 from anima.core.services.story_writer import WriteChoice
+from anima.core.services.talk import TURN_KEY
+from anima.core.services.tiers import tier_of
+from anima.core.services.together import LinesIn, TableIn, TurnIn
+from anima.core.services.world import Gathering, WorldSettings
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
@@ -62,6 +77,8 @@ from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard,
 
 MAX_UPLOAD = 512 * 1024 * 1024
 UPLOAD_TTL = 24 * 3600
+
+log = logging.getLogger("anima.server")
 
 
 class _ImportProgress:
@@ -132,6 +149,7 @@ class MemoryCreate(BaseModel):
     emotion_tag: str = ""
     emotion_intensity: float = Field(0.0, ge=0, le=1)
     source_channel: str = ""
+    tier: Literal["core", "milestone", "habit", "daily"] | None = None
 
 
 class Transfer(BaseModel):
@@ -162,10 +180,24 @@ class RecallQuery(BaseModel):
     rehearse: bool = False
 
 
+class AppearancePatch(BaseModel):
+    """Only the fields that are sent change. Null returns to the look derived from the name."""
+
+    model_config = ConfigDict(extra="forbid")
+    tone: Literal["tide", "mist", "fern", "clay", "rose", "dune"] | None = None
+    scene: Literal["tide", "mist", "fern", "clay", "rose", "dune"] | None = None
+    avatar: str | None = Field(None, max_length=120_000)
+
+
+class PortraitUpload(BaseModel):
+    upload_id: str = Field(pattern="^[a-f0-9]{32}$")
+
+
 class SoulSettingsPatch(BaseModel):
     default_mode: Literal["eco", "deep"] | None = None
     affect_enabled: bool | None = None
     share_global: bool | None = None
+    appearance: AppearancePatch | None = None
 
 
 class SoulModulesPatch(BaseModel):
@@ -218,13 +250,59 @@ class SenderContext(BaseModel):
     sender_external_id: str | None = Field(None, min_length=1, max_length=160)
 
 
+class PastLine(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
 class SoulSimulateRequest(SenderContext):
-    message: str = Field(min_length=1)
+    message: str
     audience: Literal["dm", "group", "public"] = "dm"
     channel_label: str = ""
     mode: Literal["auto", "eco", "fast", "deep"] = "auto"
     use_llm: bool = Field(False, strict=True)
     commit_turn: bool = Field(False, strict=True)
+    # What was just said in this window, so that a chat can go on. Sent to the model only.
+    history: list[PastLine] = Field([], max_length=24)
+    # Names this exchange. Sending it again after a failure never saves the same words twice.
+    turn: str | None = Field(None, pattern=TURN_KEY)
+    tz: int | None = Field(None, ge=-840, le=840)
+    # Another answer to the newest exchange, and a setting both only imagine.
+    again: bool = Field(False, strict=True)
+    scene: str = Field("", max_length=200)
+    # Pictures put up beforehand, and the model the page showed as the one that looks at them.
+    pictures: list[str] = Field([], max_length=3)
+    eyes: str = Field("", max_length=16)
+
+    @model_validator(mode="after")
+    def _something_said(self):
+        if not self.message and not self.pictures:
+            raise ValueError("先写一句话，或者选一张图")
+        return self
+
+
+class DeliverIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    deliver: bool
+
+
+class MannerTrial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=500)
+    audience: Literal["dm", "group"] = "dm"
+    manner: Manner
+    address: str | None = Field(None, max_length=40)
+    tz: int | None = Field(None, ge=-840, le=840)
+
+
+class StopIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    turn: str = Field(pattern=TURN_KEY)
+    again: bool = False  # Another answer was asked for. The old one stays.
+
+
+class Withdrawal(BaseModel):
+    event_ids: list[str] = Field(min_length=1, max_length=50)
 
 
 class ProjectNamespaceCreate(BaseModel):
@@ -393,6 +471,8 @@ class SessionPatch(BaseModel):
 
 class VesselInfuseRequest(BaseModel):
     share_global: bool | None = None
+    soul_id: str | None = None
+    guide: bool = False
     server_url: str = "http://127.0.0.1:8730"
     token: str = ""
     config_path: str | None = None
@@ -757,6 +837,24 @@ def create_app(
     def astrbot_status(request: Request):
         return bridge.status(*bridge_auth(request))
 
+    @app.get("/api/connections")
+    def all_connections():
+        return connections.overview(jr, bridge, harness, local=not (allow_remote or preview))
+
+    @app.patch("/api/astrbot/links/{token_id}")
+    def change_astrbot(token_id: str, body: DeliverIn):
+        if preview:
+            raise PermissionDenied("独立试用不会连接机器人")
+        return bridge.set_deliver(token_id, body.deliver)
+
+    @app.post("/api/v1/astrbot/outbox")
+    def astrbot_outbox(request: Request, body: astrbot.Outbox):
+        return bridge.outbox(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/arrived")
+    def astrbot_arrived(request: Request, body: astrbot.Arrival):
+        return bridge.arrived(*bridge_auth(request), body)
+
     @app.post("/api/v1/astrbot/recall")
     def astrbot_recall(request: Request, body: astrbot.Inquiry):
         return bridge.recall(*bridge_auth(request), body)
@@ -873,6 +971,8 @@ def create_app(
             token=body.token,
             config_path_override=body.config_path,
             share_global=body.share_global,
+            soul_id=body.soul_id,
+            guide=body.guide,
         )
 
     @app.post("/api/vessels/{vid}/uninfuse")
@@ -942,7 +1042,7 @@ def create_app(
             f" WHERE {' AND '.join(where)} ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
-        return [dict(r) for r in rows]
+        return [{**r, "level": tier_of(r)} for r in map(dict, rows)]
 
     @app.post("/api/memories", status_code=201)
     def create_memory(body: MemoryCreate):
@@ -1083,7 +1183,8 @@ def create_app(
 
     @app.get("/api/souls")
     def list_souls():
-        return jr.souls.list_souls()
+        waiting = jr.life.care.everyone_waiting()
+        return [{**s, "waiting": s["id"] in waiting} for s in jr.souls.list_souls()]
 
     @app.get("/api/souls/{sid}")
     def get_soul(sid: str):
@@ -1096,7 +1197,238 @@ def create_app(
             default_mode=body.default_mode,
             affect_enabled=body.affect_enabled,
             share_global=body.share_global,
+            appearance=body.appearance.model_dump(exclude_unset=True) if body.appearance else None,
         )
+
+    @app.get("/api/souls/{sid}/portrait")
+    def soul_portrait(sid: str):
+        data, mime = jr.portraits.read(sid)
+        return Response(data, media_type=mime)
+
+    @app.put("/api/souls/{sid}/portrait")
+    def hang_portrait(sid: str, body: PortraitUpload):
+        data, _ = _read_upload(body.upload_id)
+        try:
+            return jr.portraits.hang(sid, data)
+        finally:
+            for p in (uploads / body.upload_id, uploads / f"{body.upload_id}.name"):
+                p.unlink(missing_ok=True)
+
+    @app.delete("/api/souls/{sid}/portrait")
+    def take_down_portrait(sid: str):
+        return jr.portraits.take_down(sid)
+
+    # ---------- shared time: the line, days to remember and the places a companion is met.
+    # ``tz`` is the reader's distance from UTC in minutes, so "today" is their today.
+
+    @app.get("/api/souls/{sid}/home")
+    def soul_home(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return {"met_at": jr.chronicle.met_at(sid), "dates": jr.dates.all(sid, local_today(tz)),
+                "places": jr.chronicle.places(sid), "steps": connections.first_steps(jr, sid), **jr.life.home(sid, tz)}
+
+    @app.get("/api/souls/{sid}/timeline")
+    def soul_timeline(sid: str, view: View = "all", before: str = Query("", max_length=160),
+                      limit: int = Query(12, ge=1, le=60), tz: int = Query(0, ge=-840, le=840)):
+        return jr.chronicle.page(sid, view=view, before=before, limit=limit, tz=tz)
+
+    @app.get("/api/souls/{sid}/dates")
+    def soul_dates(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return jr.dates.all(sid, local_today(tz))
+
+    @app.get("/api/souls/{sid}/dates/suggestions")
+    def suggest_dates(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        met = datetime.fromisoformat(jr.chronicle.met_at(sid)) + timedelta(minutes=tz)
+        return jr.dates.suggestions(sid, local_today(tz), met.date())
+
+    @app.post("/api/souls/{sid}/dates", status_code=201)
+    def add_date(sid: str, body: DateIn, tz: int = Query(0, ge=-840, le=840)):
+        did = jr.dates.add(sid, body)
+        return next(d for d in jr.dates.all(sid, local_today(tz)) if d["id"] == did)
+
+    @app.put("/api/souls/{sid}/dates/{did}")
+    def change_date(sid: str, did: str, body: DateIn, tz: int = Query(0, ge=-840, le=840)):
+        jr.dates.change(sid, did, body)
+        return next(d for d in jr.dates.all(sid, local_today(tz)) if d["id"] == did)
+
+    @app.delete("/api/souls/{sid}/dates/{did}")
+    def remove_date(sid: str, did: str):
+        jr.dates.remove(sid, did)
+        return {"deleted": did}
+
+    # ---------- a companion's own life: an imagined day, a diary, and a first word now and then
+
+    @app.get("/api/souls/{sid}/life")
+    def soul_life(sid: str):
+        return jr.life.read(sid)
+
+    @app.put("/api/souls/{sid}/life")
+    def configure_life(sid: str, body: LifeIn, tz: int = Query(0, ge=-840, le=840)):
+        result = jr.life.configure(sid, body, tz)
+        if worker and (body.day or body.journal or body.care):
+            worker.wake()
+        return result
+
+    # ---------- how a companion talks, and what one model needs to be told
+
+    # ---------- the other people a companion knows
+
+    @app.get("/api/souls/{sid}/circle")
+    def soul_circle(sid: str):
+        jr.souls.get_soul(sid, include_history=False)
+        return jr.circle.people(sid)
+
+    @app.get("/api/souls/{sid}/circle/{pid}")
+    def circle_person(sid: str, pid: str):
+        return jr.circle.read(sid, pid)
+
+    @app.put("/api/souls/{sid}/circle/{pid}")
+    def save_circle_person(sid: str, pid: str, body: TieIn):
+        return jr.circle.save(sid, pid, body)
+
+    @app.post("/api/souls/{sid}/circle/{pid}/listen")
+    async def listen_to_person(sid: str, pid: str, body: ListenIn):
+        return await asyncio.to_thread(jr.circle.listen, sid, pid, body.model)
+
+    @app.post("/api/souls/{sid}/circle/{pid}/notes", status_code=201)
+    def add_person_note(sid: str, pid: str, body: PersonNoteIn):
+        return jr.circle.add(sid, pid, body.text)
+
+    @app.patch("/api/souls/{sid}/circle/{pid}/notes/{nid}")
+    def edit_person_note(sid: str, pid: str, nid: str, body: PersonNoteIn):
+        return jr.circle.edit(sid, pid, nid, body.text)
+
+    @app.delete("/api/souls/{sid}/circle/{pid}/notes/{nid}")
+    def forget_person_note(sid: str, pid: str, nid: str):
+        return jr.circle.forget(sid, pid, nid)
+
+    @app.delete("/api/souls/{sid}/circle/{pid}/notes")
+    def forget_person(sid: str, pid: str):
+        return jr.circle.forget(sid, pid)
+
+    @app.get("/api/souls/{sid}/manner")
+    def soul_manner(sid: str):
+        return jr.manner.read(sid)
+
+    @app.put("/api/souls/{sid}/manner")
+    def save_soul_manner(sid: str, body: MannerIn):
+        return jr.manner.save(sid, body)
+
+    @app.get("/api/souls/{sid}/manner/habits")
+    def soul_speaking_habits(sid: str):
+        """What the companion really says often, counted on this computer."""
+        return jr.manner.habits(sid)
+
+    @app.post("/api/souls/{sid}/manner/text")
+    def soul_manner_text(sid: str, body: MannerTrial):
+        """Exactly what the model would read. Put together here, nothing is sent."""
+        return jr.what_is_sent(sid, body.message, audience=body.audience, manner=body.manner,
+                               address=body.address, tz=body.tz)
+
+    @app.post("/api/souls/{sid}/manner/try")
+    async def try_soul_manner(sid: str, body: MannerTrial):
+        """One answer with settings that may not be saved yet. Neither line is kept."""
+        turn = await asyncio.to_thread(
+            jr.simulate_soul_turn, sid, body.message, audience=body.audience, use_llm=True, tz=body.tz,
+                                       manner=body.manner, address=body.address)
+        said = turn["generated_by"] == "llm"
+        return {"reply": turn["reply"] if said else None, "spoken": turn["spoken"],
+                "note": "" if said else next(iter(turn["meta"].get("notes", [])[-1:]), "模型没有回话")}
+
+    # ---------- the companion's voice and the owner's. No sound is kept on this side.
+
+    @app.get("/api/souls/{sid}/speech")
+    def soul_speech(sid: str):
+        return jr.speech.read(sid)
+
+    @app.put("/api/souls/{sid}/speech")
+    def save_soul_speech(sid: str, body: SpeechSave):
+        return jr.speech.save(sid, body)
+
+    @app.post("/api/souls/{sid}/speech/say")
+    async def say_aloud(sid: str, body: SayIn):
+        data, mime = await asyncio.to_thread(jr.speech.say, sid, body)
+        return Response(data, media_type=mime)
+
+    @app.post("/api/speech/hear")
+    async def hear_owner(request: Request, target: str = Query(..., max_length=16)):
+        data = await _whole(request, 4_000_000, "这段话太长了，请分开说")
+        return {"text": await asyncio.to_thread(jr.speech.hear, data, target)}
+
+    # ---------- pictures in the chat
+
+    @app.get("/api/souls/{sid}/drawing")
+    def soul_drawing(sid: str):
+        return jr.pictures.settings(sid)
+
+    @app.put("/api/souls/{sid}/drawing")
+    def save_soul_drawing(sid: str, body: DrawingSave):
+        return jr.pictures.save(sid, body)
+
+    @app.post("/api/souls/{sid}/pictures", status_code=201)
+    async def put_picture(sid: str, request: Request):
+        """Kept on this computer only. A model looks at it when the words it belongs to are sent."""
+        return await asyncio.to_thread(jr.pictures.put, sid, await _whole(request, 4_000_000, "图片太大了，请换一张小一点的"))
+
+    @app.post("/api/souls/{sid}/pictures/draw")
+    async def draw_picture(sid: str, body: DrawIn):
+        return await asyncio.to_thread(jr.pictures.draw, sid, body)
+
+    @app.get("/api/souls/{sid}/pictures/{pid}")
+    def read_picture(sid: str, pid: str):
+        data, mime = jr.pictures.read(sid, pid)
+        return Response(data, media_type=mime, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/souls/{sid}/pictures/{pid}")
+    def remove_picture(sid: str, pid: str):
+        jr.pictures.remove(sid, pid)
+        return {"removed": pid}
+
+    @app.get("/api/manner/models")
+    def model_notes():
+        return jr.manner.models()
+
+    @app.put("/api/manner/models")
+    def save_model_note(body: NoteIn):
+        return jr.manner.set_note(body)
+
+    @app.get("/api/souls/{sid}/today")
+    def soul_day(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return jr.life.home(sid, tz)["today"]
+
+    @app.post("/api/souls/{sid}/today")
+    def rewrite_soul_day(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return jr.life.rewrite_day(sid, tz)
+
+    @app.get("/api/souls/{sid}/journal")
+    def soul_journal(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return jr.life.journal.shelf(sid, jr.life.here(sid, tz))
+
+    @app.post("/api/souls/{sid}/journal", status_code=201)
+    def write_journal(sid: str, body: WriteIn, tz: int = Query(0, ge=-840, le=840)):
+        return jr.life.write_entry(sid, body, tz)
+
+    @app.get("/api/souls/{sid}/journal/{jid}")
+    def read_journal(sid: str, jid: str):
+        return jr.life.journal.get(sid, jid)
+
+    @app.patch("/api/souls/{sid}/journal/{jid}")
+    def edit_journal(sid: str, jid: str, body: EntryPatch):
+        return jr.life.journal.edit(sid, jid, body)
+
+    @app.delete("/api/souls/{sid}/journal/{jid}")
+    def remove_journal(sid: str, jid: str):
+        jr.life.journal.remove(sid, jid)
+        return {"deleted": jid}
+
+    @app.post("/api/souls/{sid}/care/{nid}/answer")
+    def answer_care(sid: str, nid: str):
+        jr.answer_note(sid, nid)
+        return {"answered": nid}
+
+    @app.post("/api/souls/{sid}/care/{nid}/dismiss")
+    def dismiss_care(sid: str, nid: str, never: bool = False):
+        jr.life.dismiss(sid, nid, never=never)
+        return {"dismissed": nid}
 
     @app.patch("/api/souls/{sid}/affect")
     def patch_soul_affect(sid: str, body: SoulAffectPatch):
@@ -1189,6 +1521,75 @@ def create_app(
     @app.post("/api/people/{pid}/relationships/{sid}/preview")
     def preview_relationship(pid: str, sid: str, body: StylePreview):
         return jr.relationships.preview(pid, sid, body)
+
+    # ---------- the owner and several companions at one table
+    @app.get("/api/together")
+    def tables():
+        return jr.together.overview()
+
+    @app.post("/api/together", status_code=201)
+    def new_table(body: TableIn):
+        return jr.together.save(body)
+
+    @app.get("/api/together/{tid}")
+    def table(tid: str, before: int = Query(0, ge=0, le=2**53 - 1), limit: int = Query(60, ge=1, le=200)):
+        return jr.together.page(tid, before=before, limit=limit)
+
+    @app.put("/api/together/{tid}")
+    def change_table(tid: str, body: TableIn):
+        return jr.together.save(body, tid)
+
+    @app.delete("/api/together/{tid}")
+    def delete_table(tid: str):
+        jr.together.delete(tid)
+        return {"ok": True}
+
+    @app.post("/api/together/{tid}/talk")
+    async def talk_together(tid: str, body: TurnIn):
+        """One JSON object per line. Closing the page does not end the round. Only a stop does."""
+        return _line_by_line(lambda tell: jr.together.talk(tid, body, Live(lambda piece: tell({"say": piece})), tell))
+
+    @app.post("/api/together/{tid}/stop")
+    def stop_together(tid: str, body: StopIn):
+        return jr.together.stop(tid, body.turn)
+
+    @app.post("/api/together/{tid}/withdraw")
+    def withdraw_together(tid: str, body: LinesIn):
+        return {"deleted": jr.together.withdraw(tid, body.line_ids)}
+
+    # ---------- the companions' own world
+    @app.get("/api/world")
+    def world(offset: int = Query(0, ge=0)):
+        return jr.world.overview(offset=offset)
+
+    @app.put("/api/world")
+    def configure_world(body: WorldSettings):
+        result = jr.world.configure(body)
+        if worker and body.enabled:
+            worker.wake()
+        return result
+
+    @app.post("/api/world/scenes", status_code=201)
+    def start_world_scene(body: Gathering):
+        return jr.world.gather(body)
+
+    @app.get("/api/world/scenes/{sid}")
+    def world_scene(sid: str):
+        return jr.world.scene(sid)
+
+    @app.delete("/api/world/scenes/{sid}")
+    def delete_world_scene(sid: str):
+        jr.world.delete_scene(sid)
+        return {"deleted": True}
+
+    @app.get("/api/world/souls/{sid}")
+    def world_memories(sid: str, offset: int = Query(0, ge=0)):
+        return jr.world.memories(sid, offset=offset)
+
+    @app.delete("/api/world/memories/{mid}")
+    def delete_world_memory(mid: str):
+        jr.world.delete_memory(mid)
+        return {"deleted": True}
 
     @app.get("/api/projects")
     def list_projects(include_tasks: bool = False):
@@ -1333,18 +1734,40 @@ def create_app(
 
     @app.post("/api/souls/{sid}/simulate")
     async def simulate_soul(sid: str, body: SoulSimulateRequest):
-        return await asyncio.to_thread(
-            jr.simulate_soul_turn,
-            sid,
-            body.message,
-            audience=body.audience,
-            channel_label=body.channel_label,
-            mode=body.mode,
-            use_llm=body.use_llm,
-            commit_turn=body.commit_turn,
-            sender_platform=body.sender_platform,
-            sender_external_id=body.sender_external_id,
-        )
+        return await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+
+    @app.post("/api/souls/{sid}/simulate/stream")
+    async def simulate_soul_live(sid: str, body: SoulSimulateRequest):
+        """The same turn, one JSON object per line: words as they are written, then the whole result.
+
+        Closing the page does not end the turn. Only a stop does.
+        """
+        def work(tell: Callable[[dict], None]) -> dict:
+            live = Live(lambda piece: tell({"say": piece}))
+            if body.turn:
+                jr.running.begin(sid, body.turn, live)
+            try:
+                return jr.simulate_soul_turn(sid, **_turn(body), live=live)
+            finally:
+                if body.turn:
+                    jr.running.end(sid, body.turn, live)
+
+        return _line_by_line(work)
+
+    @app.post("/api/souls/{sid}/conversation/stop")
+    def stop_soul_turn(sid: str, body: StopIn):
+        return jr.stop_turn(sid, body.turn, again=body.again)
+
+    @app.get("/api/souls/{sid}/conversation")
+    def soul_conversation(sid: str, audience: Literal["dm", "group", "public"] = "dm", limit: int = Query(40, ge=1, le=100),
+                          before: int = Query(0, ge=0, le=2**53 - 1)):
+        """The chat kept from the companion's own page. ``before`` counts lines back from the end."""
+        return jr.talk.page(sid, audience, limit=limit, skip=before)
+
+    @app.post("/api/souls/{sid}/conversation/withdraw")
+    def withdraw_soul_conversation(sid: str, body: Withdrawal):
+        """Take back lines saved from the companion's own page. Chats from other places stay untouched."""
+        return jr.talk.withdraw(sid, body.event_ids)
 
     @app.get("/api/souls/{sid}/share-preview")
     def preview_soul_bundle(sid: str):
@@ -1575,6 +1998,11 @@ def create_app(
             worker.wake()
         return res
 
+    @app.get("/mcp", include_in_schema=False)
+    def mcp_has_no_stream():
+        """Clients ask for a channel to listen on. Anything but 405 reads as an expired session, and they drop the tools."""
+        return Response(status_code=405, headers={"Allow": "POST"})
+
     @app.post("/mcp")
     async def mcp_http(request: Request, agent: str | None = Query(None), platform: str | None = Query(None)):
         try:
@@ -1600,6 +2028,11 @@ def create_app(
             session_id=sid,
         )
         agent = tp.get("slug") if tp else None
+        if tp and not agent:
+            # A client connected as a companion is recognised by its managed token.
+            row = await asyncio.to_thread(
+                jr.db.query_one, "SELECT client_id FROM managed_connections WHERE token_id=?", (tp["id"],))
+            agent = row["client_id"] if row else None
         if agent in {"codex", "cursor", "claude-code", "antigravity", "astrbot"} and resp:
             result = resp.get("result") or {}
             if result and not result.get("isError"):
@@ -1629,6 +2062,10 @@ def create_app(
                 "chat": jr.gateway.get_role("chat"),
                 "embedding": jr.gateway.get_role("embedding"),
                 "rerank": jr.gateway.get_role("rerank"),
+                "speech": jr.gateway.get_role("speech"),
+                "hearing": jr.gateway.get_role("hearing"),
+                "vision": jr.gateway.get_role("vision"),
+                "drawing": jr.gateway.get_role("drawing"),
             },
             "policy": jr.gateway.get_policy(),
             "today_usage": jr.gateway.tokens_used_today(),
@@ -1859,6 +2296,59 @@ def create_app(
                     " 接口描述：<a href=/api/openapi.json>/api/openapi.json</a></p>")
 
     return app
+
+
+def _line_by_line(work: Callable[[Callable[[dict], None]], dict]) -> StreamingResponse:
+    """Send what ``work`` tells while it runs, one JSON object per line, and its result as the last one."""
+    loop, lines = asyncio.get_running_loop(), asyncio.Queue()
+
+    def tell(line: dict | None) -> None:
+        try:
+            loop.call_soon_threadsafe(lines.put_nowait, line)
+        except RuntimeError:
+            pass  # The service is shutting down. The turn itself is finished.
+
+    def run() -> None:
+        try:
+            tell({"done": jsonable_encoder(work(tell))})
+        except Stopped:
+            tell({"stopped": True})
+        except AnimaError as exc:
+            tell({"error": type(exc).__name__, "message": str(exc)})
+        except Exception as exc:
+            log.error("A live turn failed (%s)", type(exc).__name__)
+            tell({"error": "internal", "message": "这句话没能处理完，请再试一次"})
+        finally:
+            tell(None)
+
+    async def read():
+        while True:
+            try:
+                line = await asyncio.wait_for(lines.get(), 15)
+            except TimeoutError:
+                yield b"\n"  # Proxies close a connection that stays silent.
+                continue
+            if line is None:
+                return
+            yield json.dumps(line, ensure_ascii=False).encode() + b"\n"
+
+    loop.run_in_executor(None, run)
+    return StreamingResponse(read(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+
+
+def _turn(body: SoulSimulateRequest) -> dict[str, Any]:
+    names = ("message", "audience", "channel_label", "mode", "use_llm", "commit_turn", "sender_platform", "sender_external_id",
+             "turn", "tz", "again", "scene", "pictures", "eyes")
+    return {**{name: getattr(body, name) for name in names}, "history": [line.model_dump() for line in body.history]}
+
+
+async def _whole(request: Request, room: int, too_much: str) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > room:
+            raise HTTPException(413, too_much)
+    return bytes(data)
 
 
 def _sweep(uploads: Path) -> None:

@@ -48,14 +48,14 @@ export default function AccessGate({ children }: { children: ReactNode }) {
         "无法打开，请检查管理令牌和服务状态。");
     } finally { setBusy(false); }
   };
-  if (restoring) return <main className="anima-shell grid min-h-dvh place-items-center bg-background p-6" role="status">
+  if (restoring) return <main className="anima-shell min-h-dvh p-6" role="status">
     <div className="text-center">
       <img src="/anima.svg" width={74} height={74} className="soul-mark mx-auto mb-6 motion-safe:animate-pulse" alt="Anima" />
       <h1 className="text-xl font-medium">正在切换记忆库</h1>
       <p className="mt-3 text-sm text-muted-foreground">正在保留恢复点并重新打开 Anima，请稍候。</p>
     </div>
   </main>;
-  if (!window.isSecureContext) return <main className="anima-shell grid min-h-dvh place-items-center p-6">
+  if (!window.isSecureContext) return <main className="anima-shell min-h-dvh p-6">
     <section className="max-w-sm space-y-4 text-center">
       <img src="/anima.svg" width={72} height={72} alt="Anima" className="mx-auto" />
       <h1 className="text-xl font-semibold">请用安全连接打开</h1>
@@ -65,7 +65,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   if (open === undefined) return null;
   if (open) return children;
   return (
-    <main className="anima-shell grid min-h-dvh place-items-center bg-background p-6">
+    <main className="anima-shell min-h-dvh p-6">
       <div className="w-full max-w-[410px] text-center">
         <img src="/anima.svg" width={84} height={84} className="soul-mark mx-auto mb-6" alt="Anima" />
         <h1 className="text-2xl font-semibold tracking-tight">记忆空间已锁定</h1>

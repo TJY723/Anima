@@ -1,19 +1,19 @@
-import { Waves, Haze, Leaf, Sunset, Flower2, Mountain } from "lucide-react";
 import type { CSSProperties } from "react";
+import { lookOf, type Look } from "../lib/look";
+import { useApp } from "../store";
 
-// Derive the accent from the display name, without persisting a preference or exposing an ID.
-const tones = ["mist", "fern", "clay", "rose", "tide", "dune"] as const;
-export type SoulTone = typeof tones[number];
-const toneIcons = { mist: Haze, fern: Leaf, clay: Sunset, rose: Flower2, tide: Waves, dune: Mountain };
-export function toneOf(name: string) {
-  let hash = 0;
-  for (const char of name.normalize()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return tones[hash % tones.length];
+/* What the owner chose for a companion, found by id or by name. Others keep the look of their name. */
+export function useLook() {
+  const { souls } = useApp();
+  return (name: string, id?: string): Look =>
+    lookOf((id ? souls.find(s => s.id === id) : souls.find(s => s.name === name)) ?? { name });
 }
 
-/* The one mark of a companion or an app, the same on every page. */
-export function SoulAvatar({ name, size = 30 }: { name: string; size?: number }) {
-  const tone = toneOf(name);
-  const Icon = toneIcons[tone];
-  return <span className="soul-avatar" aria-hidden="true" data-tone={tone} style={{ "--size": size + "px" } as CSSProperties}><Icon /></span>;
+/* The one mark of a companion or an app, the same on every page: their picture, or the first character of the name. */
+export function SoulAvatar({ name, id, size = 30, look }: { name: string; id?: string; size?: number; look?: Look }) {
+  const find = useLook();
+  const { tone, avatar } = look ?? find(name, id);
+  return <span className="soul-avatar" aria-hidden="true" data-tone={tone} style={{ "--size": size + "px" } as CSSProperties}>
+    {avatar ? <img src={avatar} alt="" draggable={false}/> : <b>{Array.from(name.trim())[0]}</b>}
+  </span>;
 }

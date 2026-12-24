@@ -23,6 +23,7 @@ from anima.core.errors import (
 )
 from anima.core.ids import new_id
 from anima.core.services.gateway import ModelGateway, extract_json_object
+from anima.core.services.manner import saved
 from anima.core.services.memoirs import PAGE, MemoirService
 from anima.core.services.storytelling import UNSORTED, Passage, permitted
 from anima.core.services.understanding import definition, matches, situation
@@ -118,7 +119,7 @@ class StoryWriter:
         self.gateway = gateway
         self._active = threading.Lock()
 
-    def _style(self, soul: str) -> tuple[dict, bool]:
+    def style(self, soul: str) -> tuple[dict, bool]:
         row = self.db.query_one(
             "SELECT v.fields_json, s.modules_json, r.voice_json, r.disposition, r.paused FROM principals p"
             " LEFT JOIN characters c ON c.id=p.id LEFT JOIN persona_versions v"
@@ -143,7 +144,8 @@ class StoryWriter:
             if all(permitted(w) for w in voice.phrases + voice.avoid)
             else ""
         )
-        style["avoid"] = [w for w in voice.avoid if permitted(w)]
+        manner = saved(self.db, soul)
+        style["avoid"] = list(dict.fromkeys(w for w in voice.avoid + (manner.avoid if manner else []) if permitted(w)))
         style["disposition"] = row["disposition"] or "auto"
         return style, bool(row["paused"])
 
@@ -187,7 +189,7 @@ class StoryWriter:
         targets = {r: cfg for r in ("chat", "extraction") if (cfg := self.gateway.writing_target(r))}
         role = role or (grant["role"] if grant else next(iter(targets), "chat"))
         target = targets.get(role)
-        voice, paused = self._style(soul)
+        voice, paused = self.style(soul)
         page = rows[offset : offset + PAGE]
         material, extra = self._material(title, rows, page, voice)
         refs = {p.id: p.version for p in page + extra}

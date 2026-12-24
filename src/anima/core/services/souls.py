@@ -7,7 +7,7 @@ Conceptual invariants:
 - One Soul can bind multiple channels across platforms & groups (e.g. QQ Group A, QQ Group B,
   SillyTavern, Claude Code MCP); memories from all its bound channels converge into that
   single Soul without cross-soul leakage.
-- Non-pinned, non-locked memories decay naturally over time (vivid -> fading -> dormant)
+- Everyday memories and, more slowly, habits decay naturally over time (vivid -> fading -> dormant)
   and regain clarity whenever recalled/rehearsed.
 - Every emotional/impression change is recorded in ``soul_affect_history``, respects
   ``affect_locked``, and can be rolled back cleanly.
@@ -25,6 +25,7 @@ from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.modules import SOUL_PRESETS, default_modules_for_preset, resolve_modules
 from anima.core.services.agents import AgentService, normalize_platform
+from anima.core.services.appearance import change_appearance, read_appearance
 from anima.core.services.appraisal import MODEL_CUES, SIGNALS, appraise, first_hand
 from anima.core.services.appraisal import MOOD_PRESETS as MOOD_PRESETS
 from anima.core.services.characters import CharacterService
@@ -37,6 +38,7 @@ from anima.core.services.memories import (
     memory_clarity_state,
 )
 from anima.core.services.permissions import PermissionService
+from anima.core.services.tiers import HABIT_PACE, KEPT, tier_of
 
 SoulType = Literal["character", "assistant"]
 RuntimeMode = Literal["eco", "deep"]
@@ -231,6 +233,8 @@ class SoulService:
             "platform": platform,
             "category": category,
             "description": desc,
+            # The portrait is fetched on its own. Its id only tells the window when to look again.
+            "appearance": {**read_appearance(prof.get("appearance_json")), "portrait": prof.get("portrait_file_id")},
             "preset": preset,
             "modules": modules,
             "default_mode": prof["default_mode"],
@@ -284,8 +288,9 @@ class SoulService:
         default_mode: RuntimeMode | None = None,
         affect_enabled: bool | None = None,
         share_global: bool | None = None,
+        appearance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        self.ensure_profile(soul_id)
+        profile = self.ensure_profile(soul_id)
         sets: list[str] = []
         params: list[Any] = []
         if default_mode is not None:
@@ -308,6 +313,11 @@ class SoulService:
             params.append(soul_id)
             with self.db.tx() as c:
                 c.execute(f"UPDATE soul_profiles SET {', '.join(sets)} WHERE principal_id=?", tuple(params))
+        if appearance is not None:
+            # Not part of updated_at: that column dates the mood.
+            look = change_appearance(profile.get("appearance_json"), appearance)
+            with self.db.tx() as c:
+                c.execute("UPDATE soul_profiles SET appearance_json=? WHERE principal_id=?", (look, soul_id))
         if share_global is not None:
             if share_global:
                 self.permissions.grant(soul_id, self.global_namespace_id, read=True)
@@ -740,7 +750,7 @@ class SoulService:
         soul_id: str | None = None,
         as_of: datetime | None = None,
     ) -> dict[str, int]:
-        """Apply real Ebbinghaus-style decay to unpinned, unlocked memories.
+        """Apply real Ebbinghaus-style decay to unlocked memories. The two upper levels never fade.
 
         Half-life scales with importance, stability, rehearsal count, and emotional intensity.
         """
@@ -753,7 +763,7 @@ class SoulService:
             _, ns_ids, _ = self._soul_namespaces(soul_id)
             ph = ",".join("?" * len(ns_ids))
             rows = self.db.query(
-                f"SELECT id, importance, stability, activation, pinned, locked, recall_count,"
+                f"SELECT id, importance, stability, activation, pinned, tier, kind, epistemic, locked, recall_count,"
                 f" emotion_intensity, last_recalled_at, updated_at, created_at"
                 f" FROM memories WHERE deleted_at IS NULL AND namespace_id IN ({ph})",
                 tuple(ns_ids),
@@ -770,7 +780,7 @@ class SoulService:
                     except NotFound:
                         pass
             rows = self.db.query(
-                "SELECT id, namespace_id, importance, stability, activation, pinned, locked, recall_count,"
+                "SELECT id, namespace_id, importance, stability, activation, pinned, tier, kind, epistemic, locked, recall_count,"
                 " emotion_intensity, last_recalled_at, updated_at, created_at"
                 " FROM memories WHERE deleted_at IS NULL"
             )
@@ -784,7 +794,8 @@ class SoulService:
 
         updates: list[tuple[float, str]] = []
         for r in rows:
-            if r["pinned"] or r["locked"]:
+            level = tier_of(r)
+            if level in KEPT or r["locked"]:
                 continue
             ref_dt = _parse_iso(r["last_recalled_at"]) or _parse_iso(r["updated_at"]) or _parse_iso(r["created_at"])
             if not ref_dt:
@@ -804,6 +815,7 @@ class SoulService:
                 * (0.65 + 1.65 * stab)
                 * (1.0 + 0.35 * math.log1p(rehearsals))
                 * (1.0 + 0.50 * emo)
+                * (HABIT_PACE if level == "habit" else 1.0)
             )
             cur = float(r["activation"])
             target = max(0.08, min(1.0, round(math.pow(0.5, elapsed_days / max(2.0, half_life_days)), 4)))

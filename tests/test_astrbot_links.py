@@ -8,6 +8,7 @@ import pytest
 from access_helpers import owner_client
 from anima.core.instance import Anima
 from anima.core.secrets import MemorySecretStore
+from anima.core.services.together import TableIn
 
 MANAGE = "/api/astrbot/links"
 ROUTE = "/api/v1/astrbot/"
@@ -317,3 +318,58 @@ def test_explicit_personal_subject_is_not_shared_with_a_confirmed_friend(scene):
     owner, friend = read("001234"), read("055567")
     assert "云朵" in owner and "猫砂" not in owner
     assert "云朵" not in friend and "猫砂" not in friend and PRIVATE not in friend
+
+
+def test_approved_groups_and_persona_never_carry_private_memories(scene):
+    a, c, sid, users, _ = scene
+    a.characters.update_persona(sid, {"personality": "温柔而独立", "background": "陪主人熬过低谷"})
+    a.memories.add(a.owner_id, a.global_namespace_id, "湖水采样队周日集合", visibility="shareable", pinned=True)
+    a.people.set_address(a.owner_id, sid, {"dm": "主理人", "group": "队长", "public": ""})
+    assert create_link(c, sid, users[:1]).status_code == 201
+    quiet = c.get(MANAGE).json()[0]
+    assert quiet["group_ids"] == [] and quiet["persona"] is False
+    body = {"soul_id": sid, "adapter_id": "test_adapter", "account_ids": users[:1], "mode": "both"}
+    for bad in (["群"], ["12"], ["555\n1"]):
+        assert c.post(MANAGE, json=body | {"group_ids": bad}).status_code == 422
+    token = c.post(MANAGE, json=body | {"group_ids": ["55501"], "persona": True}).json()["token"]
+    h = auth(token)
+
+    def tag(gid):
+        return hmac.digest(token.encode(), f"qq\ntest_adapter\n{gid}\ngroup".encode(), "sha256").hex()
+
+    status = c.get(ROUTE + "status", headers=h)
+    assert status.json()["groups"] == [hashlib.sha256(tag("55501").encode()).hexdigest()] and "55501" not in status.text
+    assert "温柔而独立" in status.json()["persona"] and "低谷" not in status.text
+
+    def group(sender="001234", gid="55501", **other):
+        return request(token, sender, audience="group", group_tag=tag(gid), message="湖水", **other)
+
+    mine = c.post(ROUTE + "recall", headers=h, json=group()).json()["context"]
+    assert "队长" in mine and "采样队周日集合" in mine and PRIVATE not in mine and "主理人" not in mine
+    other = c.post(ROUTE + "recall", headers=h, json=group("999999")).json()["context"]
+    assert "采样队周日集合" in other and "队长" not in other and PRIVATE not in other
+    assert c.post(ROUTE + "recall", headers=h, json=group(gid="55502")).status_code == 403
+    assert c.post(ROUTE + "recall", headers=h, json=group() | {"group_tag": None}).status_code == 422
+    assert c.post(ROUTE + "recall", headers=h, json=request(token, group_tag=tag("55501"))).status_code == 422
+    turn = {"reply": "在呢。", "message_id": "g1", "conversation_id": "same"}
+    assert c.post(ROUTE + "capture", headers=h, json=group("999999") | turn).status_code == 403
+    assert c.post(ROUTE + "capture", headers=h, json=group() | turn).json()["inserted"] == 2
+    # A group turn never shapes the private relationship.
+    assert a.relationships.get(a.owner_id, sid)["messages"] == 0
+    a.people.unlink(a.owner_id, users[0])
+    assert c.get(ROUTE + "status", headers=h).json()["groups"] == []
+    assert c.post(ROUTE + "recall", headers=h, json=group("999999")).status_code == 403
+
+
+def test_only_the_owner_hears_in_private_what_was_said_at_a_table(scene):
+    a, c, sid, users, _ = scene
+    other = a.characters.create("远山")
+    table = a.together.save(TableIn(members=[sid, other]))
+    a.together._keep(table, "turn-0001", None, "湖水结冰那天我们去看灯", [])
+    token = create_link(c, sid, users).json()["token"]
+    context = lambda **who: c.post(ROUTE + "recall", headers=auth(token), json=request(token, **who)).json()["context"]  # noqa: E731
+    assert "湖水结冰那天我们去看灯" in context()
+    assert "看灯" not in context(sender="055567")
+    # A companion who was not there knows nothing about it.
+    away = a.characters.create("海月")
+    assert a.together.for_turn(away, REQUEST) == ""

@@ -90,6 +90,27 @@ def test_vessel_detect_infuse_backup_and_uninfuse(tmp_path: Path):
         app.close()
 
 
+def test_antigravity_settings_go_where_it_reads_them(tmp_path: Path):
+    home = tmp_path / "home"
+    old = home / ".gemini" / "antigravity"
+    old.mkdir(parents=True)
+    with Anima.open(tmp_path / "data") as app:
+        vessels = _make_vessels(app, home)
+        spec = lambda: next(v for v in vessels.detect() if v["id"] == "antigravity")  # noqa: E731
+        assert Path(spec()["config_path"]) == old / "mcp_config.json"
+        # Current versions keep them in another folder, and leave the file empty until something is added.
+        new = home / ".gemini" / "config" / "mcp_config.json"
+        new.parent.mkdir()
+        new.write_bytes(b"")
+        assert Path(spec()["config_path"]) == new and spec()["connection"] == "missing"
+        vessels.infuse("antigravity", server_url="http://127.0.0.1:8730")
+        entry = json.loads(new.read_text(encoding="utf-8"))["mcpServers"]["anima"]
+        assert entry["serverUrl"].startswith("http://127.0.0.1:8730/mcp?agent=antigravity") and entry["headers"]["Authorization"]
+        assert spec()["infused"] and not (old / "mcp_config.json").exists()
+        vessels.uninfuse("antigravity")
+        assert json.loads(new.read_text(encoding="utf-8")) == {"mcpServers": {}}
+
+
 def test_vessel_capsule_and_rest_api(tmp_path: Path):
     data_dir = tmp_path / "data"
     fake_home = tmp_path / "home"
@@ -145,3 +166,63 @@ def test_vessel_capsule_and_rest_api(tmp_path: Path):
         assert r_un.json()["removed"] is True
     finally:
         core.close()
+
+
+def test_connect_as_a_companion_with_a_removable_guide(tmp_path: Path):
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".codex" / "config.toml").write_text('model = "x"\n', encoding="utf-8")
+    (home / ".claude").mkdir()
+    notes = home / ".claude" / "CLAUDE.md"
+    original = "# 我的约定\r\n\r\n先写测试。\r\n"
+    notes.write_bytes(original.encode())
+    with Anima.open(tmp_path / "data") as app:
+        vessels = _make_vessels(app, home)
+        soul = app.characters.create("潮汐", persona={"personality": "温柔而独立"})
+        done = vessels.infuse("claude-code", soul_id=soul, guide=True)
+        assert done["soul"]["name"] == "潮汐" and done["guided"] and done["agent"] is None
+        text = notes.read_bytes().decode()
+        assert text.startswith(original.rstrip()) and "get_profile_summary" in text and "潮汐" in text
+        found = {v["id"]: v for v in vessels.detect()}["claude-code"]
+        assert found["infused"] and found["guided"] and found["soul"] == {"id": soul, "name": "潮汐"}
+        assert not app.agents.list()  # No second identity is created alongside the companion.
+        # Reconnecting as the app itself refreshes the same section instead of adding another.
+        vessels.infuse("claude-code", guide=True)
+        text = notes.read_bytes().decode()
+        assert text.count("guide - begin") == 1 and "潮汐" not in text
+        assert {v["id"]: v for v in vessels.detect()}["claude-code"]["soul"] is None
+        vessels.uninfuse("claude-code")
+        assert notes.read_bytes().decode().rstrip() == original.rstrip()
+        # A file that held nothing else disappears again. Without consent it is never written.
+        agents = home / ".codex" / "AGENTS.md"
+        vessels.infuse("codex")
+        assert not agents.exists()
+        vessels.infuse("codex", guide=True)
+        assert agents.is_file()
+        vessels.uninfuse("codex")
+        assert not agents.exists()
+        # A damaged section is left alone, and the connection still works.
+        agents.write_text("<!-- Anima guide - begin -->\n半段", encoding="utf-8")
+        broken = vessels.infuse("codex", guide=True)
+        assert broken["infused"] and broken["guide_note"] and "半段" in agents.read_text(encoding="utf-8")
+
+
+def test_companion_identity_over_mcp(tmp_path: Path):
+    from anima.mcp_server import McpDispatcher
+
+    with Anima.open(tmp_path / "data") as app:
+        soul = app.characters.create("潮汐", persona={"personality": "温柔而独立", "speaking_style": "短句"})
+        app.souls.update_modules(soul, preset="full_soul")
+        tool = app.agents.create("Codex", platform="codex")["id"]
+        mcp = McpDispatcher(app)
+
+        def ask(pid, method, **params):
+            who = app.agents.verify_token(app.agents.issue_token(pid)["token"])
+            return mcp.handle_jsonrpc({"id": 1, "method": method, "params": params}, token_principal=who)[0]["result"]
+
+        me = ask(soul, "tools/call", name="get_profile_summary")["structuredContent"]["you_are"]
+        assert me["personality"] == "温柔而独立" and me["name"] == "潮汐" and me["mood"]
+        assert "这个伙伴" in ask(soul, "initialize")["instructions"]
+        assert "you_are" not in ask(tool, "tools/call", name="get_profile_summary")["structuredContent"]
+        app.souls.update_modules(soul, modules={"persona_facets": False})
+        assert "personality" not in ask(soul, "tools/call", name="get_profile_summary")["structuredContent"]["you_are"]

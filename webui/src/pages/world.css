@@ -1,0 +1,95 @@
+/* A planet small enough to walk around. Whoever speaks glows, the others listen. */
+.planet {
+  position: relative; height: 340px; margin-bottom: 14px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--lift);
+  background: var(--well); color: var(--foreground);
+}
+.planet > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.planet ellipse { fill: color-mix(in srgb, var(--cold) 22%, transparent); }
+.planet ellipse + ellipse { fill: color-mix(in oklab, var(--cold) 40%, var(--well)); }
+.planet-stars {
+  position: absolute; inset: 0 0 45%; opacity: .8;
+  background-image: radial-gradient(circle, var(--primary) 1px, transparent 1.6px), radial-gradient(circle, var(--primary) .8px, transparent 1.4px);
+  background-size: 173px 113px, 97px 151px; background-position: 18px 24px, 61px 47px;
+  mask-image: linear-gradient(black, transparent);
+}
+.planet-soul {
+  position: absolute; display: grid; justify-items: center; gap: 4px; width: 84px; translate: -50% -46px; --lit: var(--tone);
+  transition: opacity .4s, filter .4s;
+}
+.dark .planet-soul, .dark .planet-bubble, .dark .talk li, .dark .world-views > div { --lit: var(--night-tone); }
+.planet-soul .soul-avatar { transition: box-shadow .4s, scale .4s cubic-bezier(.22, 1, .36, 1); }
+.planet-soul span:last-child {
+  max-width: 100%; padding: 1px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px;
+  font-size: 13px; font-weight: 560; background: color-mix(in srgb, var(--card) 76%, transparent);
+}
+.planet-soul:hover .soul-avatar { scale: 1.08; }
+.planet-soul[aria-pressed=true] .soul-avatar { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--lit); }
+.planet-soul[data-away] { opacity: .42; }
+.planet-soul[data-speaking] .soul-avatar { scale: 1.14; box-shadow: 0 0 0 5px color-mix(in srgb, var(--lit) 24%, transparent), 0 0 34px var(--lit); }
+.planet-bubble {
+  --half: min(170px, 42vw);
+  position: absolute; z-index: 1; width: calc(var(--half) * 2); padding: 11px 16px; translate: -50% -100%; --lit: var(--tone);
+  left: clamp(var(--half) + 12px, calc(var(--x) * 1%), 100% - var(--half) - 12px); top: calc(var(--y) * 1% - 62px);
+  border-radius: 10px; background: var(--card); border: 1px solid color-mix(in srgb, var(--lit) 34%, transparent); box-shadow: 0 8px 26px rgb(20 30 70 / 12%);
+}
+.planet-bubble p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 14.5px; line-height: 1.6; }
+.planet-state { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-size: 13px; color: color-mix(in oklab, var(--foreground) 88%, var(--primary)); }
+
+.gather { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; padding: 6px 6px 6px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.gather > svg { flex: none; width: 17px; height: 17px; color: var(--faint); }
+.gather input { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding-inline: 0; }
+.gather:focus-within { border-color: var(--ring); }
+
+.world-join { margin: -16px 0 22px; }
+
+.scenes { margin-bottom: 14px; }
+.scenes > li + li { border-top: 1px solid var(--border); }
+.scenes > li > button { display: flex; align-items: center; gap: 14px; width: calc(100% + 20px); min-height: 64px; margin-inline: -10px; padding: 8px 10px; border-radius: 6px; text-align: left; }
+.scenes > li > button:hover { background: var(--hover); }
+.scenes > li > button > svg { flex: none; width: 16px; height: 16px; color: var(--faint); transition: rotate .2s; }
+.scenes [aria-expanded=true] > svg { rotate: 180deg; }
+.scene-cast { display: flex; flex: none; }
+.scene-cast .soul-avatar + .soul-avatar { margin-left: -9px; box-shadow: 0 0 0 2px var(--background); }
+.scene-line { flex: 1; min-width: 0; }
+.scene-line strong { display: block; font-weight: 600; }
+.scene-line small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted-foreground); }
+.scenes time { flex: none; font-size: 13px; color: var(--muted-foreground); }
+
+.talk { padding: 6px 0 20px; }
+.talk ol { display: grid; gap: 12px; }
+.talk li { display: flex; align-items: flex-start; gap: 10px; max-width: 86%; --lit: var(--tone); }
+.talk li[data-side=right] { flex-direction: row-reverse; justify-self: end; text-align: right; }
+.talk li p { margin-top: 3px; padding: 9px 14px; border-radius: 10px; text-align: left; line-height: 1.7; background: color-mix(in srgb, var(--lit) 10%, var(--card)); }
+.talk li small, .talk footer small { font-size: 12.5px; color: var(--muted-foreground); }
+.talk dl { display: grid; gap: 8px; margin: 18px 0 8px; padding: 14px 18px; border-radius: 10px; background: var(--muted); }
+.talk dt { font-size: 13px; color: var(--muted-foreground); }
+.talk > .empty-line { margin-top: 14px; }
+.talk footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.world-views { display: grid; gap: 10px; margin-bottom: 16px; }
+.world-views > div { padding: 12px 16px; border-radius: 10px; --lit: var(--tone); background: color-mix(in srgb, var(--lit) 9%, var(--card)); }
+.world-views dt { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.world-views dd { margin-top: 4px; line-height: 1.7; }
+.world-hint { margin: 18px 0 0; }
+.habit { margin-top: 14px; }
+.habit h3 { margin-bottom: 7px; font-size: 13.5px; font-weight: 500; }
+.habit .chips button:not([aria-pressed=true]) { background: var(--card); }
+.habit-note { margin: 16px 0 0; }
+
+@media (max-width: 560px) {
+  .planet { height: 300px; }
+  .planet-soul { width: 58px; }
+  .planet-soul .soul-avatar { --size: 38px !important; }
+  .planet-soul span:last-child { padding-inline: 4px; font-size: 12px; }
+  .planet-soul { translate: -50% -38px; }
+  .gather > svg { display: none; }
+  .gather { padding-left: 12px; }
+  .scenes time { display: none; }
+  .talk li { max-width: 94%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .planet-bubble { animation: bubble .45s cubic-bezier(.22, 1, .36, 1); }
+  .planet-soul .soul-avatar { animation: breathe 5s ease-in-out infinite; animation-delay: calc(var(--i) * -.9s); }
+}
+@keyframes bubble { from { opacity: 0; scale: .92; } }
+@keyframes breathe { 50% { transform: translateY(-4px); } }

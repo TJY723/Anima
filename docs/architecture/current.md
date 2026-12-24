@@ -33,6 +33,11 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 | 0018 | `dsh_links` 保存工作区配对和读写范围，`dsh_receipts` 防止重复写入 |
 | 0019 | `relationship_sources.interpretation_ms` 保留解读时间，`relationship_moments.change_set_id` 关联整理变更 |
 | 0020 | `dsh_links.last_recall_count` 区分无回执、没有匹配和实际返回的 1 至 4 条记忆 |
+| 0030 | `soul_manner` 保存每个伙伴的说话设定，`model_notes` 保存对每个模型的叮嘱，并为统计近期用语建索引 |
+| 0031 | `person_ties` 保存每个伙伴与朋友的亲近程度和介绍，`person_notes` 与 `person_note_sources` 保存单独的笔记和原话依据，`care_deliveries` 记录主动关心送到 QQ 的结果。`astrbot_links` 增加送达开关 |
+| 0032 | `soul_speech` 保存每个伙伴的声音、语速和同意使用的声音服务。声音和录音不入库，发送记录只写用途、服务和关联的消息 ID |
+| 0033 | `pictures` 保存对话里的图片、所属的话和一句描述，原图在文件库中按内容摘要存放，随备份走。`soul_drawing` 保存每个伙伴是否画图、样子、画风、每日张数和同意使用的服务。没有归属的图片一天后清除 |
+| 0034 | `tables_together`、`table_seats` 保存一起聊的桌子和座位，`table_lines` 保存桌上的话，`table_heard` 记下每句话谁在场听到。这些话不进入 `raw_events` 和 `memories`，删除一句或散桌时一并清除 |
 
 ## 管理入口与应用接口
 
@@ -95,6 +100,12 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 [回应提示](../../src/anima/core/services/response.py)结合当前意愿、已知习惯与尚未解决的经历。自动引导不要求复述对方口头禅。明确追问短主题时，[本地检索](../../src/anima/core/textsearch.py)对主题检查词边界，沿用原有权限与可见性过滤。它无法保证识别同义改写。
 
 管理接口 `POST /api/souls/{sid}/simulate` 默认使用 `use_llm=false` 和 `commit_turn=false`。本地预演允许在本机查找沉睡记忆，跳过对话、向量、重排调用和会话写入。显式要求保存时，原始发言仍按自动整理设置处理。只有 `generated_by=llm` 表示模型生成了回复，`dry_run` 提供本地检查结果。
+
+对话页使用 `POST /api/souls/{sid}/simulate/stream`，请求内容和处理过程与 `/simulate` 相同，回答逐行送出 JSON：`{"say": …}` 是新写出的一段，`{"done": …}` 是与 `/simulate` 相同的完整结果，出错时为 `{"error", "message"}`，被停下时为 `{"stopped": true}`。开始送出后状态码固定为 200，错误写在行里；空行只用来保持连接。[边写边显示](../../src/anima/core/services/live.py)只提前送出整理后不会再变的文字，`mend=model` 时等改写结束再送。断开连接不会中断回答，`POST /api/souls/{sid}/conversation/stop` 才会：它按编号停下回答，并收回这一轮已经保存的原话；`again=true` 用于换个说法，不收回。
+
+对话页另外传入 `history`（最近的对话）、`turn`（这一轮的编号）和 `tz`。同一编号重发时，用户的话只保存一次；已有保存的回复时直接返回，不再调用模型。编号写入外发日志的 `item_refs`，回执由日志推导，只列出真正放进上下文的记忆。`GET /api/souls/{sid}/conversation` 按场合返回已保存的对话和每轮回执，`POST /api/souls/{sid}/conversation/withdraw` 收回本页保存的原话。
+
+[一起聊](../../src/anima/core/services/together.py)由 `/api/together` 管理。`POST /api/together/{tid}/talk` 逐行送出 JSON：`{"who"}` 表示轮到谁，`{"say"}` 是新写出的一段，`{"line"}` 是已保存的一句，`{"quiet"}` 表示这位没有要补充的，`{"missed", "message"}` 表示没能取得回答。每位伙伴单独调用一次模型，只收到自己的设定、可以分享的回忆、在场的人都知道的往事和自己听到过的话。请求必须带上页面显示的模型标识，模型换过就拒绝发送。同一编号重发时，用户的话只存一次，只补上还没开口的伙伴。伙伴与用户私聊时，可以想起自己在场时桌上说过的相关内容。
 
 ## 编辑、刷新与恢复
 

@@ -22,6 +22,7 @@ Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代�
 | cmdk | MIT | Ctrl+K 搜索面板 |
 | sonner | MIT | 操作提示 |
 | Inter（`@fontsource-variable/inter`） | SIL OFL 1.1 | 界面字体，本地打包，不从外部加载 |
+| 思源宋体（`@fontsource-variable/noto-serif-sc`） | SIL OFL 1.1 | 名字、标题和回忆正文，本地打包，不从外部加载 |
 | JetBrains Mono（`@fontsource/jetbrains-mono`） | SIL OFL 1.1 | 等宽字体，本地打包，不从外部加载 |
 
 仓库附带 [shadcn/ui 的许可原文](LICENSES/shadcn-ui.txt)。其他组件的许可随依赖包提供。分发编译后的界面时，请一并提供实际打包组件和字体所需的版权、许可及其他声明。

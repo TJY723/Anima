@@ -10,6 +10,8 @@ import { api, type CostSummary, type EgressEntry, type ModelPreset, type ModelPr
 import { useApp, type SettingsSection } from "../store";
 import { Block, Callout, ErrorNote, Loading, useAction } from "../bits";
 import { fmtTime } from "../labels";
+import { ModelNotes } from "../companion/ModelNotes";
+import type { ModelNote } from "../lib/manner";
 import Recovery from "./Recovery";
 
 const PURPOSE_LABEL: Record<string, string> = {
@@ -21,7 +23,19 @@ const PURPOSE_LABEL: Record<string, string> = {
   query_embed: "深度回忆",
   deep_rerank: "深度回忆排序",
   soul_affect: "更新心情",
-  soul_playground: "试聊",
+  soul_playground: "对话",
+  soul_rewrite: "对话改口",
+  soul_world: "伙伴在小世界聊天",
+  soul_together: "几个伙伴一起聊",
+  soul_day: "伙伴的作息",
+  soul_journal: "伙伴写日记",
+  soul_care: "主动关心",
+  soul_circle: "记住朋友的事",
+  speech_say: "把话读出来",
+  speech_hear: "听写你的话",
+  picture_look: "看你发的图",
+  picture_idea: "想好画什么",
+  picture_draw: "画图",
   extract: "整理记忆",
   chat: "辅助对话",
 };
@@ -41,16 +55,19 @@ export default function Settings({ section }: { section?: SettingsSection }) {
     model: "deepseek-flash",
   });
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, string[]>>({});
+  const [notes, setNotes] = useState<ModelNote[]>();
   const act = useAction();
 
   const load = async () => {
     act.setError(null);
     try {
-      const [c, eg, cs] = await Promise.all([
+      const [c, eg, cs, spoken] = await Promise.all([
         api.get<ModelsConfig>("/models/config"),
         api.get<EgressEntry[]>("/egress", { limit: 60 }),
         api.get<CostSummary>("/models/cost", { days: 30 }),
+        api.get<ModelNote[]>("/manner/models"),
       ]);
+      setNotes(spoken);
       setCfg(c);
       setEgress(eg);
       setCost(cs);
@@ -143,9 +160,9 @@ export default function Settings({ section }: { section?: SettingsSection }) {
   </div>;
 
   const refresh = async () => { await Promise.all([load(), reload()]); };
-  const role = (key: "extraction" | "chat" | "embedding" | "rerank", title: string, desc: string, plain = false) =>
-    <RoleRow title={title} desc={desc} role={key} current={cfg.roles[key]} providers={cfg.providers}
-      discovered={discoveredModels} hideTemp={plain} onSaved={refresh} />;
+  const role = (key: keyof ModelsConfig["roles"], title: string, desc: string, plain = false, example?: string, local = !example) =>
+    <RoleRow title={title} desc={desc} role={key} current={cfg.roles[key]} providers={local ? cfg.providers : cfg.providers.filter(p => p.kind !== "ollama")}
+      discovered={discoveredModels} hideTemp={plain} example={example} onSaved={refresh} />;
   const rule = (key: "auto_extract" | "quiet_mode" | "off_peak_only" | "paused" | "fallback_to_eco_on_budget", title: string, hint: string, fallback = false) =>
     <label className="switch-line"><span>{title}<small>{hint}</small></span>
       <Switch checked={cfg.policy[key] ?? fallback} disabled={act.busy} onCheckedChange={v => void savePolicy({ [key]: v })} />
@@ -250,7 +267,19 @@ export default function Settings({ section }: { section?: SettingsSection }) {
         </Block>
         {cfg.providers.length > 0 && <Block title="用哪个模型">
           {role("extraction", "整理记忆", "阅读聊天记录，提取和合并长期记忆。")}
-          {role("chat", "试聊", "不填时使用整理记忆的模型。")}
+          {role("chat", "对话", "不填时使用整理记忆的模型。")}
+          <details className="more" open={!!(cfg.roles.speech || cfg.roles.hearing) || undefined}>
+            <summary>让 TA 出声、听你说话（可选）</summary>
+            {role("speech", "云端的声音", "把 TA 的话读出来。选好以后，到伙伴的「说话」页挑声音。硅基流动填 FunAudioLLM/CosyVoice2-0.5B，智谱填 glm-tts。", true, "FunAudioLLM/CosyVoice2-0.5B")}
+            {role("hearing", "听写", "在对话框里用说的。硅基流动填 FunAudioLLM/SenseVoiceSmall，智谱填 glm-asr-2512。", true, "FunAudioLLM/SenseVoiceSmall")}
+            <p className="part-hint">声音服务按字数或时长收费，不计入每天的 Token 上限，请在服务商那里设置限额。不接也可以用电脑自带的声音。</p>
+          </details>
+          <details className="more" open={!!(cfg.roles.vision || cfg.roles.drawing) || undefined}>
+            <summary>让 TA 看图、画图（可选）</summary>
+            {role("vision", "看图", "看懂你在对话里发的图片，写成一句描述。智谱填 glm-4.6v-flash（免费），硅基流动填 zai-org/GLM-4.6V，本机 Ollama 填会看图的模型。", true, "glm-4.6v-flash", true)}
+            {role("drawing", "画图", "选好以后，到伙伴的「说话」页打开画图。智谱填 cogview-3-flash（免费），硅基流动填 Kwai-Kolors/Kolors。", true, "cogview-3-flash")}
+            <p className="part-hint">看图计入每天的 Token 上限。画图按张收费，每个伙伴一天能画几张由你定。免费模型和价格以服务商当前的说明为准。</p>
+          </details>
           <details className="more" open={!!(cfg.roles.embedding || cfg.roles.rerank) || undefined}>
             <summary>让深度回忆更准（可选）</summary>
             {role("embedding", "语义查找", "按意思而不是字面找到记忆和资料，也叫 Embedding 模型，例如 bge-m3。", true)}
@@ -265,13 +294,18 @@ export default function Settings({ section }: { section?: SettingsSection }) {
         </Block>}
       </div>
       <aside>
-        <Block className="tinted" title="会发送什么" hint="只有整理、试聊和深度回忆会调用模型，每次发送都记录在「备份与用量」里。">
+        <Block className="tinted" title="会发送什么" hint="只有整理、对话、仔细回忆，和打开了的伙伴生活、声音、图片会调用模型，每次发送都记录在「备份与用量」里。">
           <dl className="notes">
             <div><dt>整理记忆</dt><dd>待整理的对话，以及相关的已有记忆</dd></div>
-            <div><dt>试聊</dt><dd>你输入的话，以及想起的内容</dd></div>
+            <div><dt>对话</dt><dd>你输入的话、想起的内容和 TA 的说话设定</dd></div>
+            <div><dt>声音</dt><dd>用云端声音时发送要读的那句话，听写时发送你的录音。两边都不在 Anima 里保存</dd></div>
+            <div><dt>图片</dt><dd>看图时发送你选的那张图，画图时发送一段画面描述。图片只存在这台电脑上</dd></div>
             <div><dt>不配置模型</dt><dd>仍可记录、导入和查找，全部在本机完成</dd></div>
           </dl>
         </Block>
+        {notes && <Block tile="gold" title="给模型的话" hint="每个模型的毛病不一样。写在这里的话跟着模型走，所有伙伴共用。">
+          <ModelNotes models={notes} changed={setNotes}/>
+        </Block>}
       </aside>
     </div>}
 
@@ -339,7 +373,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
                 <td className="whitespace-nowrap text-muted-foreground">{fmtTime(e.at)}</td>
                 <td>{PURPOSE_LABEL[e.purpose] ?? e.purpose}</td>
                 <td>{e.provider} <span className="text-muted-foreground">{e.model}</span></td>
-                <td>{e.item_refs?.length ?? 0} 项</td>
+                <td>{e.item_refs?.filter(ref => !ref.startsWith("turn:")).length ?? 0} 项</td>
                 <td className="tabular-nums">{((e.tokens_in ?? 0) + (e.tokens_out ?? 0)).toLocaleString()}</td>
                 <td title={e.error ?? (e.duration_ms != null ? e.duration_ms + " 毫秒" : undefined)}>
                   {e.status === "ok" ? "成功" : <span className="text-destructive">失败</span>}</td>
@@ -429,15 +463,17 @@ function RoleRow({
   providers,
   discovered,
   hideTemp,
+  example,
   onSaved,
 }: {
   title: string;
   desc: string;
-  role: "extraction" | "chat" | "embedding" | "rerank";
+  role: keyof ModelsConfig["roles"];
   current: ModelsConfig["roles"]["extraction"];
   providers: ModelProvider[];
   discovered: Record<string, string[]>;
   hideTemp?: boolean;
+  example?: string;
   onSaved: () => Promise<void>;
 }) {
   const [provId, setProvId] = useState(current?.provider_id ?? (providers[0]?.id ?? "none"));
@@ -486,9 +522,9 @@ function RoleRow({
             <Input
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              aria-label={title + "的模型名称"} placeholder="模型名称，如 deepseek-flash"
+              aria-label={title + "的模型名称"} placeholder={example ?? "模型名称，如 deepseek-flash"}
               list={`models-${role}`}
-              className="w-[220px]"
+              className={example ? "w-[300px]" : "w-[220px]"}
             />
             {suggestions.length > 0 && (
               <datalist id={`models-${role}`}>

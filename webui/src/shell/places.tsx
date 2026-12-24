@@ -1,34 +1,54 @@
 import type { ReactNode } from "react";
 import {
-  Activity, BookHeart, Compass, ContactRound, Cpu, DatabaseBackup, FileUp, FolderOpen, History, Library, ListChecks, MessageCircle, MoonStar,
-  ScanSearch, Settings2, SlidersHorizontal, Sparkles, Waypoints,
+  Activity, AudioLines, BookHeart, BookOpenText, Compass, ContactRound, Cpu, DatabaseBackup, FileUp, FolderOpen, History, IdCard, Library, ListChecks, MessageCircle, MessagesSquare,
+  MoonStar, Orbit, ScanSearch, Settings2, SlidersHorizontal, Sparkles, Waypoints,
 } from "lucide-react";
 import type { FrameTab } from "../bits";
 import type { SoulProfile } from "../api";
+import type { Space } from "../lib/prefs";
 import { profileParts } from "../lib/soulHome";
 import type { Route } from "../store";
 
 export type Place = { key: string; label: string; icon: ReactNode; pages: Route["page"][]; words?: string[] };
 
-/* Everything outside a companion. The sidebar, the phone menu and Ctrl K all read this list. */
-export const PLACES: Place[] = [
-  { key: "memories", label: "记忆库", icon: <Library />, pages: ["memories", "timeline", "dream", "import", "recall"], words: ["全部记忆", "关于我", "回收站"] },
-  { key: "projects", label: "项目", icon: <FolderOpen />, pages: ["projects"], words: ["我的项目", "任务"] },
-  { key: "people", label: "人物", icon: <ContactRound />, pages: ["people"], words: ["友人", "称呼", "账号"] },
-  { key: "knowledge", label: "资料库", icon: <BookHeart />, pages: ["knowledge"], words: ["知识库", "文档"] },
-  { key: "vessels", label: "连接应用", icon: <Waypoints />, pages: ["vessels"], words: ["令牌", "MCP", "胶囊"] },
-];
+/* Everything outside a companion's own pages. The sidebar, the phone menu and Ctrl K all read this list. */
+const place = {
+  together: { key: "together", label: "一起聊", icon: <MessagesSquare />, pages: ["together"], words: ["群聊", "几个伙伴", "同桌"] },
+  world: { key: "world", label: "小世界", icon: <Orbit />, pages: ["world"], words: ["伙伴互动", "聊天", "讨论", "后台"] },
+  shared: { key: "shared", label: "共同回忆", icon: <BookHeart />, pages: ["shared"], words: ["回忆", "手记"] },
+  about: { key: "about", label: "关于我", icon: <IdCard />, pages: ["about"], words: ["名片", "偏好", "称呼"] },
+  memories: { key: "memories", label: "记忆库", icon: <Library />, pages: ["memories", "timeline", "dream", "import"], words: ["全部记忆", "回收站"] },
+  projects: { key: "projects", label: "项目", icon: <FolderOpen />, pages: ["projects"], words: ["我的项目", "任务"] },
+  knowledge: { key: "knowledge", label: "资料库", icon: <BookOpenText />, pages: ["knowledge"], words: ["知识库", "文档"] },
+  people: { key: "people", label: "认识的人", icon: <ContactRound />, pages: ["people"], words: ["人物", "友人", "朋友", "称呼", "账号", "分量"] },
+  recall: { key: "recall", label: "查找测试", icon: <ScanSearch />, pages: ["recall"], words: ["召回效果对比", "检索"] },
+  vessels: { key: "vessels", label: "连接应用", icon: <Waypoints />, pages: ["vessels"], words: ["令牌", "MCP", "胶囊"] },
+} satisfies Record<string, Place>;
+type PlaceKey = keyof typeof place;
 
+/* The same places in every space. Only what sits in front changes, and nothing is ever hidden for good. */
+type Side = { lead: "souls" | "places"; main: Place[]; more: Place[]; phone: Place[] };
+const side = (lead: Side["lead"], main: PlaceKey[], more: PlaceKey[], phone: PlaceKey[]): Side =>
+  ({ lead, main: main.map(k => place[k]), more: more.map(k => place[k]), phone: phone.map(k => place[k]) });
+export const SIDES: Record<Space, Side> = {
+  companion: side("souls", ["together", "world", "shared", "people", "about", "memories", "vessels"], ["projects", "knowledge", "recall"], ["shared", "world", "about"]),
+  work: side("places", ["projects", "knowledge", "memories", "vessels"], ["about", "together", "world", "people", "recall"], ["projects", "knowledge", "memories"]),
+};
+
+/* Reading and browsing come first. The tools that work on memories stand apart from them. */
 export const LIBRARY: FrameTab[] = [
   { key: "memories", label: "全部记忆", icon: <Library />, to: "memories" },
   { key: "timeline", label: "聊天记录", icon: <History />, to: "timeline" },
+];
+export const LIBRARY_TOOLS: FrameTab[] = [
   { key: "dream", label: "自动整理", icon: <MoonStar />, to: "dream" },
   { key: "import", label: "导入", icon: <FileUp />, to: "import" },
   { key: "recall", label: "查找测试", icon: <ScanSearch />, to: "recall" },
 ];
 
-/* Pages reachable by name from Ctrl K in addition to the places above. */
-export const EXTRAS: Place[] = [
+/* Everything that can be reached by name from Ctrl K. */
+export const EVERYWHERE: Place[] = [
+  ...[place.about, place.memories, place.projects, place.knowledge, place.people, place.vessels, place.together, place.world],
   { key: "timeline", label: "聊天记录", icon: <History />, pages: [], words: ["时间线", "对话"] },
   { key: "dream", label: "自动整理", icon: <MoonStar />, pages: [], words: ["梦境", "冲突"] },
   { key: "import", label: "导入聊天记录", icon: <FileUp />, pages: [] },
@@ -41,14 +61,15 @@ export const EXTRAS: Place[] = [
   { key: "setup", label: "新手引导", icon: <Sparkles />, pages: [] },
 ];
 
-/* One companion, five pages. A memory-only assistant has no mood or personality to show. */
+/* One companion, six pages. A memory-only assistant has no mood or personality to show. */
 export function companionTabs(soul: SoulProfile): FrameTab[] {
   const { simple } = profileParts(soul.modules);
   return [
     { key: "now", label: simple ? "概览" : "此刻", icon: <Activity />, to: "me/" + soul.id },
     { key: "archive", label: "回忆", icon: <BookHeart />, to: "shared/" + soul.id },
-    { key: "chat", label: "试聊", icon: <MessageCircle />, to: "workbench/" + soul.id + "/playground" },
-    ...(simple ? [] : [{ key: "personality", label: "性格", icon: <Compass />, to: "workbench/" + soul.id + "/personality" }]),
+    { key: "chat", label: "对话", icon: <MessageCircle />, to: "workbench/" + soul.id + "/playground" },
+    ...(simple ? [] : [{ key: "personality", label: "性格", icon: <Compass />, to: "workbench/" + soul.id + "/personality" },
+      { key: "voice", label: "说话", icon: <AudioLines />, to: "workbench/" + soul.id + "/voice" }]),
     { key: "settings", label: "设置", icon: <SlidersHorizontal />, to: "workbench/" + soul.id + "/settings" },
   ];
 }

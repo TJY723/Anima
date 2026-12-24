@@ -7,18 +7,17 @@ import { CompanionFrame, NoCompanion } from "./CompanionFrame";
 import { useCompanion } from "./useCompanion";
 import Personality from "./Personality";
 import Settings from "./Settings";
+import { Speaking } from "./Speaking";
 
-const Playground = lazy(() => import("../pages/Playground"));
+const Chat = lazy(() => import("./chat/Chat"));
 const CharacterCard = lazy(() => import("../pages/Characters"));
 
 export default function Companion({ tab, panel }: { tab: CompanionTab; panel?: CompanionPanel }) {
   const { currentSoul: soul } = useApp();
   if (!soul) return <NoCompanion/>;
   return <CompanionFrame soul={soul}>
-    <div className="page page-body">
-      {tab === "chat" ? <Suspense fallback={<Loading>正在打开试聊…</Loading>}><Playground key={soul.id} soul={soul}/></Suspense>
-        : <Profile key={soul.id} summary={soul} tab={tab} panel={panel}/>}
-    </div>
+    {tab === "chat" ? <Suspense fallback={null}><Chat key={soul.id} soul={soul}/></Suspense>
+      : <div className="page page-body"><Profile key={soul.id} summary={soul} tab={tab} panel={panel}/></div>}
   </CompanionFrame>;
 }
 
@@ -35,6 +34,8 @@ function Profile({ summary, tab, panel }: { summary: SoulProfile; tab: Companion
     return () => cancelAnimationFrame(frame);
   }, [panel, loaded]);
   if (tab === "settings") return <><ErrorNote error={error}/><Settings companion={companion}/></>;
+  if (tab === "voice") return simple ? <p className="empty-line">这个助手只管理记忆，没有自己的说话方式。需要时可以在「设置」里打开。</p>
+    : <Speaking key={soul.id} soul={soul}/>;
   const onCard = tab === "card" && !!card;
   return <>
     {card && <div className="switcher" role="group" aria-label="性格内容">

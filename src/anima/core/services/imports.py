@@ -79,7 +79,7 @@ class ImportService:
         if learn_relationship:
             if (not character_id or len(speakers) != 2 or {roles[name] for name in speakers} != {"user", "assistant"}
                     or not speaker_roles or not all(name in speaker_roles for name in speakers)):
-                raise PolicyViolation("学习相处习惯前，请指定角色并确认只有你和它两位说话人。")
+                raise PolicyViolation("学习相处习惯前，请指定角色并确认只有你和 TA 两位说话人。")
         total = sum(info["count"] for name, info in speakers.items() if roles[name] not in ("skip", "merge"))
         if not total:
             raise PolicyViolation("请保留至少一条消息，再确认导入。")

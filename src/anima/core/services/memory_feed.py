@@ -6,6 +6,7 @@ import sqlite3
 
 from anima.core.db import Database
 from anima.core.errors import PolicyViolation
+from anima.core.services.tiers import tier_of
 
 
 def _state(conn: sqlite3.Connection) -> dict[str, int]:
@@ -49,6 +50,7 @@ def page(db: Database, *, after: int, until: int | None, limit: int) -> dict:
                 continue
             item = dict(row)
             del item["position"]
+            item["level"] = tier_of(item)
             remaining -= len(item["content"])
             items.append(item)
         return {"items": items, "removed": removed, "epoch": latest["epoch"], "more": more,

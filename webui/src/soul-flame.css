@@ -1,7 +1,9 @@
+.soul-now, .flame-mark {
+  --ice: hsl(calc(var(--soul-hue) + var(--tip)) 96% 76%);
+  --violet: hsl(calc(var(--soul-hue) + var(--side)) 86% 67%);
+  --deep: hsl(calc(var(--soul-hue) + var(--root)) 70% 45%);
+}
 .soul-now {
-  --ice: hsl(calc(var(--soul-hue) - 47) 99% 77%);
-  --violet: hsl(calc(var(--soul-hue) + 22) 86% 69%);
-  --deep: hsl(calc(var(--soul-hue) + 7) 68% 42%);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -9,17 +11,13 @@
   align-items: center;
   min-height: clamp(220px, 23vw, 270px);
   padding: 22px 4%;
-  background:
-    radial-gradient(ellipse 36% 100% at 78% 42%, hsl(var(--soul-hue) 96% 72% / calc(.15 + .17 * var(--strength))), transparent),
-    linear-gradient(118deg, var(--card) 5%, var(--wash) 62%, hsl(var(--soul-hue) 78% 78% / .23));
+  background: var(--well);
 }
-.dark .soul-now {
-  --deep: hsl(calc(var(--soul-hue) + 3) 98% 72%);
-  --violet: hsl(calc(var(--soul-hue) + 28) 98% 78%);
-  background:
-    radial-gradient(ellipse 38% 92% at 78% 49%, hsl(var(--soul-hue) 72% 50% / calc(.25 + .27 * var(--strength))), transparent),
-    linear-gradient(118deg, var(--card) 13%, #121b34 67%, #172546);
+:is(.dark .soul-now, .dark .flame-mark) {
+  --deep: hsl(calc(var(--soul-hue) + var(--root)) 88% 62%);
+  --violet: hsl(calc(var(--soul-hue) + var(--side)) 94% 74%);
 }
+.dark .soul-aura [data-spark] { fill: var(--ice); }
 .soul-now-text { width: 56%; min-width: 0; }
 .soul-now[data-form="off"] { background: var(--wash); }
 .soul-now[data-form="off"] .soul-aura { filter: grayscale(1); opacity: .38; }
@@ -35,12 +33,8 @@
   user-select: none;
   mask-image: linear-gradient(90deg, transparent 3%, black 44%);
 }
+.soul-aura [data-touch] { pointer-events: all; cursor: pointer; }
 .soul-aura svg { display: block; width: 100%; overflow: visible; }
-.soul-height {
-  transform-origin: 0 63px;
-  transform: scaleY(var(--height));
-}
-.soul-billow { transform-origin: 0 60px; }
 .soul-ripple { transform-origin: 0 84px; }
 .soul-tide { transform-origin: 0 45px; }
 .soul-now button.soul-still {
@@ -58,11 +52,6 @@
 }
 .soul-still svg { width: 15px; height: 15px; }
 .soul-now button.soul-still:hover { background: var(--card); }
-@keyframes flame-float {
-  0%,100% { transform: translateY(1px) rotate(calc(var(--sway) * -.7)); }
-  46% { transform: translateY(var(--lift)) rotate(var(--sway)) scale(1.024,1.048); }
-  72% { transform: translateY(calc(var(--lift) * .38)) rotate(0deg); }
-}
 @keyframes flame-shine {
   0%,100% { opacity: .68; }
   45% { opacity: 1; }
@@ -75,30 +64,20 @@
   0%,100% { transform: scale(.74); opacity: .6; }
   48% { transform: scale(1.16); opacity: .14; }
 }
-@keyframes flame-sparks {
-  0%,100% { transform: translateY(4px); opacity: .43; }
-  52% { transform: translateY(-9px); opacity: .9; }
-}
 @media (prefers-reduced-motion: no-preference) {
-  .soul-now:not([data-motion="static"]) .soul-aura :is(.soul-billow,.soul-ripple,.soul-halo,.soul-sparks,.soul-tide) {
+  .soul-now:not([data-motion="static"]) .soul-aura :is(.soul-ripple,.soul-halo,.soul-tide) {
     animation: var(--motion) var(--cycle) ease-in-out infinite;
     animation-play-state: var(--play, running);
   }
   .soul-now[data-motion="paused"] { --play: paused; }
-  .soul-billow { --motion: flame-float; }
-  .soul-now:not([data-motion="static"]) .soul-aura .soul-sparks {
-    animation-delay: calc(var(--cycle) * -.28);
-  }
   .soul-now:not([data-motion="static"]) .soul-aura .soul-tide {
     animation-duration: calc(var(--cycle) * 1.45);
   }
   .soul-ripple { --motion: flame-expand; }
   .soul-halo { --motion: flame-shine; }
-  .soul-sparks { --motion: flame-sparks; }
   .soul-tide { --motion: flame-wave; }
   .soul-now[data-motion="live"] .soul-aura stop { transition: stop-color .65s ease; }
-  .soul-now[data-motion="live"] .soul-aura path { transition: fill .55s ease; }
-  .soul-now[data-motion="live"] .soul-height { transition: transform 260ms cubic-bezier(.23,1,.32,1); }
+  .soul-now[data-motion="live"] .soul-jewel path { transition: fill .55s ease; }
   .soul-now button.soul-still { transition: transform 140ms ease-out, opacity 140ms ease-out; }
   .soul-now button.soul-still:active { transform: scale(.97); }
 }

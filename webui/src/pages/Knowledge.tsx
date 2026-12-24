@@ -139,7 +139,7 @@ export default function Knowledge() {
           <Button variant="outline" onClick={() => setAddingNote(!addingNote)}>
             <Plus />写笔记
           </Button>
-          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] bg-primary px-4 text-sm focus-within:ring-[3px] focus-within:ring-ring font-medium text-primary-foreground hover:bg-primary/90">
+          <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md bg-fill px-4 text-sm focus-within:ring-[3px] focus-within:ring-ring font-medium text-fill-foreground hover:bg-primary/90">
             <input type="file" className="sr-only" accept=".md,.txt,.json,.jsonl,.csv,.yaml,.yml,.py,.ts,.tsx,.js,.html,.pdf" onChange={(e) => void uploadFile(e.target.files?.[0])} />
             <FileUp className="size-4" />上传文档
           </label>
@@ -226,7 +226,7 @@ export default function Knowledge() {
                         aria-pressed={on}
                         onClick={() => void toggleGrant(activeCol, p.id, on)}
                         className={cn(
-                          "inline-flex h-9 items-center gap-1.5 rounded-[10px] border bg-card px-3 text-[14px] transition-colors",
+                          "inline-flex h-9 items-center gap-1.5 rounded-md border bg-card px-3 text-[14px] transition-colors",
                           on ? "border-primary/50 bg-primary/15 text-foreground" : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                         )}
                       >

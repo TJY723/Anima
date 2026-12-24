@@ -10,12 +10,13 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.permissions import PermissionService
+from anima.core.services.tiers import TIERS, kept, settle, tier_of
 
 EPISTEMIC = ("user_confirmed", "user_stated", "ai_inferred", "speculative")
 TEMPORAL = ("timeless", "planned", "ongoing", "completed", "expired")
 _MUTABLE = ("content", "kind", "realm", "epistemic", "temporal", "valid_from", "valid_to", "occurred_at",
             "importance", "stability", "activation", "pinned", "visibility",
-            "emotion_tag", "emotion_intensity", "source_channel")
+            "emotion_tag", "emotion_intensity", "source_channel", "tier")
 
 VIVID_THRESHOLD = 0.65
 DORMANT_THRESHOLD = 0.25
@@ -47,8 +48,11 @@ def _validate_changes(values: dict[str, Any]) -> dict[str, Any]:
                 raise PolicyViolation(f"{key} 应为 0 到 1 之间的数字")
         elif key == "pinned":
             if type(value) is not bool:
-                raise PolicyViolation("常驻开关应为布尔值")
+                raise PolicyViolation("铭刻开关应为布尔值")
             cleaned[key] = int(value)
+        elif key == "tier":
+            if value is not None and value not in TIERS:
+                raise PolicyViolation("未知的记忆级别")
         elif key in ("valid_from", "valid_to", "occurred_at") and value is None:
             continue
         elif not isinstance(value, str) or "\0" in value:
@@ -84,7 +88,7 @@ class MemoryService:
         if ns["kind"] == "character_self" and realm == "reality":
             raise PolicyViolation("角色自我空间保存角色设定内的内容，不接受现实用户事实")
         if pinned and epistemic in ("ai_inferred", "speculative"):
-            raise PolicyViolation("AI 推断或猜测在用户确认前不能设为常驻")
+            raise PolicyViolation("AI 推断或猜测在用户确认前不能铭刻")
 
     def add(self, actor_id: str, namespace_id: str, content: str, *, kind: str = "fact",
             realm: str = "reality", epistemic: str = "user_stated", temporal: str = "timeless",
@@ -95,12 +99,15 @@ class MemoryService:
             reason: str = "", change_set_id: str | None = None,
             source_platform: str = "", source_agent_id: str | None = None,
             emotion_tag: str = "", emotion_intensity: float = 0.0,
-            source_channel: str = "") -> str:
+            source_channel: str = "", tier: str | None = None) -> str:
         self.permissions.require(actor_id, namespace_id, "write")
         clean = _validate_changes(dict(content=content, kind=kind, realm=realm, epistemic=epistemic,
                                        temporal=temporal, importance=importance, pinned=pinned,
                                        visibility=visibility, stability=stability, occurred_at=occurred_at,
                                        valid_from=valid_from, valid_to=valid_to))
+        if tier:
+            clean.update(settle(_validate_changes({"tier": tier})))
+            pinned = bool(clean["pinned"])
         self._check_policy(namespace_id, realm, epistemic, temporal, pinned)
         content, kind = clean["content"], clean["kind"]
         mid, now = new_id("memory"), utcnow()
@@ -114,6 +121,10 @@ class MemoryService:
                    source_platform=source_platform.strip(), source_agent_id=source_agent_id,
                    emotion_tag=emotion_tag.strip()[:24], emotion_intensity=emo_int,
                    source_channel=source_channel.strip()[:96])
+        if clean.get("tier"):
+            row["tier"] = clean["tier"]
+        if kept({"tier": None, **row}):
+            row["activation"] = 1.0
         with self.db.tx() as c:
             if supersedes_id:
                 old = self._get_raw(supersedes_id)
@@ -137,7 +148,7 @@ class MemoryService:
     def update(self, actor_id: str, memory_id: str, changes: dict[str, Any], *, reason: str = "",
                automated: bool = False, change_set_id: str | None = None,
                revision: int | None = None) -> int:
-        changes = _validate_changes(changes)
+        changes = settle(_validate_changes(changes))
         with self.db.tx() as c:
             current = self._editable(actor_id, memory_id, revision)
             if automated and current["locked"]:
@@ -145,6 +156,8 @@ class MemoryService:
             merged = {**current, **changes}
             self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
                                bool(merged["pinned"]))
+            if kept(merged) and merged["activation"] < 1.0:
+                merged["activation"] = changes["activation"] = 1.0
             version, now = current["current_version"] + 1, utcnow()
             merged.update(current_version=version, updated_at=now, revision=current.get("revision", 1) + 1)
             sets = list(changes)
@@ -192,6 +205,7 @@ class MemoryService:
         self.permissions.require(reader_id, row["namespace_id"], "read")
         row["sources"] = [dict(r) for r in self.db.query(
             "SELECT source_kind, source_id FROM memory_sources WHERE memory_id=?", (memory_id,))]
+        row["level"] = tier_of(row)
         self._log_access(reader_id, "read", memory_id)
         return row
 
@@ -275,6 +289,7 @@ class MemoryService:
                 continue
             score = lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))
             row["score"] = round(score, 4)
+            row["level"] = tier_of(row)
             row["explanation"] = {
                 "namespace": row["namespace_title"],
                 "namespace_kind": row["namespace_kind"],

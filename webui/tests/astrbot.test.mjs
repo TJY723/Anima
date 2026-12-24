@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { botAccounts, botBase, botReceipt } from "../src/lib/astrbot.ts";
+import { botAccounts, botBase, botReceipt, botGroups } from "../src/lib/astrbot.ts";
 
 test("配对只接受明确的回环地址、专用 Docker 服务或 HTTPS 根地址", () => {
   const good = ["https://anima.example.org", "http://127.0.0.1:8730", "http://[::1]:8730",
@@ -39,4 +39,10 @@ test("已配对不能冒充已读取，解绑和过期优先", () => {
   assert.equal(botReceipt(row), "账号已解绑");
   row.state = "expired";
   assert.equal(botReceipt(row), "配对已过期");
+});
+
+test("group numbers accept common separators and reject anything else", () => {
+  assert.deepEqual(botGroups(" 555001，555002 555001\n555003 "), ["555001", "555002", "555003"]);
+  assert.deepEqual(botGroups(""), []);
+  for (const bad of ["读书群", "12", "555001a", Array.from({ length: 33 }, (_, i) => 10000 + i).join(" ")]) assert.equal(botGroups(bad), null);
 });

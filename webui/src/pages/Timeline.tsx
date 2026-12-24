@@ -88,7 +88,7 @@ function Archive({ focus, anchor }: { focus?: string; anchor?: string }) {
         <Empty title={focus ? "找不到这段原文，可能已撤销导入" : q || who !== "all" ? "没有匹配的原文" : "还没有对话记录"}>
           {focus ? "回到全部对话，试试按关键词查找。" : q || who !== "all" ?
             <button onClick={() => reset("", "all")} className="text-primary">清空搜索和筛选</button> :
-            "可以导入旧记录，也可以在试聊里打开保存对话。"}
+            "可以导入旧记录，和伙伴聊过的话也会出现在这里。"}
         </Empty>
       ) : <>
         {!focus && <div className="timeline-meta">

@@ -1,0 +1,27 @@
+.look { display: grid; gap: 10px; }
+.look-face { display: flex; align-items: center; gap: 18px; margin-bottom: 4px; }
+.look-face > .portrait { width: 112px; }
+.look-face > div { flex: 1; }
+.look-face p { margin-top: 6px; font-size: 13px; color: var(--muted-foreground); }
+.look h3 { margin-top: 6px; font-size: 13.5px; font-weight: 550; color: var(--muted-foreground); }
+.look-scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.look-scenes button {
+  --shade: var(--tone); --vista: var(--shade); display: grid; overflow: hidden; border-radius: 10px; border: 1px solid var(--border); text-align: left;
+  background: color-mix(in srgb, var(--shade) 11%, var(--card));
+}
+.dark .look-scenes button, .dark .look-tones button { --shade: var(--night-tone); }
+.look-scenes button > svg { display: block; width: 100%; height: 82px; }
+.look-scenes .soul-landscape { opacity: 1; color: var(--vista); }
+.look-scenes span { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 13.5px; font-weight: 550; background: var(--card); }
+.look-scenes span svg { width: 15px; height: 15px; color: var(--shade); }
+.look-scenes button:hover:not(:disabled) { border-color: var(--shade); }
+.look-scenes [aria-pressed=true] { border-color: var(--shade); box-shadow: 0 0 0 1px var(--shade); }
+.look-tones { display: flex; flex-wrap: wrap; gap: 6px; }
+.look-tones button { --shade: var(--tone); display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px 0 9px; border-radius: 10px; font-size: 13.5px; border: 1px solid var(--border); background: var(--card); }
+.look-tones i { width: 16px; height: 16px; border-radius: 50%; background: var(--shade); }
+.look-tones button:hover:not(:disabled) { border-color: var(--shade); }
+.look-tones [aria-pressed=true] { border-color: var(--shade); box-shadow: 0 0 0 1px var(--shade); font-weight: 600; }
+@media (max-width: 560px) {
+  .look-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .look-scenes button > svg { height: 70px; }
+}

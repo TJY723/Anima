@@ -14,8 +14,8 @@ const FIELDS: FieldDef[] = [
   { key: "name", label: "名称" },
   { key: "description", label: "人物描述", hint: "外貌、身份、与你的关系" },
   { key: "personality", label: "性格" },
-  { key: "speaking_style", label: "说话方式", hint: "私聊时作为表达偏好，导出酒馆卡时并入性格" },
-  { key: "background", label: "背景设定", hint: "导出酒馆卡时并入人物描述" },
+  { key: "speaking_style", label: "说话方式", hint: "私聊时会照着这样说" },
+  { key: "background", label: "背景设定", hint: "住在哪里，经历过什么" },
   { key: "scenario", label: "场景" },
   { key: "first_mes", label: "开场白" },
   { key: "alternate_greetings", label: "备选开场白", list: true, hint: "每行一条", more: true },
@@ -78,7 +78,7 @@ function PersonaEditor({ c }: { c: Character }) {
           );
         })}
       </div>
-      {!more && <button onClick={() => setMore(true)} className="mt-2 flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground"><ChevronDown className="size-3.5" />显示更多字段（示例对话、系统提示词、标签……）</button>}
+      {!more && <button onClick={() => setMore(true)} className="mt-2 flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground"><ChevronDown className="size-3.5" />酒馆卡兼容选项</button>}
       <ErrorNote error={act.error} />
       {dirty > 0 && (
         <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center gap-2 rounded-2xl border bg-popover p-2 shadow-[0_8px_30px_rgba(15,15,15,.14)]">

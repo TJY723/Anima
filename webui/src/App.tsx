@@ -1,33 +1,48 @@
-import { Component, Suspense, lazy, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { MotionConfig } from "motion/react";
 import { RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { Frame } from "./bits";
-import { toneOf } from "./components/SoulAvatar";
 import { setupState } from "./lib/setup";
-import { EASE } from "./motion";
 import { Mark, Shell } from "./shell/Shell";
-import { LIBRARY } from "./shell/places";
+import { LIBRARY, LIBRARY_TOOLS } from "./shell/places";
 import { useApp } from "./store";
 
-const Now = lazy(() => import("./companion/Now"));
-const Shared = lazy(() => import("./companion/Shared"));
-const Companion = lazy(() => import("./companion/Companion"));
-const NewCompanion = lazy(() => import("./companion/NewCompanion"));
-const Setup = lazy(() => import("./pages/Setup"));
-const Import = lazy(() => import("./pages/Import"));
-const Projects = lazy(() => import("./pages/Projects"));
-const Memories = lazy(() => import("./pages/Memories"));
-const Recall = lazy(() => import("./pages/Recall"));
-const Timeline = lazy(() => import("./pages/Timeline"));
-const Dream = lazy(() => import("./pages/Dream"));
-const General = lazy(() => import("./pages/General"));
-const Connect = lazy(() => import("./pages/Connect"));
-const Knowledge = lazy(() => import("./pages/Knowledge"));
-const People = lazy(() => import("./pages/People"));
+/* Pages arrive as separate files. The rest are fetched while the window is idle, and a page that
+   is already here renders in the same frame, so moving around never shows an empty one. */
+const waiting: (() => Promise<unknown>)[] = [];
+function page<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): ComponentType<P> {
+  let ready: ComponentType<P> | undefined;
+  const ask = () => load().then(m => { ready = m.default; return m; });
+  const later = lazy(ask) as unknown as ComponentType<P>;
+  waiting.push(ask);
+  return function Page(props: P) {
+    const [Body] = useState<ComponentType<P>>(() => ready ?? later);
+    return <Body {...props}/>;
+  };
+}
+
+const Now = page(() => import("./companion/Now"));
+const Shared = page(() => import("./companion/Shared"));
+const Companion = page(() => import("./companion/Companion"));
+const About = page(() => import("./pages/About"));
+const NewCompanion = page(() => import("./companion/NewCompanion"));
+const Together = page(() => import("./companion/together/Together"));
+const World = page(() => import("./pages/World"));
+const Setup = page(() => import("./pages/Setup"));
+const Import = page(() => import("./pages/Import"));
+const Projects = page(() => import("./pages/Projects"));
+const Memories = page(() => import("./pages/Memories"));
+const Recall = page(() => import("./pages/Recall"));
+const Timeline = page(() => import("./pages/Timeline"));
+const Dream = page(() => import("./pages/Dream"));
+const General = page(() => import("./pages/General"));
+const Connect = page(() => import("./pages/Connect"));
+const Knowledge = page(() => import("./pages/Knowledge"));
+const People = page(() => import("./pages/People"));
 const CommandMenu = lazy(() => import("./shell/CommandMenu"));
 const MemoryPeek = lazy(() => import("./pages/Peek").then(m => ({ default: m.MemoryPeek })));
 const NewMemory = lazy(() => import("./pages/Peek").then(m => ({ default: m.NewMemory })));
@@ -81,18 +96,12 @@ function Overlays() {
 function Library({ page, children }: { page: string; children: ReactNode }) {
   const { overview, mems } = useApp();
   const conflicts = overview.stats.conflict_candidates;
-  return <Frame title="记忆库" note={<small>{mems.length} 条</small>} active={page}
-    tabs={LIBRARY.map(t => t.key === "dream" ? { ...t, badge: conflicts } : t)}>{children}</Frame>;
+  return <Frame title="记忆库" note={<small>{mems.length} 条</small>} active={page} tabs={LIBRARY}
+    tools={LIBRARY_TOOLS.map(t => t.key === "dream" ? { ...t, badge: conflicts } : t)}>{children}</Frame>;
 }
 
 export default function App() {
   const { route, ready, go, currentSoul, error, reload, overview, souls } = useApp();
-  // Radix menus and dialogs are mounted outside the app shell.
-  useLayoutEffect(() => {
-    const html = document.documentElement;
-    if (currentSoul) html.dataset.tone = toneOf(currentSoul.name);
-    return () => { delete html.dataset.tone; };
-  }, [currentSoul?.name]);
   const [showIntro, setIntro] = useState<boolean>();
   useEffect(() => {
     if (ready && showIntro === undefined) {
@@ -105,9 +114,13 @@ export default function App() {
   // Both settings URLs share a page so drafts survive in-page navigation.
   const key = intro ? "setup" : route.page === "settings" ? "general"
     : route.page === "companion" ? ["companion", currentSoul?.id, route.tab, route.panel].join("/")
-    : route.page === "shared" ? "shared/" + (route.topic ?? (route.notes ? "notes" : "all")) : route.page;
-  const reduced = useReducedMotion();
+    : route.page === "shared" ? "shared/" + (route.topic ?? (route.level ? "notes" : "all")) : route.page;
   const started = ready && showIntro !== undefined;
+  useEffect(() => {
+    if (!started) return;
+    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 300));
+    idle(() => { for (const ask of waiting.splice(0)) void ask().catch(() => {}); });
+  }, [started]);
   let body: ReactNode;
   if (!started) body = <Status/>;
   else if (intro) body = <Setup onLeave={() => setIntro(false)}/>;
@@ -115,7 +128,10 @@ export default function App() {
     case "overview": body = <Now/>; break;
     case "shared": body = <Shared/>; break;
     case "companion": body = <Companion tab={route.tab} panel={route.panel}/>; break;
+    case "together": body = <Together id={route.id}/>; break;
+    case "world": body = <World soulId={route.id}/>; break;
     case "new": body = <NewCompanion/>; break;
+    case "about": body = <About/>; break;
     case "memories": body = <Library page="memories"><Memories/></Library>; break;
     case "timeline": body = <Library page="timeline"><Timeline/></Library>; break;
     case "dream": body = <Library page="dream"><Dream/></Library>; break;
@@ -141,15 +157,15 @@ export default function App() {
       <Shell bare={!started || !!intro} notice={notice}>
         <main className={cn("scroll-thin", started ? "overflow-y-auto" : "overflow-hidden")}>
           {/* Swap routes synchronously. An interrupted exit must never restore a stale page. */}
-          {!started ? body : <motion.div key={key} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .16, ease: EASE }}>
+          {!started ? body : <div key={key} className="leaf">
             <PageBoundary>
-              <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>{body}</Suspense>
+              <Suspense fallback={<p role="status" className="late py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>{body}</Suspense>
             </PageBoundary>
-          </motion.div>}
+          </div>}
         </main>
       </Shell>
       {started && !intro && <Overlays/>}
-      <Toaster position="bottom-right" closeButton/>
+      <Toaster position="top-center" offset={14} closeButton/>
     </TooltipProvider>
   </MotionConfig>;
 }

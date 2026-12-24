@@ -1,0 +1,53 @@
+/* A companion's own time: an imagined day, a diary of real conversations, and a first word now and then. */
+export type Hour = { at: string; doing: string; energy: string; when: "past" | "now" | "next" };
+export type Today = { day: string; hours: Hour[]; now: Hour | null; topic: string; model: string; written_at: string };
+export type Note = { id: string; topic: Topic; reason: string; text: string; written_at: string;
+  origin: { session_id: string; event_id: string } | null };
+export type Switches = { day: boolean; journal: boolean; care: boolean };
+export type Topic = "dates" | "plans" | "worries" | "silence";
+export type Rules = Switches & { weekly: number; quiet_from: number; quiet_to: number; topics: Topic[] };
+export type Life = Rules & { model: { key: string; provider_name: string; model: string } | null; stale: boolean; notice: string; tries: number };
+export type Ground = { id: string; text: string; day?: string; session_id?: string; at?: string; mine?: boolean };
+export type Entry = { id: string; kind: "day" | "review"; first_day: string; last_day: string; title: string; body: string;
+  mood: string; grounds: Ground[] };
+type Choice = { day: string; said: number; written: boolean };
+export type Shelf = { days: Choice[]; months: Choice[] };
+
+export const TOPICS: Record<Topic, [string, string]> = {
+  dates: ["记下的日子", "生日、纪念日快到时"], plans: ["说好的事", "你提过的计划到了那天"],
+  worries: ["你的心事", "你说过难受或紧张，隔一阵问候一句"], silence: ["很久没聊", "四天以上没说话时，只提一次"],
+};
+
+export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics }: Rules): Rules =>
+  ({ day, journal, care, weekly, quiet_from, quiet_to, topics });
+
+/* How often the model is asked, in the words of someone who pays for it. */
+export function costWords(s: Rules) {
+  const parts = [s.day && "作息每天 1 次", s.journal && "日记每天最多 1 次，月初多 1 次回顾", s.care && "主动关心每周最多 " + s.weekly + " 次"];
+  return parts.filter(Boolean).join("，");
+}
+/* What leaves this computer, for exactly the parts that are on. */
+export function sentWords(s: Switches) {
+  const parts = [s.day && "作息只用 TA 的设定和心情", s.journal && "日记会用到当天你们的私聊", s.care && "主动关心只用起因那一句"];
+  return parts.filter(Boolean).join("，");
+}
+
+const two = (n: number) => String(n).padStart(2, "0") + ":00";
+export const quietWords = (from: number, to: number) => from === to ? "全天都可以" : two(from) + " 到" + (from > to ? "第二天 " : " ") + two(to);
+
+/* The light outside at an hour of the day. */
+export function hourLight(at: string) {
+  const h = Number(at.slice(0, 2)) + Number(at.slice(3)) / 60;
+  return h < 5 ? "#7a78d8" : h < 9 ? "#f0a04e" : h < 16 ? "#4aa8dc" : h < 19.5 ? "#e8745c" : "#7a78d8";
+}
+
+/* On a phone only the hours around the present are open. */
+export function nearHours(hours: Hour[]) {
+  const now = hours.findIndex(h => h.when === "now");
+  const from = Math.max(0, Math.min(now < 0 ? 0 : now, hours.length - 3));
+  return new Set(hours.slice(from, from + 3).map(h => h.at));
+}
+
+/* Something for the owner to open with. It never pretends that they already asked. */
+export const askAbout = (topic: string) => "你今天惦记的「" + topic + "」，跟我说说？";
+export const monthName = (day: string) => Number(day.slice(5, 7)) + " 月";

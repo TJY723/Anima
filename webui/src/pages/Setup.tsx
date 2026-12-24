@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, 
 import { toast } from "sonner";
 import { api, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
 import { CapsulePicker } from "../components/CapsulePicker";
+import { SpacePicker } from "../components/SpacePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
 import { checkedMemory, connectionState, setupState, startStep, type Progress } from "../lib/setup";
@@ -95,10 +96,10 @@ function LocalCheck({ savedId }: { savedId?: string }) {
     </div>
     <div role="status" aria-live="polite">
       {check.error ? <ErrorNote error={check.error}/> : check.busy ? "正在检查…" :
-        !scene ? (savedId ? "切换场合，看看刚写的偏好是否可见。" : "选一个场合，看看它能读到哪条常驻记忆。") :
+        !scene ? (savedId ? "切换场合，看看刚写的偏好是否可见。" : "选一个场合，看看 TA 能读到哪条铭刻的记忆。") :
         content ? <><small>{scene === "dm" ? "私聊" : "群聊"} · {currentSoul.name} 读到了</small><blockquote>{content}</blockquote></> :
         scene === "group" && savedId ? "群聊没有读到这条偏好。新写的偏好默认只在私聊可见。" :
-        savedId ? "本次没有读到这条偏好，可以检查角色的读取权限。" : "这个场合暂时没有读到常驻记忆。"}
+        savedId ? "本次没有读到这条偏好，可以检查角色的读取权限。" : "这个场合暂时没有读到铭刻的记忆。"}
     </div>
     <small>只查记忆库，不调用模型，也不会发送消息。</small>
   </section>;
@@ -160,12 +161,13 @@ function Result({ apps, change, data, error, savedId, dsh, dshError }: {
       overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 DSH、AstrBot 或其他应用</button></> :
       <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
     {!overview.preview_mode && !overview.remote_mode && !apps.length && !dsh.paired.length && savedId && <LocalCheck savedId={savedId}/>}
+    <section className="start-space"><h2>平时想怎么用 Anima</h2><SpacePicker/></section>
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
   </>;
 }
 
 export default function Setup({ onLeave }: { onLeave: () => void }) {
-  const { overview, currentSoul, souls, reload, selectSoul, go, dark, setDark } = useApp();
+  const { overview, currentSoul, souls, reload, selectSoul, go, dark, flipTheme } = useApp();
   const owner = overview.owner_id;
   const [step, setStep] = useState(() => startStep(!!currentSoul, setupState(owner)));
   const [name, setName] = useState("Anima");
@@ -261,20 +263,20 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const hasConnection = !!(dsh.paired.length || apps.length);
   const stepAction = hasConnection ? "查看连接结果" : overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : "暂时只在本机使用";
   const steps = ["唤醒灵魂", "带入记忆", overview.preview_mode ? "核对记忆" : "连接应用", "确认结果"];
-  const titles = ["给灵魂取个名字", "让它记住你", overview.preview_mode ? "它记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
+  const titles = ["给灵魂取个名字", "让 TA 记住你", overview.preview_mode ? "TA 记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
     "从一句话开始，或者带入过去的聊天记录。",
     overview.remote_mode ? "可以连接 DSH，或先在服务器上核对私聊和群聊的区别。" :
       overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
     overview.remote_mode ? "从「连接应用」管理 AstrBot 和其他应用的权限。" :
-      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "随时可以回到「系统设置 → 常规与外观 → 新手引导」调整连接。",
+      overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "最后挑一种舒服的布局，以后在「系统设置」里随时能换。",
   ];
   const busy = saving || act.busy || connecting || importing;
   const review = step === 1 && upload;
   return <div className="anima-start" data-step={step}>
     <header><span><img src="/anima.svg" alt="" className="soul-mark"/>Anima</span>
-      <div><button aria-label="切换主题" onClick={() => setDark(!dark)}>{dark ? <Sun/> : <Moon/>}</button>
+      <div><button aria-label="切换主题" onClick={flipTheme}>{dark ? <Sun/> : <Moon/>}</button>
       <button disabled={busy} onClick={() => leave(true)}>{step === 3 ? "进入首页" : "跳过引导"}<ChevronRight size={15}/></button></div>
     </header>
     <ol aria-label="初次设置" className="start-steps">{steps.map((label,i) => <li key={label} data-past={i < step} aria-current={step === i ? "step" : undefined}>
@@ -329,7 +331,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         {step === 3 && <Result savedId={savedId} dsh={dsh} dshError={dshError} apps={apps} change={change} data={data} error={error}/>}
         <ErrorNote error={act.error}/>
         {step === 1 && !review && note.trim() && <p className="start-tip" id="save-scope">
-          专属偏好供{currentSoul?.name || "当前灵魂"}和获准读取它的应用使用。「关于我」仅供另行授权的灵魂和应用读取。
+          专属偏好供{currentSoul?.name || "当前灵魂"}和获准读取的应用使用。「关于我」仅供另行授权的灵魂和应用读取。
         </p>}
         {!review && <div className="start-actions" data-choose={step === 1 && !!note.trim()}>
           {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}

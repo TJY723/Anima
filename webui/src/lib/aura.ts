@@ -31,7 +31,6 @@ export function auraFor(f: Reading) {
   const level = known && Number.isFinite(f.strength) ? Math.max(0, Math.min(f.strength, 1)) : 0;
   return {
     form, moving, level, hue: hues[form],
-    height: (form === "low" ? .69 : .86) + level * .28,
     seconds: (form === "open" ? 7 : 9) - level * 3,
     bars: !known ? 0 : level >= .7 ? 3 : level >= .35 ? 2 : 1,
   };
@@ -49,6 +48,24 @@ const moodHues: Record<string, number> = {
 };
 export function moodHue(mood: string, fallback = 216) {
   return Object.hasOwn(moodHues, mood) ? moodHues[mood] : fallback;
+}
+
+// Fire gets lighter toward the tip. Warm moods go from red to gold; cool ones
+// from violet to ice. A single hue offset would turn orange pink and teal green.
+export function flameHues(hue: number) {
+  if (hue < 70 || hue > 320) return { tip: 14, side: -18, root: -14 };
+  return hue < 215 ? { tip: -10, side: 26, root: 12 } : { tip: -45, side: 22, root: 7 };
+}
+
+/* Everything one flame needs, wherever it burns. */
+export function flameOf(f: Reading & Pick<Feelings, "mood" | "disposition">) {
+  const aura = auraFor(f), gesture = gestureFor(f.disposition, aura);
+  const hue = f.enabled && !f.locked && !f.inferred ? moodHue(f.mood, aura.hue) : aura.hue;
+  const shift = flameHues(hue);
+  return { aura, gesture, hue, colors: {
+    "--soul-hue": hue, "--strength": aura.level, "--cycle": gesture.seconds + "s",
+    "--tip": shift.tip, "--side": shift.side, "--root": shift.root,
+  } };
 }
 
 // Temperament sets the gesture. Only the server's reading sets the intensity.

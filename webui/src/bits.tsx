@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useGlide } from "./feel";
 import { NS_COLOR, NS_KIND, type TagColor } from "./labels";
 
 export function Tag({ color = "gray", children, className, title }: { color?: TagColor; children: ReactNode; className?: string; title?: string }) {
@@ -12,17 +13,22 @@ export const NsTag = ({ kind, title }: { kind: string; title?: string }) => (
 /* Pages that belong to one place share a header and tabs. Inside such a frame
    a page keeps only its one-line description and its own actions. */
 const Framed = createContext(false);
+/* A page can put one control of its own at the end of the tabs. */
+const Slot = createContext<HTMLElement | null>(null);
+export const useFrameSlot = () => useContext(Slot);
 export type FrameTab = { key: string; label: string; icon: ReactNode; to: string; badge?: number };
 
-export function Frame({ lead, title, note, desc, actions, tabs, active, children }: {
+export function Frame({ lead, title, note, desc, actions, tabs, tools, active, children }: {
   lead?: ReactNode; title: string; note?: ReactNode; desc?: ReactNode; actions?: ReactNode;
-  tabs: FrameTab[]; active: string; children: ReactNode;
+  tabs: FrameTab[]; tools?: FrameTab[]; active: string; children: ReactNode;
 }) {
   const bar = useRef<HTMLElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     const nav = bar.current, tab = nav?.querySelector<HTMLElement>("[aria-current]");
     if (nav && tab) nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
   }, [active]);
+  useGlide("tabs/" + tabs.map(t => t.key).join(), bar, active, "::after");
   return <Framed.Provider value={true}>
     <header className="page frame-head">
       {lead}
@@ -34,12 +40,14 @@ export function Frame({ lead, title, note, desc, actions, tabs, active, children
     </header>
     <div className="frame-bar">
       <nav ref={bar} className="page frame-tabs no-sb" aria-label={title + "的页面"}>
-        {tabs.map(t => <a key={t.key} href={"#/" + t.to} aria-current={t.key === active ? "page" : undefined}>
-          {t.icon}{t.label}{!!t.badge && <i>{t.badge}</i>}
+        {[...tabs, ...(tools ?? [])].map((t, i) => <a key={t.key} href={"#/" + t.to} aria-current={t.key === active ? "page" : undefined}
+          data-tool={i >= tabs.length || undefined}>
+          {t.label}{!!t.badge && <i>{t.badge}</i>}
         </a>)}
       </nav>
+      <div className="frame-slot" ref={setSlot}/>
     </div>
-    {children}
+    <Slot.Provider value={slot}>{children}</Slot.Provider>
   </Framed.Provider>;
 }
 
@@ -60,10 +68,10 @@ export function Page({ title, desc, bar, actions, children }: {
 }
 
 /* One block of a page: a heading, an optional action, then plain content. */
-export function Block({ id, title, hint, action, children, className = "" }: {
-  id?: string; title: ReactNode; hint?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string;
+export function Block({ id, title, hint, action, children, tile, className = "" }: {
+  id?: string; tile?: "warm" | "gold" | "rose" | "leaf" | "sky"; title: ReactNode; hint?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string;
 }) {
-  return <section id={id} className={"part " + className}>
+  return <section id={id} className={"part " + className} data-tile={tile}>
     <header><h2>{title}</h2>{action}</header>
     {hint && <p className="part-hint">{hint}</p>}
     {children}
@@ -74,11 +82,11 @@ export function Level({ value, label }: { value: number; label: string }) {
   return <span className="level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><i style={{ width: value + "%" }}/></span>;
 }
 
-/* a quiet note: a rule on the left, no fill */
+/* A quiet note on a plain tint. */
 export function Callout({ icon, children, tone = "default", className }: { icon?: ReactNode; children: ReactNode; tone?: "default" | "yellow" | "blue" | "red"; className?: string }) {
-  const rule = tone === "yellow" ? "border-[#d9a441]" : tone === "red" ? "border-destructive" : tone === "blue" ? "border-primary" : "border-border";
+  const tint = tone === "yellow" ? "bg-[var(--tag-yellow)]" : tone === "red" ? "bg-[var(--tag-red)]" : "bg-[var(--wash)]";
   return (
-    <div className={cn("flex gap-2.5 border-l-2 py-1 pl-3.5 text-[13.5px] text-muted-foreground", rule, className)} role={tone === "red" ? "alert" : undefined}>
+    <div className={cn("flex gap-2.5 rounded-xl px-4 py-3 text-[13.5px] text-muted-foreground", tint, className)} role={tone === "red" ? "alert" : undefined}>
       {icon && <div className="mt-0.5 shrink-0 opacity-80">{icon}</div>}
       <div className="min-w-0 flex-1">{children}</div>
     </div>
@@ -96,7 +104,7 @@ export const Kbd = ({ children }: { children: ReactNode }) => (
 );
 
 export const mono = "font-mono text-[11px] tracking-wide";
-export const pill = "flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13.5px] transition-transform active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5";
+export const pill = "flex h-9 items-center gap-1.5 rounded-md px-4 text-[13.5px] transition-transform active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5";
 
 export function ErrorNote({ error, className }: { error?: string | null; className?: string }) {
   if (!error) return null;
@@ -112,7 +120,7 @@ export function Empty({ title, children, className }: { title: string; children?
   );
 }
 
-export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <p className="py-6 text-[13.5px] text-muted-foreground">{children}</p>;
+export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <p className="late py-6 text-[13.5px] text-muted-foreground">{children}</p>;
 
 /* busy + error state around one async action */
 export function useAction() {

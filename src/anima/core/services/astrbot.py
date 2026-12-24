@@ -7,12 +7,12 @@ import hmac
 import json
 import re
 import secrets
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import utcnow
-from anima.core.errors import PermissionDenied, PolicyViolation
+from anima.core.errors import NotFound, PermissionDenied, PolicyViolation
 from anima.core.services.chat_scope import personal_memories, private_chat_text
 from anima.core.services.events import EventIn
 
@@ -33,13 +33,33 @@ class Grant(BridgeInput):
     soul_id: str = Field(min_length=1, max_length=100)
     account_ids: list[str] = Field(min_length=1, max_length=64)
     mode: Literal["recall", "capture", "both"]
+    persona: bool = False
+    group_ids: list[Annotated[str, Field(pattern=r"^[0-9]{4,16}$")]] = Field(default_factory=list, max_length=32)
 
 
 class Inquiry(BridgeInput):
     platform: Literal["qq", "wechat"]
-    audience: Literal["dm"]
+    audience: Literal["dm", "group"]
     sender_tag: str = Field(pattern="^[a-f0-9]{64}$")
+    group_tag: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     message: str = Field(min_length=1, max_length=4096)
+
+    @model_validator(mode="after")
+    def _one_place(self):
+        if (self.audience == "group") != (self.group_tag is not None):
+            raise ValueError("群聊需要群标识，私聊不能带群标识")
+        return self
+
+
+class Outbox(BridgeInput):
+    # The private chats this bot can reach right now, as the same opaque marks used for every message.
+    homes: list[Annotated[str, Field(pattern="^[a-f0-9]{64}$")]] = Field(default_factory=list, max_length=64)
+    busy: bool = False
+
+
+class Arrival(BridgeInput):
+    note_id: str = Field(min_length=1, max_length=64, pattern=SINGLE_LINE)
+    arrived: bool
 
 
 class CompletedTurn(Inquiry):
@@ -77,14 +97,19 @@ class AstrBotLinks:
             if len(actors) != len(body.account_ids) or len({p["platform"] for p in actors}) != 1:
                 raise PolicyViolation("请选择同一平台已确认的账号，不能重复选择")
             self._require(body.soul_id, body.mode)
+            groups = list(dict.fromkeys(body.group_ids))
+            if groups and actors[0]["platform"] != "qq":
+                raise PolicyViolation("目前只支持 QQ 群")
             issued = self.a.agents.issue_token(
                 body.soul_id, label="AstrBot · " + body.adapter_id, purpose="pair" if pair else "astrbot"
             )
             if pair:
                 issued["expires_in"] = PAIR_SECONDS
             c.execute(
-                "INSERT INTO astrbot_links(token_id, adapter_id, platform, account_ids, mode) VALUES(?,?,?,?,?)",
-                (issued["id"], body.adapter_id, actors[0]["platform"], json.dumps(body.account_ids), body.mode),
+                "INSERT INTO astrbot_links(token_id, adapter_id, platform, account_ids, mode, persona, group_ids)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (issued["id"], body.adapter_id, actors[0]["platform"], json.dumps(body.account_ids), body.mode,
+                 int(body.persona), json.dumps(groups)),
             )
         return issued
 
@@ -122,6 +147,10 @@ class AstrBotLinks:
         ):
             item = dict(row)
             item["account_ids"] = [x["id"] for x in self._accounts(json.loads(item["account_ids"]))]
+            item["group_ids"] = json.loads(item["group_ids"])
+            item["persona"] = bool(item["persona"])
+            item["deliver"] = bool(item["deliver"])
+            item["can_deliver"] = self._may_deliver(item)
             out.append(item)
         return out
 
@@ -150,6 +179,26 @@ class AstrBotLinks:
                 available[tag] = account
         return dict(link), available
 
+    @staticmethod
+    def _groups(link: dict, key: str) -> list[str]:
+        # The trailing marker keeps a group from ever matching an account with the same number.
+        return [
+            hmac.digest(key.encode(), f"{link['platform']}\n{link['adapter_id']}\n{gid}\ngroup".encode(), "sha256").hex()
+            for gid in json.loads(link["group_ids"])
+        ]
+
+    def _persona(self, soul: str) -> str:
+        """Who is speaking. Background can hold private history, so it stays in Anima."""
+        if not self.a.souls.get_soul(soul, include_history=False)["modules"].get("persona_facets"):
+            return ""
+        card = self.a.characters.get(soul)
+        lines = [f"你是「{card['name']}」。"]
+        for key, label in (("personality", "性格"), ("speaking_style", "说话方式")):
+            text = card["persona"].get(key)
+            if isinstance(text, str) and text.strip() and not private_chat_text(text):
+                lines.append(f"{label}：{text.strip()[:320]}")
+        return "\n".join(lines) if len(lines) > 1 else ""
+
     def status(self, token_id: str, key: str) -> dict:
         with self.a.db.tx():
             link, actors = self._route(token_id, key)
@@ -160,13 +209,92 @@ class AstrBotLinks:
                 "adapter_id": link["adapter_id"],
                 "mode": link["mode"],
                 "accounts": [_digest(tag) for tag in actors],
+                "groups": [_digest(tag) for tag in self._groups(link, key)] if actors else [],
+                "persona": self._persona(link["soul_id"]) if link["persona"] else "",
+                "deliver": bool(link["deliver"]),
             }
 
-    def _authorize(self, token_id: str, key: str, body: Inquiry, action: str) -> tuple[str, dict]:
+    # ------------------------------------------------------------------ a first word, brought to the owner's own chat
+
+    def _may_deliver(self, link: dict) -> bool:
+        ids = link["account_ids"] if isinstance(link["account_ids"], list) else json.loads(link["account_ids"])
+        return link["platform"] == "qq" and any(x["principal_id"] == self.a.owner_id for x in self._accounts(ids))
+
+    def set_deliver(self, token_id: str, on: bool) -> list[dict]:
+        with self.a.db.tx() as c:
+            link = c.execute(
+                "SELECT l.*,t.principal_id AS soul_id FROM astrbot_links l JOIN app_tokens t ON t.id=l.token_id"
+                " WHERE l.token_id=? AND t.revoked_at IS NULL", (token_id,)).fetchone()
+            if not link:
+                raise NotFound("这条连接已经不在了")
+            if on and not self._may_deliver(dict(link)):
+                raise PolicyViolation("目前只能送到你自己的 QQ 私聊，请先在这条连接里绑定本人账号")
+            if on:
+                # One companion speaks first in one place only.
+                c.execute("UPDATE astrbot_links SET deliver=0 WHERE token_id IN (SELECT id FROM app_tokens WHERE principal_id=?)",
+                          (link["soul_id"],))
+            c.execute("UPDATE astrbot_links SET deliver=?,deliver_note='' WHERE token_id=?", (int(on), token_id))
+        return self.list_active()
+
+    def outbox(self, token_id: str, key: str, body: Outbox) -> dict:
+        """Hand out one waiting note, once. A lost answer never makes the companion say it twice."""
+        with self.a.db.tx() as c:
+            link, actors = self._route(token_id, key)
+            if link["adapter_id"] != body.adapter_id or not link["deliver"]:
+                return {"note": None}
+            soul = link["soul_id"]
+            home = next((tag for tag, x in actors.items() if x["principal_id"] == self.a.owner_id and tag in body.homes), None)
+            state = "busy" if body.busy else "" if home else "home"
+            c.execute("UPDATE astrbot_links SET deliver_note=? WHERE token_id=?", (state, token_id))
+            rules = self.a.life.read(soul)
+            here = self.a.life.here(soul)
+            if state or not rules["care"] or rules["notice"] and rules["stale"] or self.a.life.care.disturbs(soul, rules, here):
+                return {"note": None}
+            note = self.a.life.care.waiting(soul, here)
+            if not note or private_chat_text(note["text"]):
+                return {"note": None}
+            if not c.execute("INSERT OR IGNORE INTO care_deliveries(note_id,token_id,text,handed_at) VALUES (?,?,?,?)",
+                             (note["id"], token_id, note["text"], utcnow())).rowcount:
+                return {"note": None}
+            return {"note": {"id": note["id"], "text": note["text"], "to": home}}
+
+    def arrived(self, token_id: str, key: str, body: Arrival) -> dict:
+        with self.a.db.tx() as c:
+            link, actors = self._route(token_id, key)
+            row = c.execute("SELECT * FROM care_deliveries WHERE note_id=? AND token_id=? AND arrived_at IS NULL",
+                            (body.note_id, token_id)).fetchone()
+            if not row or link["adapter_id"] != body.adapter_id:
+                raise NotFound("没有等待送达的这句话")
+            if not body.arrived:
+                return {"ok": True}  # It keeps waiting on the first page and is not handed out again.
+            soul, now = link["soul_id"], utcnow()
+            c.execute("UPDATE care_deliveries SET arrived_at=? WHERE note_id=?", (now, body.note_id))
+            c.execute("UPDATE care_notes SET state='answered' WHERE id=? AND state='waiting'", (body.note_id,))
+            owner = next((x for x in actors.values() if x["principal_id"] == self.a.owner_id), None)
+            if owner:
+                sid = _key(soul, link["platform"], link["adapter_id"], owner["id"], "care")
+                self.a.log_realtime_events(
+                    platform=link["platform"], external_session_id=sid, character_id=soul, audience="dm", title="AstrBot · 私聊",
+                    events=[EventIn("assistant", row["text"], now, external_event_id=_key(sid, body.note_id), sender_principal_id=soul)])
+            return {"ok": True}
+
+    def _said_first(self, soul: str) -> str:
+        """The host knows nothing of a line it did not write itself."""
+        row = self.a.db.query_one(
+            "SELECT d.text,d.arrived_at FROM care_deliveries d JOIN care_notes n ON n.id=d.note_id WHERE n.soul_id=?"
+            " AND julianday('now')-julianday(d.arrived_at)<2 ORDER BY d.arrived_at DESC LIMIT 1", (soul,))
+        last = self.a.life.care.last_said(soul) if row else None
+        return f"你不久前主动对对方说过：「{row['text']}」" if row and (not last or last["occurred_at"] < row["arrived_at"]) else ""
+
+    def _authorize(self, token_id: str, key: str, body: Inquiry, action: str) -> tuple[str, dict | None]:
         link, actors = self._route(token_id, key)
         actor = actors.get(body.sender_tag)
+        # Anyone may speak to the bot in an approved group, but only a confirmed
+        # account is recognised or recorded.
+        here = actor if body.group_tag is None else actors and body.group_tag in self._groups(link, key)
         if (
-            not actor
+            not here
+            or (action == "capture" and not actor)
             or body.platform != link["platform"]
             or body.adapter_id != link["adapter_id"]
             or link["mode"] not in ("both", action)
@@ -180,6 +308,12 @@ class AstrBotLinks:
     def recall(self, token_id: str, key: str, body: Inquiry) -> dict:
         with self.a.db.tx() as c:
             soul, actor = self._authorize(token_id, key, body, "recall")
+            link = c.execute("SELECT persona FROM astrbot_links WHERE token_id=?", (token_id,)).fetchone()
+            if body.audience == "group":
+                manner = self._manner(soul, body.message, "group", False, 500) if link["persona"] else ""
+                context = self._in_group(soul, actor, body.message, manner)
+                c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))
+                return {"context": context}
             person = actor["principal_id"]
             hint = self.a.relationships.for_turn(person, soul, body.message, blocked=private_chat_text)
             name = None if hint.neutral_address else self.a.people.address(person, soul, "dm")
@@ -190,7 +324,12 @@ class AstrBotLinks:
             ]
             if hint.text:
                 lines.append(hint.text)
+            if link["persona"]:
+                lines.extend(filter(None, [self._manner(soul, body.message, "dm", person == self.a.owner_id, 800)]))
             if person == self.a.owner_id:
+                lines.extend(filter(None, [self._said_first(soul), self.a.world.for_turn(soul, body.message),
+                                           self.a.together.for_turn(soul, body.message),
+                                           self.a.circle.mentioned(soul, body.message)]))
                 budget = 3000 - len("\n".join(lines))
                 notes = personal_memories(
                     self.a,
@@ -200,8 +339,32 @@ class AstrBotLinks:
                     fits=lambda items: sum(3 + len(t) for t in items) <= budget,
                 )
                 lines.extend("· " + text for text in notes)
+            else:
+                lines.append(self.a.circle.for_turn(soul, person, body.message))
             c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))
             return {"context": "\n".join(lines)[:3000]}
+
+    def _manner(self, soul: str, message: str, audience: str, to_owner: bool, limit: int) -> str:
+        """How the companion talks. Only where this bot speaks as them, as with the rest of the persona."""
+        if not self.a.souls.get_soul(soul, include_history=False)["modules"].get("persona_facets"):
+            return ""
+        text = self.a.manner.hint(soul, message, audience=audience, to_owner=to_owner, limit=limit)
+        return "怎么说话：\n" + text if text else ""
+
+    def _in_group(self, soul: str, actor: dict | None, message: str, manner: str = "") -> str:
+        """Nothing learned in private: no mood, relationship or notes that are not marked shareable."""
+        name = self.a.people.address(actor["principal_id"], soul, "group") if actor else ""
+        lines = [
+            "这是群聊，在场的不止一个人。不要提起私聊里的事。",
+            f"群里可称呼对方：{name}" if name and not private_chat_text(name) else "没有确认称呼，请勿猜测姓名或使用账号。",
+            *filter(None, [manner]),
+        ]
+        budget = 1600 - len("\n".join(lines))
+        notes = personal_memories(
+            self.a, soul, message, include_global=True, visibilities=("shareable", "public"),
+            fits=lambda items: sum(3 + len(t) for t in items) <= budget,
+        )
+        return "\n".join(lines + ["· " + text for text in notes])
 
     def capture(self, token_id: str, key: str, body: CompletedTurn) -> dict:
         with self.a.db.tx() as c:
@@ -211,7 +374,9 @@ class AstrBotLinks:
             person = actor["principal_id"]
             # A token rotation shouldn't duplicate a retried event. A different bot,
             # account binding or character must always start an independent session.
-            sid = _key(soul, body.platform, body.adapter_id, actor["id"], body.conversation_id)
+            group = body.group_tag is not None
+            place = (body.adapter_id, actor["id"], body.conversation_id) + (("group",) if group else ())
+            sid = _key(soul, body.platform, *place)
             now = utcnow()
             events = [
                 EventIn(
@@ -233,10 +398,10 @@ class AstrBotLinks:
                 platform=body.platform,
                 external_session_id=sid,
                 character_id=soul,
-                audience="dm",
-                title="AstrBot · 私聊",
+                audience=body.audience,
+                title="AstrBot · 群聊" if group else "AstrBot · 私聊",
                 events=events,
-                separate_senders=person != self.a.owner_id,
+                separate_senders=group or person != self.a.owner_id,
             )
             c.execute("UPDATE astrbot_links SET last_capture_at=? WHERE token_id=?", (now, token_id))
             return {k: result[k] for k in ("inserted", "duplicates")}

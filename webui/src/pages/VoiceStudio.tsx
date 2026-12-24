@@ -24,7 +24,7 @@ function Options<T extends string>({ label, choices, value, select }:
     <legend className="mb-2 text-sm font-medium">{label}</legend>
     <div className={Object.keys(choices).length === 5 ? "grid grid-cols-5 gap-1 sm:flex sm:gap-2" : "grid grid-cols-2 gap-1 sm:flex sm:gap-2"}>
       {(Object.keys(choices) as T[]).map(key => <button key={key} type="button" aria-pressed={value === key}
-        className="rounded-full border bg-background px-0.5 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-[13px] transition-colors hover:border-primary/50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+        className="rounded-md border bg-background px-0.5 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-[13px] transition-colors hover:border-primary/50 aria-pressed:border-fill aria-pressed:bg-fill aria-pressed:text-fill-foreground"
         onClick={() => select(key)}>{choices[key]}</button>)}
     </div>
   </fieldset>;
@@ -75,16 +75,16 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
       <div className="grid grid-cols-2 rounded-xl bg-muted p-1">
         {(["voice", "learned"] as const).map(k => <button type="button" key={k} aria-pressed={page === k}
           className="rounded-lg px-2 py-2 text-sm text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-          onClick={() => setPage(k)}>{k === "voice" ? "它怎么回应" : "它观察到的习惯 · " + data.signals.length}</button>)}
+          onClick={() => setPage(k)}>{k === "voice" ? "TA 怎么回应" : "TA 观察到的习惯 · " + data.signals.length}</button>)}
       </div>
       {page === "voice" ? <>
         <Options label="语气" value={draft.tone} choices={tones} select={tone => setDraft({ ...draft, tone })} />
         <Options label="主动程度" value={draft.initiative} choices={initiative} select={value => setDraft({ ...draft, initiative: value })} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="grid gap-2 text-sm font-medium">它的口头禅
+          <label className="grid gap-2 text-sm font-medium">TA 的口头禅
             <Input value={favorites} maxLength={80} placeholder="如 慢慢来、我有个想法" onChange={e => setFavorites(e.target.value)} />
           </label>
-          <label className="grid gap-2 text-sm font-medium">希望它少说
+          <label className="grid gap-2 text-sm font-medium">希望 TA 少说
             <Input value={avoid} maxLength={80} placeholder="如 你说得太对了" onChange={e => setAvoid(e.target.value)} />
           </label>
         </div>
@@ -101,7 +101,7 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
           <div aria-live="polite" className="mt-1 border-t pt-3 text-[13px] leading-6">
             <ErrorNote error={problem || null}/>
             {result && <>
-              <p className="font-medium text-primary">这次给它的回应建议</p>
+              <p className="font-medium text-primary">这次给 TA 的回应建议</p>
               {result.example && <blockquote className="my-2 text-base">“{result.example}” <span className="text-xs text-muted-foreground">开场示例</span></blockquote>}
               {result.direction && <p className="break-words">{result.direction}</p>}
               <p className="break-words">{result.current || result.attitude || (!result.voice && !result.direction && "没有固定建议，按这句话自然回应。")}</p>

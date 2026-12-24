@@ -1,0 +1,70 @@
+/* How a companion talks. The server owns the rules; this file holds the words of the page and what counts as a change. */
+export type Example = { you: string; ta: string };
+export type Mark = "no_period" | "ellipsis" | "tilde" | "particles" | "split" | "plain_words";
+export type Manner = {
+  length: "auto" | "short" | "medium" | "long"; heat: "auto" | "steady" | "natural" | "lively"; self_name: string;
+  emoji: "auto" | "none" | "some" | "many"; actions: "auto" | "none" | "some"; marks: Mark[];
+  phrases: string[]; phrase_rate: "rare" | "some" | "often"; avoid: string[]; plain: string[]; mend: "off" | "local" | "model";
+  examples: Example[]; in_group: string; prompt: string;
+};
+export type Tone = "auto" | "gentle" | "frank" | "calm" | "playful";
+export type Initiative = "auto" | "listen" | "idea" | "opinion";
+export type ModelNote = { model: string; provider: string; speaks: boolean; note: string; starter: string };
+export type MannerPage = {
+  manner: Manner; address: string; revision: number; tics: { key: string; label: string; example: string }[];
+  card: { examples: Example[]; prompt: string }; models: ModelNote[];
+};
+export type Count = { text: string; count: number };
+export type Heard = { replies: number; tics: { key: string; count: number }[]; often: Count[]; phrases: Count[] };
+export type Spoken = { tidied: boolean; rewritten: boolean; left: string[] };
+
+/* Everything this page edits, wherever it is stored. */
+export type Draft = { manner: Manner; address: string; style: string; tone: Tone; initiative: Initiative };
+
+type Choices<K extends string> = [K, string][];
+export const TONES: Choices<Tone> = [["auto", "随情境"], ["gentle", "温和"], ["frank", "坦率"], ["calm", "沉静"], ["playful", "轻松"]];
+export const INITIATIVES: Choices<Initiative> = [["auto", "自然回应"], ["listen", "多听一会"], ["idea", "多给灵感"], ["opinion", "有自己的判断"]];
+export const LENGTHS: Choices<Manner["length"]> = [["auto", "看情况"], ["short", "一两句"], ["medium", "三五句"], ["long", "多说一些"]];
+export const HEATS: Choices<Manner["heat"]> = [["auto", "跟随模型设置"], ["steady", "稳"], ["natural", "自然"], ["lively", "跳脱"]];
+export const EMOJI: Choices<Manner["emoji"]> = [["auto", "随 TA"], ["none", "不用"], ["some", "偶尔"], ["many", "常用"]];
+export const ACTIONS: Choices<Manner["actions"]> = [["auto", "随 TA"], ["none", "不写"], ["some", "可以写一点"]];
+export const RATES: Choices<Manner["phrase_rate"]> = [["rare", "难得一次"], ["some", "偶尔"], ["often", "经常"]];
+export const MARKS: Choices<Mark> = [["no_period", "句末不加句号"], ["split", "分成几段短句"], ["plain_words", "只说大白话"],
+  ["ellipsis", "爱用省略号"], ["tilde", "句尾带～"], ["particles", "爱用语气词"]];
+export const MENDS: [Manner["mend"], string, string][] = [
+  ["off", "只提醒", "在要求里写明，不改 TA 的回复"],
+  ["local", "顺手清理", "去掉加粗、列表符号和客服套话，不多花用量"],
+  ["model", "说之前再看一遍", "发现模型腔就请模型改一次，会多用一次模型，回答要等写完才出现"],
+];
+
+export const PHRASE_MAX = 24;
+export const LIMITS = { phrases: 12, avoid: 40, examples: 6 } as const;
+
+/* Several can be written at once. What is already there, too long or over the limit is left out. */
+export function addWords(have: string[], text: string, max: number, other: string[] = []): { next: string[]; note: string } {
+  const next = [...have], low = (s: string) => s.toLowerCase(), taken = new Set(next.map(low)), against = new Set(other.map(low));
+  let note = "";
+  for (const word of text.split(/[、,，;；\n]/).map(s => s.trim()).filter(Boolean)) {
+    if (taken.has(low(word))) continue;
+    if (word.length > PHRASE_MAX) note = "每句最多 " + PHRASE_MAX + " 个字";
+    else if (against.has(low(word))) note = "「" + word + "」已经在另一栏里了";
+    else if (next.length >= max) note = "最多 " + max + " 句";
+    else { next.push(word); taken.add(low(word)); }
+  }
+  return { next, note };
+}
+
+export const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
+export const toggled = <T,>(list: T[], item: T) => list.includes(item) ? list.filter(x => x !== item) : [...list, item];
+
+/* One line for the home page and the card of a companion. */
+export function mannerLine(m: Pick<Manner, "length" | "self_name" | "phrases" | "avoid">): string {
+  const length = { auto: "", short: "话不多，一两句", medium: "三五句说清楚", long: "愿意多说一些" }[m.length];
+  return [length, m.self_name && "自称「" + m.self_name + "」", m.phrases.length > 0 && "常说" + m.phrases.slice(0, 3).map(p => "「" + p + "」").join("")]
+    .filter(Boolean).join("，");
+}
+
+export function spokenLine(s: Spoken): string {
+  const done = s.rewritten ? "说之前改过一次" : s.tidied ? "顺手清理过" : "";
+  return [done, s.left.length > 0 && "还有：" + s.left.join("、")].filter(Boolean).join("。") || "没有发现模型腔";
+}

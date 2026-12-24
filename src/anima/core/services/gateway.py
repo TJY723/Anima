@@ -7,13 +7,15 @@ can audit exactly what left the machine (docs/security/principles.md #3).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import ipaddress
 import json
 import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Literal
+from typing import Any, Callable, Iterable, Literal, get_args
 from urllib.parse import urlsplit
 
 import httpx
@@ -30,7 +32,10 @@ from anima.core.ids import new_id
 from anima.core.secrets import SecretStore, mask_key
 
 ProviderKind = Literal["openai_compatible", "ollama"]
-ModelRole = Literal["extraction", "chat", "embedding", "rerank"]
+ModelRole = Literal["extraction", "chat", "embedding", "rerank", "speech", "hearing", "vision", "drawing"]
+ROLES: tuple[str, ...] = get_args(ModelRole)
+MAX_SOUND = 12_000_000
+MAX_PICTURE = 20_000_000
 
 PROVIDER_PRESETS: list[dict[str, str]] = [
     {"id": "deepseek", "name": "DeepSeek 官方", "kind": "openai_compatible", "base_url": "https://api.deepseek.com/v1",
@@ -68,6 +73,10 @@ DEFAULT_DREAMING_POLICY: dict[str, Any] = {
     "off_peak_only": False,          # prefer off-peak 50% discount windows (night/weekend)
     "fallback_to_eco_on_budget": True,
 }
+
+
+class Stopped(Exception):
+    """The owner no longer wants the answer. Not an error, so nothing that handles errors may keep the turn."""
 
 
 @dataclass
@@ -125,6 +134,8 @@ def _status_error(status: int) -> ModelGatewayError:
 
 
 def _safe_error(exc: Exception) -> str:
+    if isinstance(exc, Stopped):
+        return "你停下了这次回复"
     if isinstance(exc, ModelGatewayError):
         return str(exc)[:300]
     if isinstance(exc, httpx.TimeoutException):
@@ -132,6 +143,61 @@ def _safe_error(exc: Exception) -> str:
     if isinstance(exc, httpx.RequestError):
         return "无法连接模型，请检查服务地址和网络"
     return "无法解析模型响应，请核对接口协议、模型名称和输出格式"
+
+
+def hear_seconds(base_url: str) -> int:
+    """How long one recording may be. Zhipu documents 30 seconds, others allow more."""
+    return 30 if urlsplit(base_url).hostname == "open.bigmodel.cn" else 60
+
+
+def _sound_kind(data: bytes) -> str:
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio/wav"
+    if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+        return "audio/mpeg"
+    if data[:4] == b"OggS":
+        return "audio/ogg"
+    raise ModelGatewayError("声音服务没有返回可以播放的声音，请核对模型名称")
+
+
+def _picture_size(base_url: str, model: str) -> dict[str, str]:
+    """The square each documented family asks for."""
+    name = model.lower()
+    size = "1328x1328" if "qwen-image" in name else "1280x1280" if name.startswith("glm-image") else "1024x1024"
+    return {"image_size" if (urlsplit(base_url).hostname or "").startswith("api.siliconflow.") else "size": size}
+
+
+def _picture_url(url: Any, base_url: str) -> str:
+    """Where a drawn picture may be fetched from: the open web, or the owner's own service itself."""
+    try:
+        parts, home = urlsplit(url), urlsplit(base_url)
+        if (parts.scheme, parts.netloc) == (home.scheme, home.netloc):
+            return url
+        host = parts.hostname or ""
+        if parts.scheme != "https" or parts.username is not None or "." not in host or host.endswith((".local", ".internal", ".localhost")):
+            raise ValueError
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return url
+        if not address.is_global:
+            raise ValueError
+        return url
+    except (ValueError, TypeError, AttributeError):
+        raise ModelGatewayError("画图的服务给了一个不能打开的图片地址") from None
+
+
+def _words_of(message: dict[str, Any]) -> str:
+    content = message.get("content") or ""
+    return content if isinstance(content, str) else " ".join(p["text"] for p in content if p.get("type") == "text")
+
+
+def _for_ollama(message: dict[str, Any]) -> dict[str, Any]:
+    """Ollama takes pictures beside the words, not among them."""
+    if isinstance(message.get("content"), str):
+        return message
+    pictures = [p["image_url"]["url"].partition("base64,")[2] for p in message["content"] if p.get("type") == "image_url"]
+    return {**message, "content": _words_of(message), "images": pictures}
 
 
 def _estimate_tokens(text: str) -> int:
@@ -323,7 +389,7 @@ class ModelGateway:
                 self.secrets.delete(provider_id)
             c.execute("DELETE FROM model_providers WHERE id=?", (provider_id,))
             # Clear role bindings pointing at the deleted provider so status stays truthful.
-            for role in ("extraction", "chat", "embedding", "rerank"):
+            for role in ROLES:
                 key = f"model.{role}"
                 row = c.execute("SELECT value_json FROM settings WHERE key=?", (key,)).fetchone()
                 if row:
@@ -348,14 +414,16 @@ class ModelGateway:
 
     def set_role(self, role: ModelRole, provider_id: str | None, model: str = "", *,
                  temperature: float = 0.2) -> dict[str, Any] | None:
-        if role not in ("extraction", "chat", "embedding", "rerank"):
+        if role not in ROLES:
             raise PolicyViolation(f"未知模型用途：{role}")
         key = f"model.{role}"
         if not provider_id or not model.strip():
             with self.db.tx() as c:
                 c.execute("DELETE FROM settings WHERE key=?", (key,))
             return None
-        self.get_provider(provider_id)  # verify exists
+        provider = self.get_provider(provider_id)  # verify exists
+        if role in ("speech", "hearing", "drawing") and provider["kind"] == "ollama":
+            raise PolicyViolation(f"Ollama 不能{'画图' if role == 'drawing' else '处理声音'}，请选一个 OpenAI 兼容的服务")
         val = {"provider_id": provider_id, "model": model.strip(),
                "temperature": max(0.0, min(2.0, float(temperature)))}
         with self.db.tx() as c:
@@ -550,10 +618,11 @@ class ModelGateway:
         return {**{key: cfg[key] for key in ("provider_id", "provider_name", "provider_kind", "base_url", "model")},
                 "role": role, "updated_at": row["updated_at"]}
 
-    def chat(self, messages: list[dict[str, str]], *, role: ModelRole = "extraction",
+    def chat(self, messages: list[dict[str, Any]], *, role: ModelRole = "extraction",
              purpose: str = "extract", item_refs: Iterable[str] = (),
              json_mode: bool = False, temperature: float | None = None,
-             approved: dict[str, str] | None = None) -> ChatResult:
+             approved: dict[str, str] | None = None, heard: Callable[[str], None] | None = None) -> ChatResult:
+        """``heard`` asks for the answer piece by piece and gets everything written so far each time."""
         cfg = self.get_role(role)
         if not cfg and role == "chat":
             cfg = self.get_role("extraction")
@@ -580,16 +649,16 @@ class ModelGateway:
             with self._client() as client:
                 if prov["kind"] == "ollama":
                     content, tin, tout = self._call_ollama(client, prov["base_url"], model, messages,
-                                                           temp=temp, json_mode=json_mode)
+                                                           temp=temp, json_mode=json_mode, heard=heard)
                 else:
                     content, tin, tout = self._call_openai(client, prov["base_url"], api_key, model, messages,
-                                                           temp=temp, json_mode=json_mode)
+                                                           temp=temp, json_mode=json_mode, heard=heard)
         except Exception as exc:
             ms = int((time.perf_counter() - t0) * 1000)
             err_msg = _safe_error(exc)
             self._record_egress(egress_id, prov["name"], model, purpose, refs, None, None,
                                 status="error", duration_ms=ms, error=err_msg)
-            if isinstance(exc, ModelGatewayError):
+            if isinstance(exc, (ModelGatewayError, Stopped)):
                 raise
             raise ModelGatewayError(f"调用模型 {prov['name']} / {model} 失败：{_safe_error(exc)}") from None
 
@@ -599,7 +668,7 @@ class ModelGateway:
         return ChatResult(content=content, tokens_in=tin, tokens_out=tout, provider_id=prov["id"],
                           provider_name=prov["name"], model=model, egress_id=egress_id)
 
-    def chat_json(self, messages: list[dict[str, str]], *, role: ModelRole = "extraction",
+    def chat_json(self, messages: list[dict[str, Any]], *, role: ModelRole = "extraction",
                   purpose: str = "extract", item_refs: Iterable[str] = (),
                   temperature: float | None = None) -> tuple[dict[str, Any], ChatResult]:
         res = self.chat(messages, role=role, purpose=purpose, item_refs=item_refs,
@@ -711,6 +780,97 @@ class ModelGateway:
                             status="ok", duration_ms=ms, error=None)
         return ranked
 
+    # ------------------------------------------------------------------ sound and pictures
+
+    def _media(self, role: ModelRole, purpose: str, approved: dict[str, str], refs: Iterable[str],
+               call: Callable[[httpx.Client, str, dict[str, str]], Any]) -> Any:
+        """One logged request to the approved service. Sound and pictures are not billed by tokens, so none are noted."""
+        self.check_budget()
+        with self.db.tx():
+            if approved != self.writing_target(role):
+                raise PolicyViolation(("画图" if role == "drawing" else "声音") + "服务已更换，请重新确认")
+            prov, api_key = self._request_target(approved["provider_id"])
+        egress_id, t0, result, error = new_id("egress"), time.perf_counter(), None, None
+        try:
+            with self._client() as client:
+                result = call(client, prov["base_url"], {"Authorization": f"Bearer {api_key}"} if api_key else {})
+        except Exception as exc:
+            error = _safe_error(exc)
+        self._record_egress(egress_id, prov["name"], approved["model"], purpose, list(dict.fromkeys(refs)), None, None,
+                            status="error" if error else "ok", duration_ms=int((time.perf_counter() - t0) * 1000), error=error)
+        if error:
+            raise ModelGatewayError(error)
+        return result
+
+    def speak(self, text: str, *, voice: str, speed: float, approved: dict[str, str], manner: str = "",
+              item_refs: Iterable[str] = ()) -> tuple[bytes, str]:
+        model = approved["model"]
+        payload: dict[str, Any] = {"model": model, "input": text, "voice": voice, "speed": speed,
+                                   "response_format": "wav" if model.lower().startswith("glm-") else "mp3"}
+        if manner and "cosyvoice" in model.lower():
+            payload["input"] = f"你能用{manner}的情感说吗？<|endofprompt|>{text}"
+        elif manner:
+            payload["instructions"] = f"用{manner}的语气说。"
+
+        def call(client: httpx.Client, base: str, headers: dict[str, str]) -> tuple[bytes, str]:
+            with client.stream("POST", f"{base}/audio/speech", headers=headers, json=payload) as r:
+                if not r.is_success:
+                    raise _status_error(r.status_code)
+                data = bytearray()
+                for chunk in r.iter_bytes():
+                    data += chunk
+                    if len(data) > MAX_SOUND:
+                        raise ModelGatewayError("返回的声音太长，没有播放")
+            return bytes(data), _sound_kind(bytes(data))
+
+        return self._media("speech", "speech_say", approved, item_refs, call)
+
+    def hear(self, data: bytes, *, approved: dict[str, str]) -> str:
+        if _sound_kind(data) != "audio/wav":
+            raise PolicyViolation("录音格式不对，请重新说一次")
+
+        def call(client: httpx.Client, base: str, headers: dict[str, str]) -> str:
+            r = client.post(f"{base}/audio/transcriptions", headers=headers, data={"model": approved["model"]},
+                            files={"file": ("voice.wav", data, "audio/wav")})
+            if not r.is_success:
+                raise _status_error(r.status_code)
+            text = r.json().get("text")
+            if not isinstance(text, str):
+                raise ModelGatewayError("听写服务没有返回文字，请核对模型名称")
+            return text.strip()
+
+        return self._media("hearing", "speech_hear", approved, (), call)
+
+    def draw(self, prompt: str, *, approved: dict[str, str], item_refs: Iterable[str] = ()) -> bytes:
+        def fetch(client: httpx.Client, url: str) -> bytes:
+            # The address comes from the answer, so it never gets the key and must not lead home.
+            with client.stream("GET", url) as r:
+                if not r.is_success:
+                    raise ModelGatewayError("画好了，但没能取回图片，请再试一次")
+                data = bytearray()
+                for chunk in r.iter_bytes():
+                    data += chunk
+                    if len(data) > MAX_PICTURE:
+                        raise ModelGatewayError("返回的图片太大，没有保存")
+            return bytes(data)
+
+        def call(client: httpx.Client, base: str, headers: dict[str, str]) -> bytes:
+            r = client.post(f"{base}/images/generations", headers=headers, timeout=180,
+                            json={"model": approved["model"], "prompt": prompt, **_picture_size(base, approved["model"])})
+            if not r.is_success:
+                raise _status_error(r.status_code)
+            answer = r.json()
+            first = next(iter(answer.get("data") or answer.get("images") or []), {})
+            try:
+                data = base64.b64decode(first["b64_json"], validate=True) if first.get("b64_json") else fetch(client, _picture_url(first.get("url"), base))
+            except binascii.Error:
+                data = b""
+            if not data.startswith((b"\x89PNG", b"\xff\xd8\xff", b"RIFF")):
+                raise ModelGatewayError("画图的服务没有返回图片，请核对模型名称")
+            return data
+
+        return self._media("drawing", "picture_draw", approved, item_refs, call)
+
     def _embed_openai(self, client: httpx.Client, base_url: str, api_key: str, model: str,
                       texts: list[str]) -> tuple[list[list[float]], int]:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -748,7 +908,8 @@ class ModelGateway:
         return vectors, sum(_estimate_tokens(t) for t in texts)
 
     def _call_openai(self, client: httpx.Client, base_url: str, api_key: str, model: str,
-                     messages: list[dict[str, str]], *, temp: float, json_mode: bool) -> tuple[str, int, int]:
+                     messages: list[dict[str, Any]], *, temp: float, json_mode: bool,
+                     heard: Callable[[str], None] | None = None) -> tuple[str, int, int]:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": temp}
         if json_mode:
@@ -756,6 +917,9 @@ class ModelGateway:
         if urlsplit(base_url).hostname == "api.deepseek.com" and model in ("deepseek-flash", "deepseek-v4-flash"):
             payload["max_tokens"] = 8192 if json_mode else 2048
             payload["thinking"] = {"type": "disabled"}
+        if heard:
+            data = self._streamed(client, f"{base_url}/chat/completions", headers, payload, heard)
+            return self._read_openai(data, messages)
         r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
         # Some OpenAI-compatible local servers (older LM Studio / vLLM) reject response_format with 400.
         if r.status_code == 400 and json_mode and "response_format" in r.text.lower():
@@ -763,7 +927,46 @@ class ModelGateway:
             r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
         if not r.is_success:
             raise _status_error(r.status_code)
-        data = r.json()
+        return self._read_openai(r.json(), messages)
+
+    @staticmethod
+    def _streamed(client: httpx.Client, url: str, headers: dict[str, str], payload: dict[str, Any],
+                  heard: Callable[[str], None]) -> dict[str, Any]:
+        """Collect a streamed answer into the shape of a whole one. A service that does not stream just answers."""
+        body = {**payload, "stream": True, "stream_options": {"include_usage": True}}
+        for attempt in (body, {k: v for k, v in body.items() if k != "stream_options"}, payload):
+            with client.stream("POST", url, headers=headers, json=attempt) as r:
+                if r.status_code in (400, 422) and attempt is not payload and "stream" in r.read().decode(errors="replace").lower():
+                    continue  # Some servers know neither the option nor streaming itself.
+                if not r.is_success:
+                    raise _status_error(r.status_code)
+                if "text/event-stream" not in r.headers.get("content-type", ""):
+                    return json.loads(r.read())
+                text, usage, reason, ended = "", None, None, False
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    piece = line[5:].strip()
+                    if piece == "[DONE]":
+                        ended = True
+                        break
+                    if not piece:
+                        continue
+                    chunk = json.loads(piece)
+                    if chunk.get("error"):
+                        raise ModelGatewayError("模型服务中途出错，请稍后重试")
+                    usage = chunk.get("usage") or usage
+                    choice = next(iter(chunk.get("choices") or []), {})
+                    reason = choice.get("finish_reason") or reason
+                    text += (choice.get("delta") or {}).get("content") or ""
+                    heard(text)  # Called for silent pieces too, so that thinking can be stopped.
+                if not ended and not reason:
+                    raise ModelGatewayError("模型的回答中途断开了，请再试一次")
+                return {"choices": [{"message": {"content": text}, "finish_reason": reason}], "usage": usage}
+        raise ModelGatewayError("模型服务暂时无法使用，请稍后重试")
+
+    @staticmethod
+    def _read_openai(data: dict[str, Any], messages: list[dict[str, Any]]) -> tuple[str, int, int]:
         choices = data.get("choices") or []
         if not choices:
             raise ModelGatewayError("模型未返回 choices")
@@ -774,28 +977,46 @@ class ModelGateway:
         if not isinstance(content, str) or not content.strip():
             raise ModelGatewayError("模型返回内容为空")
         usage = data.get("usage") or {}
-        tin = int(usage.get("prompt_tokens") or sum(_estimate_tokens(m.get("content", "")) for m in messages))
+        tin = int(usage.get("prompt_tokens") or sum(_estimate_tokens(_words_of(m)) for m in messages))
         tout = int(usage.get("completion_tokens") or _estimate_tokens(content))
         return content, tin, tout
 
     def _call_ollama(self, client: httpx.Client, base_url: str, model: str,
-                     messages: list[dict[str, str]], *, temp: float, json_mode: bool) -> tuple[str, int, int]:
+                     messages: list[dict[str, Any]], *, temp: float, json_mode: bool,
+                     heard: Callable[[str], None] | None = None) -> tuple[str, int, int]:
         payload: dict[str, Any] = {
             "model": model,
-            "messages": messages,
-            "stream": False,
+            "messages": [_for_ollama(m) for m in messages],
+            "stream": bool(heard),
             "options": {"temperature": temp},
         }
         if json_mode:
             payload["format"] = "json"
-        r = client.post(f"{base_url}/api/chat", json=payload)
-        if not r.is_success:
-            raise _status_error(r.status_code)
-        data = r.json()
-        content = (data.get("message") or {}).get("content")
+        if heard:
+            data, text = {}, ""
+            with client.stream("POST", f"{base_url}/api/chat", json=payload) as r:
+                if not r.is_success:
+                    raise _status_error(r.status_code)
+                for line in r.iter_lines():
+                    if not line.strip():
+                        continue
+                    data = json.loads(line)
+                    if data.get("error"):
+                        raise ModelGatewayError("Ollama 中途出错，请稍后重试")
+                    text += (data.get("message") or {}).get("content") or ""
+                    heard(text)
+            if not data.get("done", True):
+                raise ModelGatewayError("模型的回答中途断开了，请再试一次")
+            content: Any = text
+        else:
+            r = client.post(f"{base_url}/api/chat", json=payload)
+            if not r.is_success:
+                raise _status_error(r.status_code)
+            data = r.json()
+            content = (data.get("message") or {}).get("content")
         if not isinstance(content, str) or not content.strip():
             raise ModelGatewayError("Ollama 返回内容为空")
-        tin = int(data.get("prompt_eval_count") or sum(_estimate_tokens(m.get("content", "")) for m in messages))
+        tin = int(data.get("prompt_eval_count") or sum(_estimate_tokens(_words_of(m)) for m in messages))
         tout = int(data.get("eval_count") or _estimate_tokens(content))
         return content, tin, tout
 

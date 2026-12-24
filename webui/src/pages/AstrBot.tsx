@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote, Tag, useAction } from "../bits";
 import { fmtTime } from "../labels";
-import { botAccounts, botBase, botModes, botPlatforms, botReceipt, composeBase,
+import { botAccounts, botBase, botGroups, botModes, botPlatforms, botReceipt, composeBase,
   type BotLink, type BotMode, type BotPlatform, type ChatPerson } from "../lib/astrbot";
 import { useApp } from "../store";
 
@@ -38,7 +38,7 @@ function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
     </div>
-    <p className={tips}>打开 AstrBot → 扩展 → 插件。用 ZIP 安装「Anima · 私聊记忆」，把整行粘贴到插件配置，保存后重载。每台机器人保留一行。</p>
+    <p className={tips}>打开 AstrBot → 扩展 → 插件。用 ZIP 安装「Anima · 聊天记忆」（群聊和性格需要 0.2.0，送到 QQ 需要 0.3.0），把整行粘贴到插件配置，保存后重载。每台机器人保留一行。</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
       {reveal ? <textarea value={value.line} aria-label="一次性配对串" onFocus={e => e.target.select()} readOnly
         className="min-h-16 w-full resize-y break-all rounded-lg bg-muted p-2 font-mono text-xs" /> :
@@ -74,6 +74,8 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   const [adding, setAdding] = useState(false);
   const [confirmId, setConfirmId] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [persona, setPersona] = useState(true);
+  const [groupText, setGroupText] = useState("");
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const act = useAction();
   const owner = people.find(p => p.is_owner);
@@ -85,7 +87,8 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   const base = botBase(address);
   const already = links.some(l => l.adapter_id === bot.trim() && l.platform === platform && l.state !== "expired");
   const recording = mode !== "recall";
-  const needConsent = friend || recording;
+  const groups = platform === "qq" ? botGroups(groupText) : [];
+  const needConsent = friend || recording || !!groups?.length;
   const refresh = useCallback(async (includePeople = true) => {
     const id = ++generation.current;
     try {
@@ -123,7 +126,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   }, [refresh, open, pairing]);
 
   function start() {
-    setSoulId(active?.id ?? ""); setSelected([]); setBot(""); setMode("recall");
+    setSoulId(active?.id ?? ""); setSelected([]); setBot(""); setMode("recall"); setPersona(true); setGroupText("");
     setAddress(location.origin); setAdding(false); setAccount(""); setConfirmId(false);
     setConsent(false); act.setError(null); setStep(1);
   }
@@ -140,10 +143,10 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   }
 
   async function issue() {
-    if (!soul || !base || !bot.trim() || !chosen.length || already || act.busy || (needConsent && !consent)) return;
+    if (!soul || !base || !bot.trim() || !chosen.length || !groups || already || act.busy || (needConsent && !consent)) return;
     const started = Date.now();
     const data = await act.run(() => api.post<{ id: string; token: string; expires_in: number }>(
-      linksPath + "?pair=true", { soul_id: soul.id, adapter_id: bot.trim(), account_ids: chosen.map(a => a.id), mode }));
+      linksPath + "?pair=true", { soul_id: soul.id, adapter_id: bot.trim(), account_ids: chosen.map(a => a.id), mode, persona, group_ids: groups }));
     if (data) {
       setPairing({ id: data.id, line: "anima1 " + base + " " + data.token, until: started + data.expires_in * 1000 });
       setStep(3);
@@ -168,14 +171,14 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
 
   const connected = links.filter(l => l.state === "paired" && l.account_ids.length).length;
   const showBinding = !existingOwner || adding;
-  return <section aria-label="AstrBot 私聊记忆"
-    className="mb-6 min-w-0 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/[0.08] via-card to-[color-mix(in_srgb,var(--lilac)_4%,var(--card))] p-4 shadow-xs sm:p-5">
+  return <section aria-label="QQ 和微信"
+    className="mb-6 min-w-0 rounded-2xl bg-card p-4 sm:p-6">
     <div className="flex flex-wrap items-center gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <img src="/anima.svg" alt="" className="soul-mark size-10 shrink-0 rounded-xl bg-primary/5 p-1.5 ring-1 ring-primary/15"/>
         <div className="min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">AstrBot 私聊记忆</h2>
-          <p className={tips}>{connected ? connected + " 条已配对 · 群聊不参与" : "让灵魂在 QQ 和微信的私聊里认出你。"}</p>
+          <h2 className="text-base font-semibold tracking-tight">QQ 和微信</h2>
+          <p className={tips}>{connected ? connected + " 条已配对" + (links.some(l => l.group_ids.length) ? " · 含 QQ 群" : "") : "让伙伴带着性格和记忆，住进你的 QQ 和微信。"}</p>
         </div>
       </div>
       <Button aria-expanded={open} variant={open || connected ? "outline" : "default"} size="sm"
@@ -260,7 +263,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
               <h3 className="font-medium">允许哪些人私聊时使用记忆</h3>
               <button className="text-xs text-primary hover:underline" onClick={() => go("people/" + soulId)}>管理人物和账号 →</button>
             </div>
-            <p className={cn(tips, "mt-1 break-all")}>{soul?.name} · {botPlatforms[platform]} · {bot.trim()}。未选账号、陌生人和群聊都会跳过。</p>
+            <p className={cn(tips, "mt-1 break-all")}>{soul?.name} · {botPlatforms[platform]} · {bot.trim()}。未选的账号和陌生人私聊时都会跳过。</p>
             {items.length > 0 && <div className="mt-2 grid max-h-48 gap-1.5 overflow-auto">
               {items.map(a => <label key={a.id} className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-2.5",
                 selected.includes(a.id) ? "border-primary/45 bg-primary/5" : "bg-card")}>
@@ -291,6 +294,18 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
               </div>
             </div>}
           </div>
+          {platform === "qq" && <label className="min-w-0">也在这些 QQ 群里出现<span className="text-muted-foreground">（可不填）</span>
+            <Input className="my-1.5 bg-card" aria-label="QQ 群号" value={groupText} maxLength={600} autoComplete="off"
+              placeholder="填群号，多个用空格隔开" disabled={act.busy} aria-invalid={!groups}
+              onChange={e => { setGroupText(e.target.value); setConsent(false); }}/>
+            <span className={cn(tips, !groups && "text-destructive")}>{groups
+              ? "在群里 @ 机器人时生效。群里只会带入标为「可分享」的记忆，不会提到私聊、心情和相处记录。" : "请只填数字群号，最多 32 个。"}</span>
+          </label>}
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" checked={persona} disabled={act.busy}
+              onChange={e => setPersona(e.target.checked)}/>
+            <span>带上{soul?.name}的性格和说话方式<span className={cn(tips, "block")}>接在 AstrBot 原有人设后面。如果那边已经写了别的人设，建议只保留一个。</span></span>
+          </label>
           <div className="min-w-0">
             <h3 className="font-medium">允许灵魂做什么</h3>
             <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
@@ -305,17 +320,18 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
                 {friend && <p><strong className="font-medium text-foreground">与友人私聊　</strong>只带入对方的称呼与相处提示。</p>}
                 <p>当前消息会发给 Anima，匹配的内容会交给 AstrBot 和它使用的模型。</p>
               </>}
-              {recording && <p>保存私聊文字和模型回复，用于学习习惯。开启自动整理后，内容可能发给整理模型。</p>}
+              {recording && <p>保存{groups?.length ? "私聊和群里" : "私聊中"}所选账号的文字和模型回复{!!groups?.length && "，群里其他人说的话不保存"}。开启自动整理后，内容可能发给整理模型。</p>}
             </div>
             {needConsent && <label className="mt-2 flex items-start gap-2 text-[13px]">
               <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={consent}
                 onChange={e => setConsent(e.target.checked)}/>
-              {friend ? "我已征得所选友人的同意，允许以上用途" : "我同意记录所选账号的私聊文字"}
+              {friend ? "我已征得所选友人的同意，允许以上用途" : recording ? "我同意记录所选账号的聊天文字"
+                : "我确认所填的群允许机器人这样回复"}
             </label>}
           </div>
           <div className="flex flex-wrap justify-between gap-2">
             <Button variant="ghost" disabled={act.busy} onClick={() => { act.setError(null); setConsent(false); setStep(1); }}><ArrowLeft/>上一步</Button>
-            <Button disabled={act.busy || !chosen.length || (needConsent && !consent) || already}
+            <Button disabled={act.busy || !chosen.length || !groups || (needConsent && !consent) || already}
               onClick={() => void issue()}><LockKeyhole/>生成配对串</Button>
           </div>
         </>}
@@ -343,8 +359,9 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
               </div>
               <details className="break-all text-xs leading-relaxed text-muted-foreground">
                 <summary className="cursor-pointer">{botModes[link.mode]} · {accounts.length ?
-                  accounts.length + " 个账号　查看范围" : "没有可用账号"}</summary>
+                  accounts.length + " 个账号" + (link.group_ids.length ? "，" + link.group_ids.length + " 个群" : "") + (link.persona ? " · 带性格" : "") + "　查看范围" : "没有可用账号"}</summary>
                 {accounts.map(a => <p key={a.id}>{a.owner ? "本人" : a.name}　<span className="font-mono">{a.external_id}</span></p>)}
+                {link.group_ids.map(g => <p key={g}>QQ 群　<span className="font-mono">{g}</span></p>)}
               </details>
               <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {link.mode !== "capture" && <span>上次读取　{fmtTime(link.last_recall_at)}</span>}

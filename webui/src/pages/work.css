@@ -1,5 +1,5 @@
 /* Projects: the task card, its next step and the stage track. */
-.task-panel { display: grid; gap: 20px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 16px; }
+.task-panel { display: grid; gap: 20px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 10px; }
 .task-head {
   display: flex;
   justify-content: space-between;
@@ -25,7 +25,7 @@
 .task-date strong { font-size: 18px; }
 .next-action {
   background: var(--wash);
-  border-radius: 11px;
+  border-radius: 6px;
   padding: 13px 15px;
   display: flex;
   align-items: center;
@@ -53,7 +53,7 @@
 .next-action button {
   height: 38px;
   flex: none;
-  border-radius: 9px;
+  border-radius: 6px;
 }
 .quiet-empty { display: grid; justify-items: start; gap: 12px; color: var(--muted-foreground); font-size: 14px; }
 .quiet-empty h3 { font-size: 17px; font-weight: 600; color: var(--foreground); }
@@ -128,8 +128,8 @@
   height: 13px;
 }
 .stage-track .passed .node {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--fill);
+  color: var(--fill-foreground);
   border-color: var(--primary);
 }
 .stage-track .here .node {

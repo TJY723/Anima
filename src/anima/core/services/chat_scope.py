@@ -39,6 +39,7 @@ def personal_memories(
     *,
     include_global: bool,
     fits: Callable[[list[str]], bool],
+    visibilities: tuple[str, ...] | None = None,
 ) -> list[str]:
     from anima.core.services.understanding import relevant
 
@@ -47,12 +48,14 @@ def personal_memories(
         scopes.append(a.global_namespace_id)
     # Even if a character is also a project member, a chat link never includes
     # project work, documents, raw chat history or mixed-scope summaries.
-    results = a.memories.search(soul, message, namespaces=scopes, limit=12, log_access=False)
+    results = a.memories.search(soul, message, namespaces=scopes, limit=12,
+                                allowed_visibilities=visibilities, log_access=False)
     hits = {h["id"]: h for h in results if memory_clarity_state(h) != "dormant"}
     pinned = a.db.query(
         "SELECT id,content FROM memories WHERE namespace_id IN (SELECT value FROM json_each(?))"
-        " AND pinned=1 AND temporal!='expired' AND deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 2",
-        (json.dumps(scopes),),
+        " AND pinned=1 AND temporal!='expired' AND deleted_at IS NULL"
+        " AND (? IS NULL OR visibility IN (SELECT value FROM json_each(?))) ORDER BY updated_at DESC, id LIMIT 2",
+        (json.dumps(scopes), *(json.dumps(visibilities) if visibilities else None,) * 2),
     )
     for row in pinned:
         hits.setdefault(row["id"], dict(row))

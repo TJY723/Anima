@@ -23,6 +23,8 @@ from anima.core.modules import SOUL_PRESETS, resolve_modules
 from anima.core.services import backup_io, recovery
 from anima.core.services.agents import AgentService
 from anima.core.services.characters import CharacterService
+from anima.core.services.dates import DateIn, DateService
+from anima.core.services.manner import Manner, keep
 from anima.core.services.memories import MemoryService
 from anima.core.services.permissions import PermissionService
 from anima.core.services.relationships import Correction, RelationshipService
@@ -222,7 +224,8 @@ class ArchiveService:
                 item["epistemic"] = "ai_inferred"
                 item["realm"] = "character_self" if item["space"] == "self" else "reality"
             else:
-                item.update(valid_from=m["valid_from"], valid_to=m["valid_to"], locked=bool(m["locked"]))
+                item.update(valid_from=m["valid_from"], valid_to=m["valid_to"], locked=bool(m["locked"]),
+                            tier=m["tier"])
             exported_mems.append(item)
 
         goals = self.souls.list_goals(soul_id) if mode == "private_full" else []
@@ -269,6 +272,11 @@ class ArchiveService:
                     "disposition": row["disposition"],
                     "muted": json.loads(row["muted_json"]), "impression": row["impression"], "attitude": row["attitude"],
                 }
+            manner = self.db.query_one("SELECT manner_json FROM soul_manner WHERE soul_id=?", (soul_id,))
+            if manner:
+                extra["manner"] = json.loads(manner["manner_json"])
+            extra["dates"] = [{**r, "yearly": bool(r["yearly"])} for r in map(dict, self.db.query(
+                "SELECT title,month,day,year,yearly,lead_days FROM soul_dates WHERE soul_id=? ORDER BY month,day,id", (soul_id,)))]
             extra["history"] = soul.get("affect_history") or []
             extra["channels"] = soul.get("channels") or []
         return soul_doc, exported_mems, goals, extra
@@ -303,8 +311,11 @@ class ArchiveService:
             if mode == "private_full":
                 if "relationship" in extra:
                     put("relationship.json", json.dumps(extra["relationship"], ensure_ascii=False).encode())
+                if "manner" in extra:
+                    put("manner.json", json.dumps(extra["manner"], ensure_ascii=False, indent=2).encode())
                 hist = extra["history"]
                 put("affect_history.jsonl", ("\n".join(json.dumps(x, ensure_ascii=False) for x in hist) + ("\n" if hist else "")).encode("utf-8"))
+                put("dates.json", json.dumps(extra["dates"], ensure_ascii=False, indent=2).encode())
                 put("channels.json", json.dumps(extra["channels"], ensure_ascii=False, indent=2).encode("utf-8"))
             put("readable/SOUL.md", _render_soul_md(soul_doc, goals).encode("utf-8"))
             put("readable/MEMORIES.md", _render_memories_md(soul_doc["name"], exported_mems).encode("utf-8"))
@@ -377,17 +388,19 @@ class ArchiveService:
             channels = json.loads(zf.read("channels.json").decode("utf-8")) if "channels.json" in zf.namelist() else []
 
             relation = json.loads(zf.read("relationship.json")) if "relationship.json" in checks else None
+            days = json.loads(zf.read("dates.json")) if "dates.json" in checks else []
+            manner = json.loads(zf.read("manner.json")) if "manner.json" in checks else None
             if manifest["mode"] == "share_sanitized":
-                if channels or relation:
-                    raise PolicyViolation("分享包不可导入私人关系或渠道")
+                if channels or relation or days or manner:
+                    raise PolicyViolation("分享包不可导入私人关系、日期或渠道")
                 # Older templates could include private goals. Do not reactivate them.
                 will_doc = {"goals": []}
             if manifest.get("memory_count") != len(mem_items) or soul_doc.get("soul_type") not in ("character", "assistant"):
                 raise PolicyViolation("档案包的角色类型或记忆数量与清单不符")
-        return manifest, soul_doc, mem_items, will_doc, channels, relation
+        return manifest, soul_doc, mem_items, will_doc, channels, relation, days, manner
 
     def _apply_bundle(self, manifest: dict, soul_doc: dict, mem_items: list, will_doc: dict, channels: list,
-                      relation: dict | None, *, rename_to: str | None) -> dict[str, Any]:
+                      relation: dict | None, days: list, manner: dict | None = None, *, rename_to: str | None) -> dict[str, Any]:
         desired_name = (rename_to or soul_doc.get("name") or "导入灵魂").strip()
         if not desired_name or len(desired_name) > 100 or "\x00" in desired_name:
             raise PolicyViolation("请提供 1 到 100 个字符的角色名称")
@@ -461,6 +474,8 @@ class ArchiveService:
             if change.source_id or change.reading:
                 raise PolicyViolation("档案包不得引用本地消息")
             RelationshipService(self.db).edit(self.owner_id, new_id, change)
+        if manner is not None:
+            keep(self.db, new_id, Manner.model_validate(manner))
 
         imported_mems = 0
         for item in mem_items:
@@ -480,6 +495,7 @@ class ArchiveService:
                 stability=float(item.get("stability", 0.5)),
                 activation=float(item.get("activation", 1.0)),
                 pinned=not shared and bool(item.get("pinned", False)),
+                tier=None if shared else item.get("tier"),
                 valid_from=item.get("valid_from"), valid_to=item.get("valid_to"),
                 visibility=item.get("visibility") or "private",
                 occurred_at=item.get("occurred_at"),
@@ -492,6 +508,10 @@ class ArchiveService:
             if not shared and item.get("locked"):
                 self.memories.set_locked(self.owner_id, mid, True)
             imported_mems += 1
+
+        dates = DateService(self.db, self.permissions, self.owner_id, self.global_namespace_id)
+        for item in days:
+            dates.add(new_id, DateIn.model_validate(item))
 
         imported_goals = 0
         for g in will_doc.get("goals") or []:

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { api } from "../api";
 import { Block, ErrorNote, Frame, Loading, type FrameTab } from "../bits";
+import { SpacePicker } from "../components/SpacePicker";
 import { startupChoice, type GeneralSettings, type StartupMode } from "../lib/general";
 import { useApp } from "../store";
 import "./general.css";
@@ -64,26 +65,32 @@ function Startup({ value, busy, change }: {
   </>;
 }
 
+const themes = [["light", "浅色", Sun], ["dark", "深色", MoonStar]] as const;
+const sizes = [["standard", "标准"], ["large", "舒适大字"]] as const;
+
 function Appearance() {
-  const { dark, setDark } = useApp();
-  return <Block title="外观">
-    <div className="theme-pair">
-      {([false, true] as const).map(night => {
-        const Icon = night ? MoonStar : Sun;
-        const title = night ? "深色" : "浅色";
-        return <button key={title} aria-pressed={dark === night} className={night ? "evening" : "morning"}
-          onClick={() => setDark(night)}>
+  const { prefs, setPrefs } = useApp();
+  return <>
+    <Block title="空间模式" hint="决定侧边栏先放什么。其他入口收在「更多工具」里，随时能换。"><SpacePicker/></Block>
+    <Block title="外观">
+      <div className="theme-pair" role="group" aria-label="主题">
+        {themes.map(([key, title, Icon]) => <button key={key} aria-pressed={prefs.theme === key} data-theme-choice={key}
+          onClick={() => setPrefs({ theme: key })}>
           <span aria-hidden="true"><i/><i/><i/></span><Icon aria-hidden="true"/>{title}
-        </button>;
-      })}
-    </div>
-    <p className="general-hint">外观偏好保存在当前浏览器。</p>
-  </Block>;
+        </button>)}
+      </div>
+      <div className="text-sizes" role="group" aria-label="文字大小">
+        {sizes.map(([key, title]) => <button key={key} aria-pressed={prefs.text === key} data-size={key} onClick={() => setPrefs({ text: key })}>
+          <b aria-hidden="true">文</b>{title}</button>)}
+      </div>
+      <p className="general-hint">这些偏好只保存在当前浏览器。</p>
+    </Block>
+  </>;
 }
 
 function Connections({ host, connections: c }: GeneralSettings) {
   if (host === "preview") return <Block title="试用范围">
-    <p className="general-hint">这里不会改动你日常使用的应用。可以先新建伙伴、试聊几句，再看看 TA 怎么记住你。</p>
+    <p className="general-hint">这里不会改动你日常使用的应用。可以先新建伙伴、聊上几句，再看看 TA 怎么记住你。</p>
     <Row title="新建伙伴" icon={Feather} to="new-soul"/>
   </Block>;
   return <Block title="应用连接">

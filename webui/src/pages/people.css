@@ -1,0 +1,77 @@
+/* The people around a companion: a quiet list on the left, one person at a time on the right. */
+.whose { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 30px; }
+.whose button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px 0 7px; border-radius: 19px; color: var(--muted-foreground); }
+.whose button:hover { background: var(--hover); color: var(--foreground); }
+.whose [aria-pressed=true] { background: var(--card); color: var(--foreground); font-weight: 600; }
+.circle { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 0 60px; align-items: start; }
+.circle-list { position: sticky; top: 24px; display: grid; gap: 22px; }
+.circle-find { position: relative; display: block; }
+.circle-find svg { position: absolute; left: 11px; top: 11px; width: 15px; height: 15px; color: var(--faint); }
+.circle-find input { padding-left: 34px; }
+.circle-list h3 { margin-bottom: 4px; padding-left: 12px; font-size: 12.5px; letter-spacing: .06em; color: var(--faint); }
+.circle-list button { display: flex; align-items: center; gap: 13px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; }
+.circle-list button:hover { background: var(--hover); }
+.circle-list [aria-current] { background: var(--card); }
+.circle-list span:not(.person-mark) { min-width: 0; }
+.circle-list strong { display: block; font: 600 16px/1.5 var(--font-serif); }
+.circle-list small { display: block; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; font: 500 17px/1 var(--font-serif); color: var(--primary); background: color-mix(in oklab, var(--cold) 16%, var(--card)); }
+
+.person > header { display: flex; align-items: center; gap: 20px; margin-bottom: 28px; }
+.person > header .person-mark { width: 68px; height: 68px; font-size: 29px; }
+.person > header h2 { display: flex; align-items: center; gap: 6px; font-size: 30px; font-weight: 600; line-height: 1.3; letter-spacing: .03em; }
+.person > header p { color: var(--muted-foreground); }
+.weights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.weights button { display: grid; gap: 1px; padding: 13px 18px 14px; text-align: left; }
+.weights button + button { border-left: 1px solid var(--border); }
+.weights strong { font: 600 16px/1.6 var(--font-serif); }
+.weights small { font-size: 13px; color: var(--muted-foreground); text-wrap: balance; }
+.weights button:hover:not(:disabled) { background: var(--hover); }
+.weights [aria-pressed=true], .weights [aria-pressed=true]:hover { background: color-mix(in oklab, var(--cold) 24%, var(--card)); box-shadow: inset 0 -2px 0 var(--primary); }
+.weights button:active:not(:disabled) { scale: 1; }
+.weight-note { min-height: 32px; margin-top: 6px; line-height: 32px; font-size: 13.5px; color: var(--muted-foreground); }
+.weight-note .text-link { margin-left: 6px; }
+.person-intro { display: grid; gap: 10px; margin: 24px 0 44px; }
+.person-intro label { font: 600 17px/1.6 var(--font-serif); }
+.person-intro small { display: block; font: 400 13.5px/1.65 var(--font-sans); color: var(--muted-foreground); }
+.count { font-size: 13px; color: var(--faint); }
+.person-notes { margin: 4px 0 16px; border-top: 1px solid var(--border); }
+.person-notes li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.person-notes li > div:not(.raw) { flex: 1; min-width: 0; }
+.person-notes li > :is(form, .raw) { flex: 1 0 100%; }
+.person-notes p { font: 400 17px/1.7 var(--font-serif); overflow-wrap: anywhere; text-wrap: pretty; }
+.person-notes li > div > span { font-size: 13px; color: var(--faint); }
+.person-notes li > div > span button { min-height: 26px; }
+.person-notes li > div > span button:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.person-notes .quiet-icon { align-self: flex-start; }
+.listening { margin-top: 14px; }
+.listening > button { margin-left: -10px; }
+.person-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; }
+.address-form { display: grid; gap: 8px; }
+.address-form label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; font-size: 14px; color: var(--muted-foreground); }
+.person > .more { padding-top: 14px; border-top: 1px solid var(--border); }
+.person > .more section { margin-top: 12px; }
+.person > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.person > footer p { flex: 1 1 260px; font-size: 14px; color: var(--muted-foreground); }
+.person > footer .text-link { color: var(--destructive); }
+.nobody { display: grid; justify-items: start; gap: 10px; max-width: 46ch; padding: 40px 0; }
+.nobody h2 { font-size: 24px; font-weight: 600; }
+.nobody p { margin-bottom: 8px; line-height: 1.8; color: var(--muted-foreground); }
+@media (max-width: 1080px) { .circle { grid-template-columns: 208px minmax(0, 1fr); gap: 0 36px; } .person-more { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) {
+  .circle { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .circle-list { position: static; display: flex; gap: 6px; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
+  .circle-list section { display: contents; }
+  .circle-list h3 { display: none; }
+  .circle-list button { flex: none; width: auto; padding: 7px 14px 7px 7px; border-radius: 26px; }
+  .circle-list button:not([aria-current]) { box-shadow: inset 0 0 0 1px var(--border); }
+  .circle-list small { display: none; }
+  .circle-list .person-mark { width: 32px; height: 32px; font-size: 15px; }
+  .circle-find { flex: 0 0 180px; }
+}
+@media (max-width: 560px) {
+  .weights button { padding: 11px 10px 12px 12px; }
+  .weights small { display: none; }
+  .person > header .person-mark { width: 54px; height: 54px; font-size: 24px; }
+  .person > header h2 { font-size: 26px; }
+}

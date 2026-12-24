@@ -18,6 +18,7 @@ from pathlib import Path
 from anima.core.db import Database, _migrations, _split_sql, utcnow
 from anima.core.errors import PolicyViolation
 from anima.core.ids import new_id
+from anima.core.services.manner import Manner
 from anima.core.services.projects import PlanEdit
 from anima.core.services.relationships import Correction
 
@@ -70,6 +71,9 @@ def _validate_records(conn: sqlite3.Connection, version: int) -> None:
         if version >= 11:
             for voice, muted in conn.execute("SELECT voice_json,muted_json FROM relationship_settings"):
                 Correction(revision=0, voice=json.loads(voice), muted=json.loads(muted))
+        if version >= 30:
+            for (manner,) in conn.execute("SELECT manner_json FROM soul_manner"):
+                Manner.model_validate_json(manner)
     except (TypeError, ValueError, RecursionError) as exc:
         raise PolicyViolation("备份中的角色、项目阶段或相处偏好无法读取，请检查原始数据") from exc
 
@@ -261,6 +265,8 @@ def prepare(z: zipfile.ZipFile, stage: Path) -> dict:
             c.execute("UPDATE app_tokens SET revoked_at=? WHERE revoked_at IS NULL", (utcnow(),))
             c.execute("DELETE FROM managed_connections")
             c.execute("DELETE FROM story_grants")
+            # Conversations stay. Talking in the background needs a new approval here.
+            c.execute("DELETE FROM settings WHERE key='world.settings'")
             c.execute("DELETE FROM settings WHERE key LIKE 'model.%'")
             for (pid,) in c.execute("SELECT id FROM model_providers").fetchall():
                 c.execute("UPDATE model_providers SET id=?, key_hint='' WHERE id=?", (new_id("provider"), pid))

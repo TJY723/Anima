@@ -1,4 +1,4 @@
-import type { SoulTone } from "../components/SoulAvatar";
+import type { SoulTone } from "../lib/look";
 
 // All scenes share the flame's origin. A fixed horizon keeps the crystal and its
 // reflection aligned as the surrounding card grows with the amount of text.

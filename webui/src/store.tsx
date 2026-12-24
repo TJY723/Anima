@@ -1,5 +1,8 @@
-import { useRef, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { sweep } from "./feel";
+import { useRef, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { projectRoute } from "./lib/personal";
+import { LEVELS, type Level } from "./lib/time";
+import { applyPrefs, browserBox, otherTheme, readPrefs, savePrefs, type Prefs } from "./lib/prefs";
 import { syncMemories, type Feed, type ListCache, type ListState } from "./lib/memorySync";
 import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse, type Namespace, type Overview, type SoulProfile } from "./api";
 
@@ -7,14 +10,17 @@ import { api, type Agent, type Character, type Digest, type ModuleSpecsResponse,
    so every view (graph, lists, digests, counts) stays in step with the database. Nothing here is invented. */
 
 /* Pages of one companion that live under #/workbench/<id>. A panel scrolls to one part of the page. */
-export type CompanionTab = "chat" | "personality" | "card" | "settings";
-export type CompanionPanel = "calibrate" | "channels" | "package";
+export type CompanionTab = "chat" | "personality" | "card" | "voice" | "settings";
+export type CompanionPanel = "calibrate" | "life" | "channels" | "package" | "look";
 
 export type Route =
   | { page: "overview"; soulId?: string }
-  | { page: "shared"; soulId?: string; topic?: string; notes?: boolean }
+  | { page: "shared"; soulId?: string; topic?: string; level?: Level }
   | { page: "companion"; soulId?: string; tab: CompanionTab; panel?: CompanionPanel }
   | { page: "new" }
+  | { page: "about" }
+  | { page: "world"; id?: string }
+  | { page: "together"; id?: string }
   | { page: "memories"; view: MemView; subject?: string }
   | { page: "knowledge" }
   | { page: "people"; soulId?: string; personId?: string }
@@ -35,9 +41,10 @@ function companion(id: string | undefined, part?: string): Route {
   const soulId = id?.replace(/^(char|agent):/, "");
   if (soulId === "owner_card") return { page: "memories", view: "owners" };
   if (part === "playground") return { page: "companion", soulId, tab: "chat" };
-  if (part === "personality" || part === "calibrate")
-    return { page: "companion", soulId, tab: "personality", panel: part === "calibrate" ? part : undefined };
-  return { page: "companion", soulId, tab: "settings", panel: part === "channels" || part === "package" ? part : undefined };
+  if (part === "voice") return { page: "companion", soulId, tab: "voice" };
+  if (part === "personality" || part === "calibrate" || part === "life")
+    return { page: "companion", soulId, tab: "personality", panel: part === "personality" ? undefined : part };
+  return { page: "companion", soulId, tab: "settings", panel: part === "channels" || part === "package" || part === "look" ? part : undefined };
 }
 
 function parse(): Route {
@@ -47,10 +54,13 @@ function parse(): Route {
   });
   switch (p) {
     case "": case "me": return { page: "overview", soulId: a };
-    case "shared": return { page: "shared", soulId: a, notes: b === "notes",
+    case "shared": return { page: "shared", soulId: a, level: LEVELS.find(l => l === b),
       topic: b === "book" ? raw.split("/")[3] || "" : undefined };
     case "home": return a ? companion(a, b) : { page: "overview" };
+    case "world": return { page: "world", id: a };
+    case "together": return { page: "together", id: a };
     case "new-soul": return { page: "new" };
+    case "about": return { page: "about" };
     case "workbench": case "soul": case "souls": case "graph": return companion(a, b);
     case "memories": {
       const view: MemView = a === "years" || a === "table" ? a : "owners";
@@ -98,7 +108,8 @@ type Ctx = Data & {
   route: Route; go: (path: string) => void;
   peek: string | null; setPeek: (id: string | null) => void;
   creating: boolean; initialKind: string; initialProject?: string; setCreating: (v: boolean, kind?: string, project?: string) => void;
-  dark: boolean; setDark: (v: boolean) => void;
+  prefs: Prefs; setPrefs: (change: Partial<Prefs>) => void;
+  dark: boolean; flipTheme: () => void;
   cmd: boolean; setCmd: (v: boolean) => void;
   /* derived */
   nsById: Map<string, Namespace>;
@@ -113,9 +124,6 @@ export const useApp = () => useContext(C);
 /* each character & vessel keeps one serene soul colour everywhere */
 export const CHAR_COLORS = ["#e2b2c8", "#88ddd1", "#e6c286", "#c5b3f2", "#7fc2d9", "#e39b8f"];
 export const AGENT_COLORS = ["#7fd6ca", "#9ebeff", "#a9d6b2", "#c5b3f2", "#e6c286"];
-
-const THEME_KEY = "anima.theme";
-const initialDark = () => { try { return localStorage.getItem(THEME_KEY) === "dark"; } catch { return false; } };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>({
@@ -151,7 +159,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (open) setInitialKind(kind);
     showCreating(open);
   }, []);
-  const [dark, setDarkState] = useState(initialDark);
+  const [prefs, keepPrefs] = useState(() => readPrefs(browserBox));
   const [cmd, setCmd] = useState(false);
 
   const requestId = useRef(0);
@@ -219,8 +227,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const f = () => { setRoute(parse()); setPeek(null); document.querySelector("main")?.scrollTo(0, 0); };
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);
   }, []);
-  useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
-  const setDark = (v: boolean) => { setDarkState(v); try { localStorage.setItem(THEME_KEY, v ? "dark" : "light"); } catch { /* ignore */ } };
+  useLayoutEffect(() => applyPrefs(prefs, document.documentElement), [prefs]);
+  const dark = prefs.theme === "dark";
+  const setPrefs = (change: Partial<Prefs>) => {
+    const apply = () => keepPrefs(p => ({ ...p, ...change }));
+    if (change.theme && change.theme !== prefs.theme) sweep(apply); else apply();
+    savePrefs(browserBox, change);
+  };
+  const flipTheme = () => setPrefs({ theme: otherTheme(prefs.theme) });
   const go = (p: string) => { location.hash = "/" + p.replace(/^[#/]+/, ""); };
 
   const derived = useMemo(() => {
@@ -240,7 +254,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [data]);
 
   return (
-    <C.Provider value={{ ...data, ...derived, currentSoul, selectSoul, ready, error, reload, route, go, peek, setPeek, creating, initialKind, initialProject, setCreating, dark, setDark, cmd, setCmd }}>
+    <C.Provider value={{ ...data, ...derived, currentSoul, selectSoul, ready, error, reload, route, go, peek, setPeek, creating, initialKind, initialProject, setCreating, prefs, setPrefs, dark, flipTheme, cmd, setCmd }}>
       {children}
     </C.Provider>
   );

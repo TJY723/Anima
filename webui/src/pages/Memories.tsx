@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Lock, LockOpen, Merge, Pin, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, UserRound, Users, X } from "lucide-react";
+import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Lock, LockOpen, Merge, Gem, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, UserRound, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { LEVEL, levelOf } from "../lib/time";
 import { SoulAvatar } from "../components/SoulAvatar";
 import { api, type Digest, type Memory } from "../api";
 import { useApp, type MemView } from "../store";
@@ -132,7 +133,7 @@ function Owners({ initialSubject }: { initialSubject?: string }) {
         {subjects.map(([title, rows]) => rows.length > 0 && <section key={title} aria-label={title}>
           <h3>{title}</h3>
           {rows.map(row => <button key={row.id} onClick={() => setSelected(row.id)} aria-current={selected === row.id ? "true" : undefined}>
-            <SoulAvatar name={row.name} size={24} /><span>{row.name}</span><small>{row.count}</small>
+            <SoulAvatar id={row.id} name={row.name} size={24} /><span>{row.name}</span><small>{row.count}</small>
           </button>)}
         </section>)}
         {!agents.length && <button onClick={() => go("vessels")}><Plus /><span>连接一个应用</span></button>}
@@ -282,7 +283,7 @@ function MemorySection({
                   {m.content}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 text-[12px] text-faint">
-                  {!!m.pinned && <Pin className="size-3 text-primary" aria-label="常驻" />}
+                  {levelOf(m) === "core" && <Gem className="size-3 text-primary" aria-label="铭刻" />}
                   {!!m.locked && <Lock className="size-3" aria-label="已锁定" />}
                   <span>{platformLabel(m.source_platform)}</span>
                 </span>
@@ -369,13 +370,14 @@ function Years({ onAll }: { onAll: (year: number) => void }) {
 
 type Sort = "created" | "date" | "importance";
 const SORTS: Record<Sort, string> = { created: "记录时间（新到旧）", date: "发生时间（新到旧）", importance: "重要度（高到低）" };
-const STATES: Record<string, string> = { all: "全部", guess: "未经确认", pinned: "常驻", locked: "已锁定", expired: "已过期" };
+const STATES: Record<string, string> = { all: "全部", guess: "未经确认", locked: "已锁定", expired: "已过期" };
 
 function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter) => void }) {
   const { mems, namespaces, setPeek, reload } = useApp();
   const [ns, setNs] = useState("all");
   const [plat, setPlat] = useState(filter.platform ?? "all");
   const [state, setState] = useState("all");
+  const [level, setLevel] = useState("all");
   const [sort, setSort] = useState<Sort>("created");
   const [q, setQ] = useState("");
   const [selected, setSel] = useState<Memory[]>([]);
@@ -397,18 +399,18 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
     if (kind !== "all") l = l.filter((m) => m.kind === kind);
     if (year !== "all") l = l.filter((m) => String(memYear(m)) === year);
     if (state === "guess") l = l.filter(GUESS);
-    if (state === "pinned") l = l.filter((m) => !!m.pinned);
+    if (level !== "all") l = l.filter((m) => levelOf(m) === level);
     if (state === "locked") l = l.filter((m) => !!m.locked);
     if (state === "expired") l = l.filter((m) => m.temporal === "expired");
     const t = q.trim().toLowerCase(); if (t) l = l.filter((m) => m.content.toLowerCase().includes(t));
     const key: Record<Sort, (m: Memory) => string | number> = { created: (m) => m.created_at, date: (m) => memDate(m), importance: (m) => m.importance };
     return [...l].sort((a, b) => { const x = key[sort](a), y = key[sort](b); return x < y ? 1 : x > y ? -1 : 0; });
-  }, [mems, ns, plat, kind, year, state, q, sort]);
+  }, [mems, ns, plat, kind, year, state, level, q, sort]);
   const shown = list.slice(0, limit);
 
   useEffect(() => {
     setSel([]); setConfirmDel(false); setMerging(false);
-  }, [ns, plat, kind, year, state, q, sort]);
+  }, [ns, plat, kind, year, state, level, q, sort]);
 
   const bulk = async (action: MemoryAction, label: string, content?: string) => {
     setBusy(true);
@@ -450,6 +452,7 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
         <Pick label="来源" v={plat} set={setPlat} opts={{ all: "全部", ...Object.fromEntries(platforms.map((p) => [p, platformLabel(p)])) }} />
         <Pick label="类型" v={kind} set={(v) => setFilter({ ...filter, kind: v === "all" ? undefined : v })} opts={{ all: "全部", ...Object.fromEntries(kinds.map((k) => [k, KIND[k] ?? k])) }} />
         <Pick label="年份" v={year} set={(v) => setFilter({ ...filter, year: v === "all" ? undefined : +v })} opts={{ all: "全部", ...Object.fromEntries(years.map((y) => [String(y), String(y)])) }} />
+        <Pick label="层级" v={level} set={setLevel} opts={{ all: "全部", ...LEVEL }} />
         <Pick label="状态" v={state} set={setState} opts={STATES} />
         <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
           <SelectTrigger size="sm" className="h-8 gap-1.5"><span className="text-muted-foreground">排序</span><SelectValue /></SelectTrigger>
@@ -484,7 +487,7 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
             {shown.map((m) => (
               <tr key={m.id} onClick={() => setPeek(m.id)} className={cn("cursor-pointer border-b transition-colors last:border-0 hover:bg-hover/50 [&>td]:px-3 [&>td]:py-2.5", sel.includes(m.id) && "bg-primary/[.06]")}>
                 <td onClick={(e) => e.stopPropagation()}><Checkbox aria-label={"选择 " + m.content.slice(0, 36)} disabled={busy || confirmDel} checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m, !!v)} /></td>
-                <td><span className="flex items-center gap-2"><span className={cn("line-clamp-1 text-[15px]", m.temporal === "expired" && "text-muted-foreground")}>{m.content}</span>{!!m.locked && <Lock className="size-3.5 shrink-0 text-faint" aria-label="已锁定" />}{!!m.pinned && <Tag color="blue">常驻</Tag>}</span></td>
+                <td><span className="flex items-center gap-2"><span className={cn("line-clamp-1 text-[15px]", m.temporal === "expired" && "text-muted-foreground")}>{m.content}</span>{!!m.locked && <Lock className="size-3.5 shrink-0 text-faint" aria-label="已锁定" />}{levelOf(m) === "core" && <Tag color="brown">铭刻</Tag>}</span></td>
                 <td><NsTag kind={m.namespace_kind ?? ""} title={m.namespace_title} /></td>
                 <td className="text-[13px] text-muted-foreground">{platformLabel(m.source_platform)}</td>
                 <td className="text-muted-foreground">{kindLabel(m.kind)}</td>
@@ -511,8 +514,8 @@ function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter
             <div className="mx-1 h-5 w-px bg-border" />
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(locked ? "unlock" : "lock", locked ? "解锁" : "锁定")}>
               {locked ? <LockOpen /> : <Lock />}{locked ? "解锁" : "锁定"}</Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(pinned ? "unpin" : "pin", pinned ? "取消常驻" : "设为常驻")}>
-              <Pin />{pinned ? "取消常驻" : "常驻"}</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(pinned ? "unpin" : "pin", pinned ? "取消铭刻" : "铭刻")}>
+              <Gem />{pinned ? "取消铭刻" : "铭刻"}</Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk("expire", "标记过期")}><Clock />标为过期</Button>
             {sel.length > 1 && <Button variant="ghost" size="sm" disabled={busy} onClick={openMerge}><Merge />合并</Button>}
             <Button variant="ghost" size="sm" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />移除</Button>

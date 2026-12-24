@@ -63,7 +63,7 @@ class MemoryActions:
                         self.service.set_locked(self.owner, mid, action == "lock")
                     elif action in ("pin", "unpin"):
                         if bool(row["pinned"]) != (action == "pin"):
-                            self.service.update(self.owner, mid, {"pinned": action == "pin"}, reason="调整常驻状态")
+                            self.service.update(self.owner, mid, {"pinned": action == "pin"}, reason="调整铭刻状态")
                     elif action == "expire":
                         if row["temporal"] != "expired":
                             self.service.update(self.owner, mid, {"temporal": "expired"}, reason="手动标记过期")

@@ -35,7 +35,7 @@ export type Route =
   | { page: "general" }
   | { page: "settings"; section: SettingsSection }
   | { page: "missing"; path: string };
-export type SettingsSection = "models" | "rules" | "data";
+export type SettingsSection = "models" | "rules" | "data" | "help";
 export type MemView = "owners" | "years" | "table";
 
 function companion(id: string | undefined, part?: string): Route {
@@ -78,7 +78,7 @@ function parse(): Route {
     case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };
     case "general": return { page: "general" };
-    case "settings": case "models": return { page: "settings", section: a === "rules" || a === "data" ? a : "models" };
+    case "settings": case "models": return { page: "settings", section: a === "rules" || a === "data" || a === "help" ? a : "models" };
     default: return { page: "missing", path: raw };
   }
 }

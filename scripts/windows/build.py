@@ -105,6 +105,9 @@ def pack(tmp: Path, zip_path: Path):
             z.write(file, "runtime/packages/" + rel.as_posix())
         adapter = runpy.run_path(str(ROOT / "src/anima/server/dsh_package.py"))
         z.writestr("runtime/anima/server/" + adapter["FILENAME"], adapter["build"](ROOT / "adapters/dsh"))
+        plugin = runpy.run_path(str(ROOT / "src/anima/server/astrbot_package.py"))
+        name, data = plugin["build"](ROOT / "adapters/astrbot" / plugin["NAME"])
+        z.writestr("runtime/anima/server/" + name, data)
         # Ship only selected code and freshly built assets, never a checkout or the user's data.
         files = (list((ROOT / "src/anima").rglob("*.py")) + list((ROOT / "src/anima/core/schema").glob("*.sql"))
                  + list(UI.rglob("*")))

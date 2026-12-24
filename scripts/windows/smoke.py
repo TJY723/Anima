@@ -138,6 +138,9 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
         metadata = api("/api/dsh/package")
         installed_plugin = exe.parent / "runtime/anima/server" / metadata["filename"]
         assert Path(metadata["local_path"]).samefile(installed_plugin)
+        plugin = api("/api/astrbot/package")
+        zipped = api("/api/astrbot/package/download", binary=True)
+        assert hashlib.sha256(zipped).hexdigest() == plugin["sha256"] and zipped.startswith(b"PK")
         data = api("/api/dsh/package/download", binary=True)
         assert metadata["version"] == version and data == installed_plugin.read_bytes()
         assert metadata["sha256"] == hashlib.sha256(data).hexdigest()

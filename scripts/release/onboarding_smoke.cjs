@@ -76,6 +76,9 @@ async function run() {
     await page.getByText(/已允许.*读取「关于我」/).waitFor()
     await button("系统设置").click()
     await button("新手引导").click()
+    await page.locator(".model-cards").waitFor()
+    await layout(page, "model")
+    await button("以后再接").click()
     await button("喜欢举例").click()
     await button("存入「关于我」并继续").click()
     await button("连接 DeepSeek Harness").click()
@@ -118,7 +121,7 @@ async function run() {
     await button("管理连接").click()
     await button("撤销授权").waitFor()
     assert.deepEqual(errors, [])
-    console.log("PASS", remote ? "remote" : "desktop", widths.length * 5, "layouts, pairing, permissions, real recall and receipt")
+    console.log("PASS", remote ? "remote" : "desktop", widths.length * 6, "layouts, pairing, permissions, real recall and receipt")
   } finally { await browser.close() }
 }
 run().catch(e => {

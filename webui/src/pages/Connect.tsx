@@ -433,7 +433,7 @@ export default function Connect() {
                             {v.guide_path && <label className="flex items-start gap-2" title={v.guide_path}>
                               <input type="checkbox" className="mt-0.5" checked={!unguided[v.id]}
                                 onChange={e => setUnguided({ ...unguided, [v.id]: !e.target.checked })}/>
-                              <span>{identityOf(v) ? "让 TA 主动想起你" : "让它主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
+                              <span>{identityOf(v) ? "让 TA 主动想起你" : "主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
                             </label>}
                             <div className="flex gap-2">
                               {changing === v.id && <Button size="sm" variant="ghost" onClick={() => setChanging("")}>取消</Button>}

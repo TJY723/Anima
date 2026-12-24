@@ -33,7 +33,7 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 ## 先让它记住一句话
 
 1. **安装并打开。** 核对安装程序与随包的 `.sha256`。安装包尚未签名。运行 `Anima-Setup-x64.exe`，浏览器会自动打开。
-2. **保存一条偏好。** 给灵魂取名，或保留默认名字。选择「喜欢举例」，点「存入『关于我』并继续」。
+2. **接上模型，保存一条偏好。** 给灵魂取名，或保留默认名字。选一家模型服务，贴上密钥，Anima 会当场试一下能不能用，也可以「以后再接」。然后选择「喜欢举例」，点「存入『关于我』并继续」。
 3. **在常用应用里试试。** 保持 Anima 运行，按下面任选一个入口。
 
 **DeepSeek Harness**　展开「DeepSeek Harness」，复制插件路径，在 DSH 的「插件 → 添加插件」粘贴并启用。已有其他灵魂插件时可选「只补记忆」。要带入熟悉的说话方式，选「角色与记忆」。如果上一步存入了「关于我」，单独允许读取。把一次性连接码粘贴到插件面板，确认后新开对话问「我喜欢怎样学新知识？」。[查看图解](docs/adapters/dsh.md)
@@ -44,7 +44,7 @@ Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记�
 
 回到「查看连接结果」核对实际读取情况。使用网页聊天可选「在 ChatGPT 等网页使用」，逐条勾选、预览并复制。也可以只保存在本机。
 
-[查看四步引导](docs/design/first-run.png) · [带入 ChatGPT、酒馆或文本记录](docs/product/quick-start.md#import) · [连接排错与撤销](docs/product/quick-start.md#access)
+[查看引导](docs/design/first-run.png) · [带入 ChatGPT、酒馆或文本记录](docs/product/quick-start.md#import) · [从酒馆角色卡带一个伙伴来](docs/product/quick-start.md#card) · [连接排错与撤销](docs/product/quick-start.md#access)
 
 ## 从你和它的相处开始
 

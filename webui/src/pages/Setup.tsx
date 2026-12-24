@@ -3,12 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
 import { travellerOf } from "../lib/companions";
-import { api, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
+import { api, type DetectedVessel, type ImportResult, type InfuseResult, type ModelsConfig, type RecallResponse } from "../api";
+import { useCardImport } from "../components/CardImport";
+import { watchUpdates } from "../components/useUpdates";
 import { CapsulePicker } from "../components/CapsulePicker";
+import { ModelConnect } from "../components/ModelConnect";
 import { SpacePicker } from "../components/SpacePicker";
 import { ErrorNote, useAction } from "../bits";
 import { useApp } from "../store";
 import { checkedMemory, connectionState, setupState, startStep, type Progress } from "../lib/setup";
+import { NO_MODEL, connectBody, readyToTry, type Connected } from "../lib/models";
 import { LiveProgress, MemoryProgress, useProgress } from "../components/MemoryProgress";
 import { Wizard } from "./Import";
 import { DeepSeekHarness } from "./DeepSeekHarness";
@@ -137,25 +141,26 @@ function WorkspaceStatus({ dsh, manage }: { dsh: DshStatus; manage: () => void }
   </section>;
 }
 
-function Result({ apps, change, data, error, savedId, dsh, dshError }: {
+function Result({ apps, change, data, error, savedId, dsh, dshError, settle }: {
   apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string;
-  dsh: DshStatus; dshError: string;
+  dsh: DshStatus; dshError: string; settle: () => void;
 }) {
   const { go: navigate, everyone, overview } = useApp();
   function go(path: string) {
+    settle();
     setupState(overview.owner_id, "done");
     navigate(path);
   }
   const prompt = "请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。";
   return <>
-    {data && data.memories === 0 && <button className="start-link" onClick={() => change(1)}>先写一条能立即使用的偏好 <ArrowRight size={14}/></button>}
+    {data && data.memories === 0 && <button className="start-link" onClick={() => change(2)}>先写一条能立即使用的偏好 <ArrowRight size={14}/></button>}
     {dshError && <p className="start-tip" role="alert">无法刷新 DSH 状态，正在重试。{dshError}</p>}
     {!dshError && dsh.paired.length > 0 && <WorkspaceStatus dsh={dsh} manage={() => go("vessels/dsh")}/>}
     <MemoryProgress data={data} error={error} compact/>
     {apps.length > 0 ? <>
       {apps.map(id => <div className="start-inline" key={id}><strong>{appLabels[id] ?? id}</strong><span>{connectionState(data?.clients[id])}</span></div>)}
       {data && !data.shared && data.memories > 0 &&
-        <p className="start-tip">当前记忆只在专属空间中。要让其他应用读取，可以<button onClick={() => change(1)}>另存一条公用偏好</button>。</p>}
+        <p className="start-tip">当前记忆只在专属空间中。要让其他应用读取，可以<button onClick={() => change(2)}>另存一条公用偏好</button>。</p>}
       {data && data.shared > 0 && !dsh.global && !everyone.some(s => s.share_global) &&
         <p className="start-tip">还没有应用能读取「关于我」。<button onClick={() => go("vessels")}>管理读取权限</button></p>}
       <p className="start-tip">保持 Anima 运行，重新打开{apps.map(id => appLabels[id] ?? id).join("、")}，新建对话发送下面这句话。读取成功后这里会自动更新。</p>
@@ -166,7 +171,7 @@ function Result({ apps, change, data, error, savedId, dsh, dshError }: {
     </> : !dsh.paired.length && !dshError && <p className="start-tip"><Unplug size={15}/> {overview.preview_mode ?
       "试用数据已与日常库分开。下次从试用入口打开，记录仍在。" :
       overview.remote_mode ? <>记忆已保存在服务器。<button onClick={() => go("vessels")}>连接 DSH、AstrBot 或其他应用</button></> :
-      <>目前可在本机使用。<button onClick={() => change(2)}>连接应用</button></>}</p>}
+      <>目前可在本机使用。<button onClick={() => change(3)}>连接应用</button></>}</p>}
     {!overview.preview_mode && !overview.remote_mode && !apps.length && !dsh.paired.length && savedId && <LocalCheck savedId={savedId}/>}
     <section className="start-space"><h2>平时想怎么用 Anima</h2><SpacePicker/></section>
     <button className="start-link" onClick={() => go("memories")}>查看和修改记忆 <ChevronRight size={15}/></button>
@@ -199,20 +204,41 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   }
   const created = useRef(currentSoul?.id);
   const act = useAction();
-  const { data, error } = useProgress(step >= 2, step);
+  const card = useCardImport(id => { created.current = id; selectSoul(id); change(1); });
+  const [news, setNews] = useState(true);
+  const { data, error } = useProgress(step >= 3, step);
   const change = (n: number) => {
     setupState(owner, String(n)); act.setError(null); setStep(n);
     document.querySelector("main")?.scrollTo(0, 0);
   };
+  const connected = !!overview.dreaming?.configured;
+  const [models, setModels] = useState<ModelsConfig>();
+  const [model, setModel] = useState(NO_MODEL);
   useEffect(() => {
-    if (step !== 3 || overview.remote_mode || overview.preview_mode) return;
+    if (step !== 1) return;
+    void act.run(async () => setModels(await api.get<ModelsConfig>("/models/config")));
+  }, [step]);
+  async function connect() {
+    if (saving || act.busy || !readyToTry(model)) return;
+    setSaving(true);
+    await act.run(async () => {
+      const made = await api.post<Connected>("/models/connect", connectBody(model, true));
+      setModel(NO_MODEL);
+      await reload();
+      toast.success(`接上了，${currentSoul?.name ?? "TA"} 能开口了（${made.model}）`);
+      change(2);
+    });
+    setSaving(false);
+  }
+  useEffect(() => {
+    if (step !== 4 || overview.remote_mode || overview.preview_mode) return;
     void act.run(async () => {
       const list = await api.get<DetectedVessel[]>("/vessels/detect");
       setApps(list.filter(v => v.infused).map(v => v.id));
     });
   }, [step]);
   useEffect(() => {
-    if (step !== 3 || overview.preview_mode) return;
+    if (step !== 4 || overview.preview_mode) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function check() {
@@ -225,9 +251,13 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     void check();
     return () => { active = false; clearTimeout(timer); };
   }, [step, overview.preview_mode]);
-  const leave = (done = false) => {
+  /* The box on the last page counts only for someone who has reached it. */
+  const settle = () => { if (step === 4) void watchUpdates(news).catch(() => {}); };
+  const leave = (done = false, chat = false) => {
+    settle();
     setupState(owner, done ? "done" : String(step));
-    onLeave(); go("me" + (created.current ? "/" + created.current : ""));
+    onLeave();
+    go(chat && created.current ? `workbench/${created.current}/playground` : "me" + (created.current ? "/" + created.current : ""));
   };
   async function next(destination: "soul" | "global" = "soul") {
     if (saving || act.busy) return;
@@ -241,7 +271,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         created.current = soul.id;
         await reload();
       }
-      if (step === 1 && note.trim()) {
+      if (step === 2 && note.trim()) {
         const privateNote = destination === "soul";
         const ns = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id;
         const scope = privateNote && currentSoul ? currentSoul.id : null;
@@ -253,7 +283,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         setNote("");
         await reload();
       }
-      if (step === 3) leave(true);
+      if (step === 4) leave(true, connected);
       else change(step + 1);
     });
     setSaving(false);
@@ -269,10 +299,11 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const trial = overview.preview_mode || overview.remote_mode;
   const hasConnection = !!(dsh.paired.length || apps.length);
   const stepAction = hasConnection ? "查看连接结果" : overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : "暂时只在本机使用";
-  const steps = ["唤醒灵魂", "带入记忆", overview.preview_mode ? "核对记忆" : "连接应用", "确认结果"];
-  const titles = ["给灵魂取个名字", "让 TA 记住你", overview.preview_mode ? "TA 记住了什么？" : "带 TA 去常用应用", "你的记忆空间"];
+  const steps = ["唤醒灵魂", "让 TA 开口", "带入记忆", overview.preview_mode ? "核对记忆" : "连接应用", "确认结果"];
+  const titles = ["给灵魂取个名字", "接上一个模型", "让 TA 记住你", overview.preview_mode ? "TA 记住了什么？" : "带 TA 去常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
+    connected ? "已经接好了，可以直接往下走。" : "TA 靠它说话，也靠它把聊天整理成记忆。选一家你有账号的。",
     "从一句话开始，或者带入过去的聊天记录。",
     overview.remote_mode ? "可以连接 DSH，或先在服务器上核对私聊和群聊的区别。" :
       overview.preview_mode ? "独立试用不会读取或修改日常应用配置。" : "选择你信任的应用，Anima 会帮你完成配置。",
@@ -280,11 +311,12 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       overview.preview_mode ? "试试说话方式、共同记忆和项目进度。" : "最后挑一种舒服的布局，以后在「系统设置」里随时能换。",
   ];
   const busy = saving || act.busy || connecting || importing;
-  const review = step === 1 && upload;
+  const asking = step === 1 && !connected && !!model.preset;
+  const review = step === 2 && upload;
   return <div className="anima-start" data-step={step}>
     <header><span><img src="/anima.svg" alt="" className="soul-mark"/>Anima</span>
       <div><button aria-label="切换主题" onClick={flipTheme}>{dark ? <Sun/> : <Moon/>}</button>
-      <button disabled={busy} onClick={() => leave(true)}>{step === 3 ? "进入首页" : "跳过引导"}<ChevronRight size={15}/></button></div>
+      <button disabled={busy} onClick={() => leave(true)}>{step === 4 ? "进入首页" : "跳过引导"}<ChevronRight size={15}/></button></div>
     </header>
     <ol aria-label="初次设置" className="start-steps">{steps.map((label,i) => <li key={label} data-past={i < step} aria-current={step === i ? "step" : undefined}>
       <span>{i < step ? <Check size={16}/> : i+1}</span>{label}</li>)}</ol>
@@ -294,18 +326,28 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
         <div className="start-motto">容器会换，灵魂不散。</div>
       </aside>}
       <section className="start-body" key={step}>
-        <div className="start-counter">ANIMA <i/> 0{step+1} / 04{trial && <small className="trial-mark">{overview.remote_mode ? "自托管" : "独立试用"}</small>}</div>
+        <div className="start-counter">ANIMA <i/> 0{step+1} / 05{trial && <small className="trial-mark">{overview.remote_mode ? "自托管" : "独立试用"}</small>}</div>
         <h1>{review ? "核对聊天记录" : titles[step]}</h1>
         <p>{review ? "确认谁是你，谁是对话中的角色。" :
-          step === 1 && result ? <span role="status">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</span> : subtitles[step]}</p>
+          step === 2 && result ? <span role="status">已保存 {result.inserted} 条原始消息，跳过 {result.duplicates} 条重复记录。</span> : subtitles[step]}</p>
         {step === 0 && <>
           <label className="start-field">灵魂的名字
             <input autoComplete="off" maxLength={80} value={name} onChange={e => setName(e.target.value)}
               onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim()) void next(); }} />
           </label>
           <p className="start-tip">先用 Anima 也可以。新灵魂默认只读自己的记忆，可在角色权限里调整。</p>
+          {!created.current && <button className="start-link" disabled={busy || card.busy} onClick={card.pick}>有酒馆角色卡？直接带 TA 来 <ArrowRight size={14}/></button>}
+          {card.ui}<ErrorNote error={card.error}/>
         </>}
-        {step === 1 && !review && <>
+        {step === 1 && (connected
+          ? <p className="start-tip">正在用 {models?.roles.extraction ? `${models.roles.extraction.provider_name} 的 ${models.roles.extraction.model}` : "你设置好的模型"}。想换一个，到「系统设置」的「AI 模型」里改。</p>
+          : models && <>
+            <ModelConnect presets={models.presets} draft={model} onChange={d => { act.setError(null); setModel(d); }} busy={saving} onEnter={() => void connect()}/>
+            {model.preset && <p className="start-tip">
+              点「验证并继续」会先发一句“你好”试试。{model.kind === "ollama" ? "之后的对话和整理都在这台电脑上完成。" : "接上以后，你们的对话和相关记忆会发给这家服务，可能产生费用。"}
+              {model.kind === "ollama" ? "" : models.secret_backend === "windows" ? "密钥存在 Windows 凭据管理器里。" : models.secret_backend === "memory" ? "试用版不保存密钥，退出后要重新填。" : ""}</p>}
+          </>)}
+        {step === 2 && !review && <>
           {result && <>
             {result.warnings.map(w => <p className="start-tip" key={w}>{w}</p>)}
             {overview.dreaming?.configured ? <LiveProgress/> :
@@ -329,29 +371,32 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
           setUpload(undefined);
           document.querySelector("main")?.scrollTo(0, 0);
         }} onDone={imported}/>}
-        {step === 2 && !overview.preview_mode && <DeepSeekHarness compact preference={preference} onUpdate={setLinks}/>}
-        {step === 2 && trial && <>
+        {step === 3 && !overview.preview_mode && <DeepSeekHarness compact preference={preference} onUpdate={setLinks}/>}
+        {step === 3 && trial && <>
           {savedId || data?.memories ? <LocalCheck savedId={savedId}/> :
-            <button className="start-link" onClick={() => change(1)}>先写一条偏好 <ArrowRight size={14}/></button>}
+            <button className="start-link" onClick={() => change(2)}>先写一条偏好 <ArrowRight size={14}/></button>}
         </>}
-        {step === 2 && !trial && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
-        {step === 3 && <Result savedId={savedId} dsh={dsh} dshError={dshError} apps={apps} change={change} data={data} error={error}/>}
+        {step === 3 && !trial && <><ClientList progress={data} onUpdate={setApps} connecting={setConnecting}/><div className="start-capsule"><CapsulePicker setup /></div></>}
+        {step === 4 && <Result savedId={savedId} dsh={dsh} dshError={dshError} apps={apps} change={change} data={data} error={error} settle={settle}/>}
+        {step === 4 && <label className="start-news"><input type="checkbox" checked={news} onChange={e => setNews(e.target.checked)}/>有新版本时提醒我
+          <small>每天向 GitHub 查一次版本号，不带任何个人内容</small></label>}
         <ErrorNote error={act.error}/>
-        {step === 1 && !review && note.trim() && <p className="start-tip" id="save-scope">
+        {step === 2 && !review && note.trim() && <p className="start-tip" id="save-scope">
           专属偏好供{currentSoul?.name || "当前灵魂"}和获准读取的应用使用。「关于我」仅供另行授权的灵魂和应用读取。
         </p>}
-        {!review && <div className="start-actions" data-choose={step === 1 && !!note.trim()}>
-          {step >= 2 && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
-          <button className="start-next" disabled={busy || (step === 0 && !name.trim())}
-            aria-describedby={step === 1 && note.trim() ? "save-scope" : undefined} onClick={() => void next()}>
-            {busy ? "正在处理…" : ["创建并继续", note.trim() ? "存为专属并继续" : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", stepAction, "进入 Anima"][step]} <ArrowRight size={18}/>
+        {!review && <div className="start-actions" data-choose={(step === 2 && !!note.trim()) || asking}>
+          {step >= 2 && !(step === 2 && note.trim()) && <button aria-label="上一步" className="start-back" disabled={busy} onClick={() => change(step-1)}><ArrowLeft size={19}/></button>}
+          <button className="start-next" disabled={busy || (step === 0 && !name.trim()) || (asking && !readyToTry(model))}
+            aria-describedby={step === 2 && note.trim() ? "save-scope" : undefined} onClick={() => void (asking ? connect() : next())}>
+            {busy ? (asking && saving ? "正在验证…" : "正在处理…") : ["创建并继续", asking ? "验证并继续" : connected ? "继续" : "以后再接", note.trim() ? "存为专属并继续" : result ? (trial ? "核对记忆" : "继续连接应用") : "先跳过这一步", stepAction, connected ? "和 TA 说第一句话" : "进入 Anima"][step]} <ArrowRight size={18}/>
           </button>
-          {step === 1 && note.trim() && <button className="start-global" disabled={busy}
+          {asking && <button className="start-global" disabled={busy} onClick={() => void next()}>以后再接</button>}
+          {step === 2 && note.trim() && <button className="start-global" disabled={busy}
             aria-describedby="save-scope" onClick={() => void next("global")}>存入「关于我」并继续</button>}
         </div>}
       </section>
     </section>
-    <footer><LockKeyhole size={14}/>记忆保存在{overview.preview_mode ? "独立试用库" : overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "无需模型密钥" : trial ? "随时可以修改记忆" : "你可以随时修改或撤回授权"}
-      {step > 0 && step < 3 && <button onClick={() => leave()} disabled={busy}>稍后继续</button>}</footer>
+    <footer><LockKeyhole size={14}/>记忆保存在{overview.preview_mode ? "独立试用库" : overview.remote_mode ? "你的服务器" : "这台电脑"} · {step === 0 ? "名字以后可以改" : trial ? "随时可以修改记忆" : "你可以随时修改或撤回授权"}
+      {step > 0 && step < 4 && <button onClick={() => leave()} disabled={busy}>稍后继续</button>}</footer>
   </div>;
 }

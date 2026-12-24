@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bot, ChevronRight, Cpu, DatabaseBackup, Feather, ListChecks, LockKeyhole, Monitor, MoonStar, PlugZap, RotateCw, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { Bot, ChevronRight, Cpu, DatabaseBackup, Feather, LifeBuoy, ListChecks, LockKeyhole, Monitor, MoonStar, PlugZap, RotateCw, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { lockSession } from "../access";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Block, ErrorNote, Frame, Loading, type FrameTab } from "../bits";
 import { SpacePicker } from "../components/SpacePicker";
 import { startupChoice, type GeneralSettings, type StartupMode } from "../lib/general";
 import { useApp } from "../store";
+import Help from "./Help";
 import "./general.css";
 
 const SettingsPanel = lazy(() => import("./Settings"));
@@ -17,6 +18,7 @@ const tabs: FrameTab[] = [
   { key: "models", label: "AI 模型", icon: <Cpu/>, to: "settings" },
   { key: "rules", label: "整理规则", icon: <ListChecks/>, to: "settings/rules" },
   { key: "data", label: "备份与用量", icon: <DatabaseBackup/>, to: "settings/data" },
+  { key: "help", label: "帮助", icon: <LifeBuoy/>, to: "settings/help" },
 ];
 
 const hosts = { windows: "Windows 常用版", preview: "独立试用", source: "本地服务", server: "服务器版" };
@@ -174,13 +176,15 @@ export default function General() {
             {info && !error && <Connections {...info}/>}
             <Block title="其他">
               <Row icon={Sparkles} title="新手引导" to="setup"/>
+              <Row icon={LifeBuoy} title="帮助和反馈" to="settings/help"/>
               <button className="general-link" onClick={() => void lockSession()}><LockKeyhole/><span>锁定当前窗口</span></button>
             </Block>
           </aside>
         </div>
       </>}
+      {section === "help" && <Help/>}
       {/* Mounted for every tab, so an unfinished model form is never lost. */}
-      <Suspense fallback={section ? <Loading>正在打开设置…</Loading> : null}><SettingsPanel section={section}/></Suspense>
+      <Suspense fallback={section && section !== "help" ? <Loading>正在打开设置…</Loading> : null}><SettingsPanel section={section}/></Suspense>
     </div>
   </Frame>;
 }

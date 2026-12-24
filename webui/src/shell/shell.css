@@ -109,6 +109,10 @@ button:not(:disabled) { cursor: pointer; }
 .side-foot button:hover { background: var(--hover); color: var(--foreground); }
 .side-foot svg { width: 17px; height: 17px; }
 
+.side-news { display: flex; align-items: center; gap: 10px; min-height: 38px; margin-top: 8px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; color: var(--primary); background: var(--wash); }
+.side-news:hover { background: var(--hover); }
+.side-news svg { width: 17px; height: 17px; flex: none; }
+
 /* The open page is one calm sheet resting on the tinted room. */
 .stage {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; margin: 8px 8px 8px 0;

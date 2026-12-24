@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Eye, EyeOff, Link2, LockKeyhole, Plus, RefreshCw, Unplug } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Download, ExternalLink, Eye, EyeOff, Link2, LockKeyhole, Plus, RefreshCw, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,20 @@ const linksPath = "/astrbot/links";
 const selectStyle = "mt-1 h-9 min-w-0 w-full rounded-lg border border-input bg-card px-2 text-sm text-foreground";
 const tips = "text-[13px] leading-relaxed text-muted-foreground";
 type Pairing = { id: string; line: string; until: number };
+
+/* Two things have to be there before pairing makes sense, and both are easy to miss. */
+function Prepare({ busy, save, version }: { busy: boolean; save: () => void; version?: string }) {
+  return <section className="rounded-xl bg-muted/50 p-3.5" aria-label="先准备好这两样">
+    <h3 className="font-medium">先准备好这两样</h3>
+    <ol className={cn(tips, "mt-2 grid list-decimal gap-2.5 pl-5")}>
+      <li><strong className="font-medium text-foreground">AstrBot 已经能在 QQ 或微信里回话。</strong>它是负责收发消息的机器人程序，要单独安装。没装过的话，先照
+        <a className="mx-1 inline-flex items-center gap-0.5 text-primary hover:underline" href="https://docs.astrbot.app" target="_blank" rel="noreferrer">它的教程<ExternalLink className="size-3"/></a>
+        把机器人接好，能收到回复再回来。</li>
+      <li><strong className="font-medium text-foreground">装好 Anima 的插件。</strong>下载后不用解压，在 AstrBot 的「扩展 → 插件」里选从文件安装，再确认它已启用。
+        <Button size="sm" variant="outline" className="mt-2 flex" disabled={busy || !version} onClick={save}><Download/>下载插件{version && " v" + version}</Button></li>
+    </ol>
+  </section>;
+}
 
 function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void }) {
   const [reveal, setReveal] = useState(false);
@@ -38,7 +52,7 @@ function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
     </div>
-    <p className={tips}>打开 AstrBot → 扩展 → 插件。用 ZIP 安装「Anima · 聊天记忆」（群聊和性格需要 0.2.0，送到 QQ 需要 0.3.0），把整行粘贴到插件配置，保存后重载。每台机器人保留一行。</p>
+    <p className={tips}>打开 AstrBot 的「扩展 → 插件」，找到「Anima · 聊天记忆」，把整行粘贴到它的配置里，保存后重载。每台机器人保留一行。</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
       {reveal ? <textarea value={value.line} aria-label="一次性配对串" onFocus={e => e.target.select()} readOnly
         className="min-h-16 w-full resize-y break-all rounded-lg bg-muted p-2 font-mono text-xs" /> :
@@ -72,6 +86,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [account, setAccount] = useState("");
   const [adding, setAdding] = useState(false);
+  const [plugin, setPlugin] = useState<{ filename: string; version: string }>();
   const [confirmId, setConfirmId] = useState(false);
   const [consent, setConsent] = useState(false);
   const [persona, setPersona] = useState(true);
@@ -162,6 +177,12 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   }
 
   useEffect(() => {
+    if (!open || plugin) return;
+    void api.get<{ filename: string; version: string }>("/astrbot/package").then(setPlugin, () => {});
+  }, [open, plugin]);
+  const savePlugin = () => { if (plugin) void act.run(() => api.download("/astrbot/package/download", plugin.filename)); };
+
+  useEffect(() => {
     if (!pairing) return;
     const timer = window.setTimeout(() => {
       setPairing(null); setStep(0); void refresh();
@@ -195,7 +216,10 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
       {refreshError && <div><ErrorNote error={refreshError}/><Button size="sm" variant="outline" onClick={() => void refresh()}>重新加载</Button></div>}
       {!step && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={tips}>更换账号、灵魂或权限时，撤销旧连接后重新配对。</p>
-        <Button size="sm" disabled={act.busy} onClick={start}><Plus/>添加机器人</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" disabled={act.busy || !plugin} onClick={savePlugin}><Download/>下载插件{plugin && " v" + plugin.version}</Button>
+          <Button size="sm" disabled={act.busy} onClick={start}><Plus/>添加机器人</Button>
+        </div>
       </div>}
       {!!step && <div className="grid min-w-0 gap-4">
         <ol className="grid grid-cols-3 gap-1.5" aria-label="连接进度">
@@ -207,6 +231,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
           </li>)}
         </ol>
         {step === 1 && (choices.length ? <>
+          <Prepare busy={act.busy} save={savePlugin} version={plugin?.version}/>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <label className="min-w-0">使用哪个灵魂
               <select aria-label="使用哪个灵魂" className={selectStyle} value={soulId} onChange={e => { setSoulId(e.target.value); setConsent(false); }}>

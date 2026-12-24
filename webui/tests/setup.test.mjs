@@ -35,6 +35,8 @@ test("回到上次步骤时不会再次创建灵魂", () => {
   assert.equal(startStep(true, "done"), 1);
   assert.equal(startStep(true, "2"), 2);
   assert.equal(startStep(true, "3"), 3);
+  assert.equal(startStep(true, "4"), 4);
+  assert.equal(startStep(true, "9"), 1);
 });
 
 test("回看刚保存的偏好只展示该条命中，切换场合不能代用其他结果", () => {

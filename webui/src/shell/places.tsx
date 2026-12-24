@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import {
-  Activity, AudioLines, BookHeart, BookOpenText, Compass, ContactRound, Cpu, DatabaseBackup, FileUp, FolderOpen, History, IdCard, Library, ListChecks, MessageCircle, MessagesSquare,
+  Activity, AudioLines, BookHeart, BookOpenText, Compass, ContactRound, Cpu, DatabaseBackup, FileUp, FolderOpen, History, IdCard, LifeBuoy, Library, ListChecks, MessageCircle, MessagesSquare,
   MoonStar, Orbit, ScanSearch, Settings2, SlidersHorizontal, Sparkles, Waypoints,
 } from "lucide-react";
 import type { FrameTab } from "../bits";
@@ -51,13 +51,14 @@ export const EVERYWHERE: Place[] = [
   ...[place.about, place.memories, place.projects, place.knowledge, place.people, place.vessels, place.together, place.world],
   { key: "timeline", label: "聊天记录", icon: <History />, pages: [], words: ["时间线", "对话"] },
   { key: "dream", label: "自动整理", icon: <MoonStar />, pages: [], words: ["梦境", "冲突"] },
-  { key: "import", label: "导入聊天记录", icon: <FileUp />, pages: [] },
+  { key: "import", label: "导入聊天记录", icon: <FileUp />, pages: [], words: ["酒馆", "角色卡", "SillyTavern"] },
   { key: "recall", label: "查找测试", icon: <ScanSearch />, pages: [], words: ["召回效果对比", "检索"] },
   { key: "general", label: "系统设置", icon: <Settings2 />, pages: [],
     words: ["通用设置", "常规与外观", "开机自启动", "登录自启", "静默启动", "托盘", "外观", "深色模式", "服务状态"] },
   { key: "settings", label: "AI 模型", icon: <Cpu />, pages: [], words: ["接口", "密钥", "DeepSeek", "Ollama"] },
   { key: "settings/rules", label: "整理规则", icon: <ListChecks />, pages: [], words: ["预算", "定时", "暂停"] },
   { key: "settings/data", label: "备份与用量", icon: <DatabaseBackup />, pages: [], words: ["恢复", "费用", "模型与备份", "出站日志"] },
+  { key: "settings/help", label: "帮助", icon: <LifeBuoy />, pages: [], words: ["反馈", "问题", "更新", "新版本", "求助"] },
   { key: "setup", label: "新手引导", icon: <Sparkles />, pages: [] },
 ];
 

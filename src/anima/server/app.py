@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import json
 import logging
 import re
@@ -21,6 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -44,7 +46,7 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import astrbot, connections, dsh, memory_feed
+from anima.core.services import astrbot, card_import, connections, dsh, memory_feed
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.chronicle import View
 from anima.core.services.circle import ListenIn, PersonNoteIn, TieIn
@@ -72,7 +74,7 @@ from anima.core.services.world import Gathering, WorldSettings
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
-from anima.server import dsh_package, preferences
+from anima.server import astrbot_package, dsh_package, preferences, support
 from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
@@ -109,6 +111,21 @@ class CharacterCreate(BaseModel):
     persona: dict[str, Any] = {}
     share_global: bool = False
     preset: str | None = None
+
+
+class CardRead(BaseModel):
+    upload_id: str = Field(pattern="^[a-f0-9]{32}$")
+    unsure: bool = False  # a .json may just as well be a chat record
+
+
+class CardImport(BaseModel):
+    upload_id: str = Field(pattern="^[a-f0-9]{32}$")
+    name: str = Field("", max_length=100)
+    lore: bool = True
+
+
+class WatchUpdates(BaseModel):
+    watch: bool = Field(strict=True)
 
 
 class PersonaUpdate(BaseModel):
@@ -357,6 +374,11 @@ class ProviderCreate(BaseModel):
     api_key: str = ""
 
 
+class ProviderConnect(ProviderCreate):
+    model: str = Field("", max_length=200)
+    use: bool = True
+
+
 class ProviderUpdate(BaseModel):
     name: str | None = None
     kind: ProviderKind | None = None
@@ -513,9 +535,12 @@ def create_app(
     owner_access: OwnerAccess | None = None,
     preview: bool = False,
     tray: preferences.TrayBridge | None = None,
+    update_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     worker = DreamWorker(jr) if background_worker else None
     restores = RestoreService(jr.archive)
+    updates, trouble = support.Updates(jr, transport=update_transport), support.Trouble()
+    host = "preview" if preview else "server" if allow_remote else "windows" if tray else "source"
     # Only the managed token can verify the local connection. Another machine
     # can legitimately have its own token for the same application identity.
     clients: dict[str, tuple[str, bool]] = {}
@@ -548,11 +573,17 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # Attached here because the server sets up its own logging just before this runs.
+        loggers = [logging.getLogger(name) for name in ("anima", "uvicorn.error")]
+        for logger in loggers:
+            logger.addHandler(trouble)
         if worker:
             worker.start()
         try:
             yield
         finally:
+            for logger in loggers:
+                logger.removeHandler(trouble)
             if worker:
                 worker.stop()
             restores.close()
@@ -583,6 +614,7 @@ def create_app(
             ModelNotConfiguredError: 422,
             BudgetExceededError: 429,
             ModelGatewayError: 502,
+            support.UpdateError: 502,
         }.get(type(exc), 400)
         return JSONResponse({"error": type(exc).__name__, "message": str(exc)}, status_code=status)
 
@@ -650,7 +682,6 @@ def create_app(
 
     @app.get("/api/general")
     def general_settings():
-        host = "preview" if preview else "server" if allow_remote else "windows" if desktop else "source"
         return {
             "host": host,
             "version": anima.__version__,
@@ -663,6 +694,22 @@ def create_app(
         if not desktop:
             raise PermissionDenied("只有 Windows 常用版能管理本机登录启动。")
         return {"startup": desktop.change(body)}
+
+    @app.get("/api/updates")
+    def update_state():
+        return updates.state()
+
+    @app.patch("/api/updates")
+    def watch_updates(body: WatchUpdates):
+        return updates.watch(body.watch)
+
+    @app.post("/api/updates/check")
+    async def check_updates():
+        return await asyncio.to_thread(updates.check)
+
+    @app.get("/api/support/report")
+    def problem_report():
+        return {"text": support.report(jr, host=host, trouble=trouble, links=preferences.connections(jr))}
 
     @app.get("/api/overview")
     def overview():
@@ -726,6 +773,23 @@ def create_app(
             jr.souls.update_modules(cid, preset=body.preset)
         return jr.characters.get(cid)
 
+    @app.post("/api/characters/card/preview")
+    async def preview_card(body: CardRead):
+        data, _ = _read_upload(body.upload_id)
+        try:
+            return await asyncio.to_thread(card_import.preview, data)
+        except PolicyViolation:
+            if body.unsure:
+                return None
+            raise
+
+    @app.post("/api/characters/card", status_code=201)
+    async def import_card(body: CardImport):
+        data, _ = _read_upload(body.upload_id)
+        made = await asyncio.to_thread(card_import.bring_in, jr, data, name=body.name, lore=body.lore)
+        _discard_upload(body.upload_id)
+        return made
+
     @app.get("/api/characters/{cid}")
     def get_character(cid: str):
         return {**jr.characters.get(cid), "grants": jr.permissions.active_grants(principal_id=cid),
@@ -750,6 +814,12 @@ def create_app(
         jr.characters.set_locked_fields(cid, body.fields)
         return get_character(cid)
 
+    def _astrbot_plugin() -> tuple[str, bytes]:
+        try:
+            return astrbot_package.artifact()
+        except (ValueError, OSError) as exc:
+            raise NotFound("当前安装缺少 AstrBot 插件，请从同版本发行页下载。") from exc
+
     # ---------- DeepSeek Harness. Pairing is separate from ordinary app and AstrBot tokens.
     harness = dsh.DshLinks(jr)
 
@@ -769,6 +839,18 @@ def create_app(
         return Response(data, media_type="application/gzip", headers={
             "Content-Disposition": f'attachment; filename="{dsh_package.FILENAME}"',
         })
+
+    @app.get("/api/astrbot/package")
+    def astrbot_package_info():
+        name, data = _astrbot_plugin()
+        return {"filename": name, "version": name.rsplit("-v", 1)[1].removesuffix(".zip"),
+                "sha256": hashlib.sha256(data).hexdigest()}
+
+    @app.get("/api/astrbot/package/download")
+    def astrbot_package_download():
+        name, data = _astrbot_plugin()
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/dsh/links")
     def dsh_links():
@@ -2078,6 +2160,14 @@ def create_app(
     @app.post("/api/models/providers", status_code=201)
     def create_provider(body: ProviderCreate):
         return jr.gateway.create_provider(body.name, body.kind, body.base_url, api_key=body.api_key)
+
+    @app.post("/api/models/connect", status_code=201)
+    async def connect_provider(body: ProviderConnect):
+        made = await asyncio.to_thread(jr.gateway.connect, body.name, body.kind, body.base_url,
+                                       api_key=body.api_key, model=body.model, use=body.use)
+        if worker and body.use:
+            worker.wake()
+        return made
 
     @app.patch("/api/models/providers/{pid}")
     def update_provider(pid: str, body: ProviderUpdate):

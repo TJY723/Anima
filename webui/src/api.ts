@@ -659,6 +659,8 @@ export interface ModelPreset {
   kind: ProviderKind;
   base_url: string;
   suggested_model: string;
+  key_url: string;
+  note: string;
 }
 
 export interface ModelProvider {

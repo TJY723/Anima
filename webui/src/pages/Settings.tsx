@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { api, type CostSummary, type EgressEntry, type ModelPreset, type ModelProvider, type ModelsConfig, type ProviderKind } from "../api";
+import { api, type CostSummary, type EgressEntry, type ModelProvider, type ModelsConfig } from "../api";
 import { useApp, type SettingsSection } from "../store";
 import { Block, Callout, ErrorNote, Loading, useAction } from "../bits";
 import { fmtTime } from "../labels";
+import { ModelConnect } from "../components/ModelConnect";
+import { NO_MODEL, connectBody, readyToTry, type Connected } from "../lib/models";
 import { ModelNotes } from "../companion/ModelNotes";
 import type { ModelNote } from "../lib/manner";
 import Recovery from "./Recovery";
@@ -41,19 +43,13 @@ const PURPOSE_LABEL: Record<string, string> = {
 };
 
 export default function Settings({ section }: { section?: SettingsSection }) {
-  const active = !!section;
+  const active = !!section && section !== "help";
   const { reload } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
   const [egress, setEgress] = useState<EgressEntry[] | null>(null);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState<{ name: string; kind: ProviderKind; base_url: string; api_key: string; model: string }>({
-    name: "DeepSeek",
-    kind: "openai_compatible",
-    base_url: "https://api.deepseek.com/v1",
-    api_key: "",
-    model: "deepseek-flash",
-  });
+  const [form, setForm] = useState(NO_MODEL);
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState<ModelNote[]>();
   const act = useAction();
@@ -80,33 +76,30 @@ export default function Settings({ section }: { section?: SettingsSection }) {
     if (active) void load();
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const applyPreset = (p: ModelPreset) => {
-    setForm({ name: p.name, kind: p.kind, base_url: p.base_url, api_key: "", model: p.suggested_model });
-    setAdding(true);
+  const added = async (made: { id: string; name: string }, models: string[] = []) => {
+    setDiscoveredModels(prev => ({ ...prev, [made.id]: models }));
+    setAdding(false);
+    setForm(NO_MODEL);
+    await Promise.all([load(), reload()]);
   };
 
-  const createProvider = async (enable = false) => {
-    const prov = await act.run(() =>
-      api.post<ModelProvider>("/models/providers", {
-        name: form.name,
-        kind: form.kind,
-        base_url: form.base_url,
-        api_key: form.api_key,
-      })
-    );
-    if (!prov) return;
-    if (enable && form.model.trim() && !cfg?.roles.extraction) {
-      const enabled = await act.run(() => api.put("/models/roles/extraction", {
-        provider_id: prov.id,
-        model: form.model.trim(),
-        temperature: 0.2,
-      }));
-      if (!enabled) toast.error("已保存接口，未能启用整理。请在「用哪个模型」中选择。");
-    }
-    toast(`已添加模型接口“${prov.name}”`);
-    setAdding(false);
-    setForm({ ...form, api_key: "" });
-    await Promise.all([load(), reload()]);
+  /* The service has to answer once before it is kept. Saving without that is offered only after a failure. */
+  const connect = async () => {
+    if (act.busy || !readyToTry(form)) return;
+    const first = !cfg?.roles.extraction;
+    const made = await act.run(() => api.post<Connected>("/models/connect", connectBody(form, first)));
+    if (!made) return;
+    toast.success(first ? `接上了，正在用 ${made.model}` : `「${made.provider.name}」能用，已经添加`);
+    await added(made.provider, made.models);
+  };
+
+  const keepAnyway = async () => {
+    const { model, use: _, ...body } = connectBody(form, false);
+    const made = await act.run(() => api.post<ModelProvider>("/models/providers", body));
+    if (!made) return;
+    if (model && !cfg?.roles.extraction) await act.run(() => api.put("/models/roles/extraction", { provider_id: made.id, model, temperature: 0.2 }));
+    toast(`已保存「${made.name}」，还没有验证过`);
+    await added(made);
   };
 
   const testProvider = async (p: ModelProvider) => {
@@ -169,12 +162,12 @@ export default function Settings({ section }: { section?: SettingsSection }) {
     </label>;
 
   return <>
-    <ErrorNote error={act.error} />
+    <ErrorNote error={section === "models" && form.preset ? null : act.error} />
 
     {section === "models" && <div className="split">
       <div>
         <Block title="模型服务" hint="整理记忆需要一个模型。可以用本机的 Ollama，也可以填云端服务的密钥。"
-          action={!adding && <Button size="sm" variant="ghost" onClick={() => setAdding(true)}><Plus />添加服务</Button>}>
+          action={!adding && cfg.providers.length > 0 && <Button size="sm" variant="ghost" onClick={() => setAdding(true)}><Plus />添加服务</Button>}>
           {cfg.secret_backend === "memory" && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
             本次试用只在内存中保留模型密钥，退出服务后需要重新填写。使用云端接口仍可能产生费用。
           </Callout>}
@@ -184,81 +177,23 @@ export default function Settings({ section }: { section?: SettingsSection }) {
           {cfg.legacy_secret_file && <Callout icon={<ShieldAlert className="size-4" />} tone="blue">
             数据目录中有旧版密钥文件，请妥善保管。更换对应密钥后，新密钥将存入 Windows 凭据管理器。
           </Callout>}
-          {cfg.providers.length === 0 && !adding && <>
-            <div className="choices">
-              {cfg.presets.map(p => <button key={p.id} type="button" onClick={() => applyPreset(p)}>
-                <strong>{p.name}</strong><span>{p.kind === "ollama" ? "在本机运行，可以离线使用" : p.suggested_model}</span>
-              </button>)}
-            </div>
-            <p className="part-hint">使用云端服务前，请核对地址、发送范围和计费规则。</p>
-          </>}
-          {adding && (
-            <form
-              onSubmit={(e) => { e.preventDefault(); void createProvider(); }}
-              className="panel-form p-5"
-            >
-              <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                <span>常用服务</span>
-                {cfg.presets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPreset(p)}
-                    className="min-h-8 rounded-lg bg-card px-3 text-[13px] text-foreground hover:text-primary"
-                  >
-                    {p.name}
-                  </button>
-                ))}
+          {(adding || cfg.providers.length === 0) && <div className={cn("model-add", cfg.providers.length > 0 && "panel-form p-5")}>
+            <ModelConnect presets={cfg.presets} draft={form} onChange={d => { act.setError(null); setForm(d); }} busy={act.busy} onEnter={() => void connect()}/>
+            {form.preset && <>
+              <p className="part-hint">
+                {cfg.roles.extraction ? "验证时会发一句“你好”。现在用的模型不变，添加后可以在下面的「用哪个模型」里选它。"
+                  : "验证时会发一句“你好”。接上以后，你们的对话和相关记忆会发给这家服务，可能产生费用。"}
+                {(cfg.secret_backend === "windows" || cfg.secret_backend === "keyring") && `密钥存在${cfg.secret_backend === "windows" ? " Windows 凭据管理器" : "系统密钥库"}里。`}
+              </p>
+              <ErrorNote error={act.error}/>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" disabled={act.busy || !readyToTry(form)} onClick={() => void connect()}><Check/>{act.busy ? "正在验证…" : cfg.roles.extraction ? "验证并添加" : "验证并使用"}</Button>
+                {act.error && <Button size="sm" variant="outline" disabled={act.busy || !readyToTry(form)} onClick={() => void keepAnyway()}>先保存，不验证</Button>}
+                <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => { setAdding(false); setForm(NO_MODEL); act.setError(null); }}>取消</Button>
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-[13px]">
-                  <span className="text-muted-foreground">名称</span>
-                  <Input className="mt-1 bg-card" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-                </label>
-                <label className="text-[13px]">
-                  <span className="text-muted-foreground">接口类型</span>
-                  <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v as ProviderKind })}>
-                    <SelectTrigger className="mt-1 bg-card w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="openai_compatible">OpenAI 兼容接口（DeepSeek / 硅基流动 / 百炼等）</SelectItem>
-                      <SelectItem value="ollama">Ollama（本机）</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="text-[13px]">
-                  <span className="text-muted-foreground">服务地址</span>
-                  <Input className="mt-1 bg-card font-mono text-[13px]" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })} required />
-                </label>
-                <label className="text-[13px]">
-                  <span className="text-muted-foreground">密钥（本机 Ollama 可留空）</span>
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    placeholder="sk-..."
-                    className="mt-1 bg-card font-mono text-[13px]"
-                    value={form.api_key}
-                    onChange={(e) => setForm({ ...form, api_key: e.target.value })}
-                  />
-                </label>
-                {!cfg.roles.extraction && <label className="text-[13px] sm:col-span-2">
-                  <span className="text-muted-foreground">整理模型名称</span>
-                  <Input className="mt-1 bg-card font-mono text-[13px]" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="例如 deepseek-flash 或 qwen2.5:7b" />
-                </label>}
-              </div>
-              {(cfg.secret_backend === "windows" || cfg.secret_backend === "keyring") &&
-                <p className="mt-3 text-sm text-muted-foreground">密钥将保存在{cfg.secret_backend === "windows" ? " Windows 凭据管理器" : "系统密钥库"}。</p>}
-              {!cfg.roles.extraction && <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                启用整理后，待处理的对话和相关记忆会按下方规则发送给这个接口，可能产生费用。只保存接口可以稍后再选模型。
-              </p>}
-              <div className="mt-4 flex flex-wrap gap-2">
-                {!cfg.roles.extraction && <Button size="sm" type="button" disabled={act.busy || !form.model.trim() || !form.name.trim() || !form.base_url.trim()}
-                  onClick={() => void createProvider(true)}><Check />保存并启用整理</Button>}
-                <Button size="sm" type="submit" variant={cfg.roles.extraction ? "default" : "outline"} disabled={act.busy}>仅保存接口</Button>
-                <Button size="sm" type="button" variant="ghost" disabled={act.busy} onClick={() => { setAdding(false); setForm({ ...form, api_key: "" }); }}>取消</Button>
-              </div>
-            </form>
-          )}
+            </>}
+            {!form.preset && adding && cfg.providers.length > 0 && <Button size="sm" variant="ghost" className="mt-2" onClick={() => setAdding(false)}>取消</Button>}
+          </div>}
 
           {cfg.providers.length > 0 && <ul className="lines">
             {cfg.providers.map(p => <ProviderRow key={p.id} p={p} models={discoveredModels[p.id] ?? []} busy={act.busy}
@@ -276,7 +211,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
           </details>
           <details className="more" open={!!(cfg.roles.vision || cfg.roles.drawing) || undefined}>
             <summary>让 TA 看图、画图（可选）</summary>
-            {role("vision", "看图", "看懂你在对话里发的图片，写成一句描述。智谱填 glm-4.6v-flash（免费），硅基流动填 zai-org/GLM-4.6V，本机 Ollama 填会看图的模型。", true, "glm-4.6v-flash", true)}
+            {role("vision", "看图", "看懂你在对话里发的图片，写成一句描述。智谱填 glm-4.6v-flash（免费），本机 Ollama 填会看图的模型。", true, "glm-4.6v-flash", true)}
             {role("drawing", "画图", "选好以后，到伙伴的「说话」页打开画图。智谱填 cogview-3-flash（免费），硅基流动填 Kwai-Kolors/Kolors。", true, "cogview-3-flash")}
             <p className="part-hint">看图计入每天的 Token 上限。画图按张收费，每个伙伴一天能画几张由你定。免费模型和价格以服务商当前的说明为准。</p>
           </details>
@@ -297,7 +232,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
         <Block className="tinted" title="会发送什么" hint="只有整理、对话、仔细回忆，和打开了的伙伴生活、声音、图片会调用模型，每次发送都记录在「备份与用量」里。">
           <dl className="notes">
             <div><dt>整理记忆</dt><dd>待整理的对话，以及相关的已有记忆</dd></div>
-            <div><dt>对话</dt><dd>你输入的话、想起的内容和 TA 的说话设定</dd></div>
+            <div><dt>对话</dt><dd>你输入的话、想起的内容，和你为 TA 写的设定</dd></div>
             <div><dt>声音</dt><dd>用云端声音时发送要读的那句话，听写时发送你的录音。两边都不在 Anima 里保存</dd></div>
             <div><dt>图片</dt><dd>看图时发送你选的那张图，画图时发送一段画面描述。图片只存在这台电脑上</dd></div>
             <div><dt>不配置模型</dt><dd>仍可记录、导入和查找，全部在本机完成</dd></div>

@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Batch, type ImportPreview, type ImportResult } from "../api";
+import { useCardImport } from "../components/CardImport";
 import { LiveProgress } from "../components/MemoryProgress";
 import { useApp } from "../store";
 import { Callout, ErrorNote, H2, Loading, Page, Tag, mono, useAction } from "../bits";
+import { mayBeCard } from "../lib/card";
 import { FORMAT, FORMAT_HINT, ROLE, fmtSize, fmtTime } from "../labels";
 
 type Upload = { upload_id: string; filename: string; size: number };
@@ -22,7 +24,14 @@ export default function Import() {
   const act = useAction();
   const loadBatches = () => api.get<Batch[]>("/imports").then(setBatches).catch((e) => act.setError((e as Error).message));
   useEffect(() => { void loadBatches(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = async (file?: File) => { if (!file) return; setResult(null); const up = await act.run(() => api.upload(file)); if (up) setUpload(up); };
+  const card = useCardImport();
+  const pick = async (file?: File) => {
+    if (!file) return;
+    setResult(null);
+    const up = await act.run(() => api.upload(file));
+    if (!up || (mayBeCard(file.name) && await card.look(file, up, /png$/i.test(file.name)))) return;
+    if (!/png$/i.test(file.name)) setUpload(up);
+  };
   const step = result ? 2 : upload ? 1 : 0;
   const nameOf = (id?: string) => chars.find((c) => c.id === id)?.name;
 
@@ -39,17 +48,18 @@ export default function Import() {
 
       {step === 0 && (
         <label onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); void pick(e.dataTransfer.files[0]); }}
-          className={cn("flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed px-6 py-12 text-center transition-colors", drag ? "border-primary bg-primary/5" : "hover:bg-hover/50", act.busy && "pointer-events-none opacity-60")}>
-          <input type="file" className="sr-only" accept=".json,.jsonl,.txt,.zip,.md" onChange={(e) => void pick(e.target.files?.[0])} />
+          className={cn("flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed px-6 py-12 text-center transition-colors", drag ? "border-primary bg-primary/5" : "hover:bg-hover/50", (act.busy || card.busy) && "pointer-events-none opacity-60")}>
+          <input type="file" className="sr-only" accept=".json,.jsonl,.txt,.zip,.md,.png" onChange={(e) => void pick(e.target.files?.[0])} />
           <FileUp className="size-6 text-muted-foreground" />
           <span className="text-[16px]">{act.busy ? "上传中……" : "选择或拖入一个文件"}</span>
           <span className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
             {Object.entries(FORMAT).map(([k, v]) => <span key={k}>{v}：{FORMAT_HINT[k]}</span>)}
+            <span>酒馆角色卡：PNG 或 JSON，会变成一个伙伴</span>
           </span>
           <span className="text-[13px] text-muted-foreground">确认前只在本机预览。如果开启了云端自动整理，导入后内容会发给模型服务商。</span>
         </label>
       )}
-      <ErrorNote error={act.error} />
+      {card.ui}<ErrorNote error={act.error ?? card.error} />
       {step === 1 && upload && <Wizard upload={upload} onCancel={() => setUpload(null)} onDone={(r) => { setResult(r); setUpload(null); void loadBatches(); void reload(); }} />}
       {step === 2 && result && (
         <div className="rounded-2xl border bg-card p-5">

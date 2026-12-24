@@ -43,6 +43,7 @@ RUN mkdir /data /run/anima && chown 10001:10001 /data /run/anima && chmod 700 /d
 COPY --from=deps /opt/anima/.venv ./.venv
 COPY src/anima/ ./anima/
 COPY --from=dsh /plugin/*.tgz ./anima/server/
+COPY adapters/astrbot/astrbot_plugin_anima/ ./anima/server/astrbot_sources/
 COPY --from=ui /build/src/anima/server/webui ./anima/server/webui
 COPY --from=ui /notices ./licenses/web
 COPY LICENSE NOTICE.md ./

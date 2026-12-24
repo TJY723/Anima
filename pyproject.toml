@@ -39,6 +39,14 @@ packages = ["src/anima"]
 "adapters/dsh/cordis.patch.yml" = "anima/server/dsh_sources/cordis.patch.yml"
 "adapters/dsh/LICENSE" = "anima/server/dsh_sources/LICENSE"
 "adapters/dsh/README.md" = "anima/server/dsh_sources/README.md"
+"adapters/astrbot/astrbot_plugin_anima/main.py" = "anima/server/astrbot_sources/main.py"
+"adapters/astrbot/astrbot_plugin_anima/bridge.py" = "anima/server/astrbot_sources/bridge.py"
+"adapters/astrbot/astrbot_plugin_anima/metadata.yaml" = "anima/server/astrbot_sources/metadata.yaml"
+"adapters/astrbot/astrbot_plugin_anima/_conf_schema.json" = "anima/server/astrbot_sources/_conf_schema.json"
+"adapters/astrbot/astrbot_plugin_anima/logo.png" = "anima/server/astrbot_sources/logo.png"
+"adapters/astrbot/astrbot_plugin_anima/README.md" = "anima/server/astrbot_sources/README.md"
+"adapters/astrbot/astrbot_plugin_anima/LICENSE" = "anima/server/astrbot_sources/LICENSE"
+"adapters/astrbot/astrbot_plugin_anima/NOTICE.md" = "anima/server/astrbot_sources/NOTICE.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

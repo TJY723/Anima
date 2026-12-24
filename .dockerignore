@@ -19,6 +19,14 @@
 !adapters/dsh/cordis.patch.yml
 !adapters/dsh/LICENSE
 !adapters/dsh/README.md
+!adapters/astrbot/astrbot_plugin_anima/main.py
+!adapters/astrbot/astrbot_plugin_anima/bridge.py
+!adapters/astrbot/astrbot_plugin_anima/metadata.yaml
+!adapters/astrbot/astrbot_plugin_anima/_conf_schema.json
+!adapters/astrbot/astrbot_plugin_anima/logo.png
+!adapters/astrbot/astrbot_plugin_anima/README.md
+!adapters/astrbot/astrbot_plugin_anima/LICENSE
+!adapters/astrbot/astrbot_plugin_anima/NOTICE.md
 !webui/index.html
 !webui/vite.config.ts
 !webui/tsconfig.json

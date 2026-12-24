@@ -1,0 +1,15 @@
+.help-version { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-bottom: 12px; }
+.help-version strong { display: block; font-size: 16px; font-weight: 600; }
+.help-version[data-new] strong { color: var(--primary); }
+.help-version small { font-size: 13px; color: var(--muted-foreground); }
+.help-answers details { border-bottom: 1px solid var(--border); }
+.help-answers details:last-child { border: 0; }
+.help-answers summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; cursor: pointer; list-style: none; }
+.help-answers summary::-webkit-details-marker { display: none; }
+.help-answers summary svg { width: 15px; height: 15px; flex: none; color: var(--muted-foreground); transition: rotate .2s; }
+.help-answers [open] summary svg { rotate: 90deg; }
+.help-answers p { line-height: 1.8; color: var(--muted-foreground); }
+.help-answers details > .text-link { margin: 6px 0 14px; }
+.help-answers p:last-child { margin-bottom: 14px; }
+.help-report { width: 100%; padding: 12px 14px; font: 12.5px/1.7 var(--font-mono, monospace); border: 1px solid var(--border); border-radius: 12px; background: var(--background); color: var(--foreground); resize: vertical; }
+.help-actions { display: flex; gap: 8px; margin-top: 10px; }

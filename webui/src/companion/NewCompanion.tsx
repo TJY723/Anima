@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BriefcaseBusiness, Check, HeartHandshake, Lightbulb, NotebookPen, Upload } from "lucide-react";
+import { BriefcaseBusiness, Check, HeartHandshake, IdCard, Lightbulb, NotebookPen, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Persona } from "../api";
 import { Block, ErrorNote, Page, useAction } from "../bits";
+import { useCardImport } from "../components/CardImport";
 import { LookPicker } from "../components/LookPicker";
 import { SoulAvatar } from "../components/SoulAvatar";
 import { hangPortrait } from "../lib/avatar";
@@ -37,6 +38,7 @@ export default function NewCompanion() {
   const [share, setShare] = useState(false);
   const act = useAction();
   const file = useSoulFile();
+  const card = useCardImport();
   const kind = KINDS.find(k => k.key === choice);
   // The rest of the presets are for story writers and developers. They are named by the server.
   const others = moduleSpecs.presets.filter(p => !KINDS.some(k => k.preset === p.id));
@@ -71,7 +73,9 @@ export default function NewCompanion() {
     go("me/" + id);
   }
 
-  return <Page title="新建伙伴" desc="取个名字就能开始，其他的以后都能改。">
+  return <Page title="新建伙伴" desc="取个名字就能开始，其他的以后都能改。"
+    actions={<Button variant="outline" size="sm" disabled={card.busy} onClick={card.pick}><IdCard/>从酒馆角色卡带一个来</Button>}>
+    {card.ui}<ErrorNote error={card.error}/>
     <form className="split new-companion" onSubmit={e => { e.preventDefault(); void create(); }}>
       <div>
       <div className="new-name" data-tone={lookOf({ name: shown, appearance: look }).tone}>

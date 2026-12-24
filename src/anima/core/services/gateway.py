@@ -37,30 +37,42 @@ ROLES: tuple[str, ...] = get_args(ModelRole)
 MAX_SOUND = 12_000_000
 MAX_PICTURE = 20_000_000
 
+# Names and addresses follow each service's own documentation, last read on 2026-12-24. Names retire quickly,
+# so connect() looks at what the key can really use before anything is kept.
 PROVIDER_PRESETS: list[dict[str, str]] = [
     {"id": "deepseek", "name": "DeepSeek 官方", "kind": "openai_compatible", "base_url": "https://api.deepseek.com/v1",
-     "suggested_model": "deepseek-flash"},
-    {"id": "siliconflow", "name": "硅基流动 SiliconFlow（含 BGE-M3 / Reranker）", "kind": "openai_compatible",
-     "base_url": "https://api.siliconflow.cn/v1", "suggested_model": "deepseek-ai/DeepSeek-V3"},
+     "suggested_model": "deepseek-flash", "key_url": "https://platform.deepseek.com/api_keys", "note": "按用量付费"},
+    {"id": "zhipu", "name": "智谱 BigModel", "kind": "openai_compatible",
+     "base_url": "https://open.bigmodel.cn/api/paas/v4", "suggested_model": "glm-4.7-flash",
+     "key_url": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys", "note": "这个模型免费"},
+    {"id": "siliconflow", "name": "硅基流动 SiliconFlow", "kind": "openai_compatible",
+     "base_url": "https://api.siliconflow.cn/v1", "suggested_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+     "key_url": "https://cloud.siliconflow.cn/account/ak", "note": "按用量付费，也有声音和画图"},
+    {"id": "ollama", "name": "Ollama（本机）", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
+     "suggested_model": "qwen2.5:7b", "key_url": "", "note": "不用密钥，内容不离开电脑"},
     {"id": "dashscope", "name": "阿里云百炼（Qwen 通义千问）", "kind": "openai_compatible",
-     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "suggested_model": "qwen-turbo"},
-    {"id": "zhipu", "name": "智谱 BigModel（含轻量 GLM-Flash）", "kind": "openai_compatible",
-     "base_url": "https://open.bigmodel.cn/api/paas/v4", "suggested_model": "glm-4-flash"},
+     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "suggested_model": "qwen3.7-flash",
+     "key_url": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key", "note": "按用量付费"},
     {"id": "ark", "name": "火山方舟（豆包 Doubao）", "kind": "openai_compatible",
-     "base_url": "https://ark.cn-beijing.volces.com/api/v3", "suggested_model": "doubao-1-5-lite-32k"},
+     "base_url": "https://ark.cn-beijing.volces.com/api/v3", "suggested_model": "doubao-seed-2-1-lite-260915",
+     "key_url": "https://ark.volcengine.com/region:cn-beijing/apiKey", "note": "按用量付费"},
     {"id": "moonshot", "name": "Moonshot（Kimi）", "kind": "openai_compatible",
-     "base_url": "https://api.moonshot.cn/v1", "suggested_model": "moonshot-v1-8k"},
+     "base_url": "https://api.moonshot.cn/v1", "suggested_model": "kimi-k3",
+     "key_url": "https://platform.kimi.com/console/api-keys", "note": "按用量付费，旗舰模型"},
     {"id": "minimax", "name": "MiniMax", "kind": "openai_compatible",
-     "base_url": "https://api.minimax.chat/v1", "suggested_model": "MiniMax-Text-01"},
+     "base_url": "https://api.minimax.cn/v1", "suggested_model": "MiniMax-M3.1-Flash",
+     "key_url": "https://platform.minimax.cn/user-center/basic-information/interface-key", "note": "按用量付费"},
     {"id": "openai", "name": "OpenAI", "kind": "openai_compatible", "base_url": "https://api.openai.com/v1",
-     "suggested_model": "gpt-4o-mini"},
+     "suggested_model": "gpt-6-luna", "key_url": "https://platform.openai.com/api-keys", "note": "按用量付费"},
     {"id": "openrouter", "name": "OpenRouter", "kind": "openai_compatible", "base_url": "https://openrouter.ai/api/v1",
-     "suggested_model": "deepseek/deepseek-chat"},
+     "suggested_model": "deepseek/deepseek-v4.1-flash", "key_url": "https://openrouter.ai/settings/keys",
+     "note": "一个密钥用多家模型"},
     {"id": "lmstudio", "name": "LM Studio（本机）", "kind": "openai_compatible", "base_url": "http://127.0.0.1:1234/v1",
-     "suggested_model": "local-model"},
-    {"id": "ollama", "name": "Ollama（本机零外发）", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
-     "suggested_model": "qwen2.5:7b"},
+     "suggested_model": "local-model", "key_url": "", "note": "不用密钥，内容不离开电脑"},
 ]
+_NOT_FOR_TALK = re.compile(r"embed|bge|rerank|tts|asr|speech|voice|audio|whisper|image|draw|video|ocr|moderation|cogview|cosy",
+                           re.I)
+_LIGHT = re.compile(r"flash|lite|mini|small|luna|turbo|air", re.I)
 
 DEFAULT_DREAMING_POLICY: dict[str, Any] = {
     "auto_extract": True,
@@ -131,6 +143,34 @@ def _status_error(status: int) -> ModelGatewayError:
     }.get(status, "模型服务暂时无法使用，请稍后重试")
     # Never store the provider response body. It may echo a key or conversation.
     return ModelGatewayError(f"模型接口返回 HTTP {status}，{detail}")
+
+
+def _accepting(payload: dict[str, Any], said: str) -> dict[str, Any] | None:
+    """The same request without the option this model just refused, or None when the refusal is about something else."""
+    said = said.lower()
+    for option in ("response_format", "temperature", "max_tokens"):
+        if option in said and option in payload:
+            rest = {k: v for k, v in payload.items() if k != option}
+            return {**rest, "max_completion_tokens": payload[option]} if option == "max_tokens" else rest
+    return None
+
+
+def _quick(base_url: str, model: str) -> dict[str, Any]:
+    """Ask models that ponder by default to simply answer, on the services that document the switch."""
+    host = urlsplit(base_url).hostname
+    if host == "open.bigmodel.cn" and model.lower().startswith("glm-4.7"):
+        return {"thinking": {"type": "disabled"}}
+    if host == "dashscope.aliyuncs.com" and re.match(r"qwen3\.[78]-flash", model):
+        return {"enable_thinking": False}
+    return {}
+
+
+def pick_model(listed: list[str], wanted: str) -> str:
+    """A model for talking that this key can use: the wanted one, else a light one, else any."""
+    if wanted in listed:
+        return wanted
+    fit = [m for m in listed if not _NOT_FOR_TALK.search(m)]
+    return next((m for m in fit if _LIGHT.search(m)), fit[0] if fit else "")
 
 
 def _safe_error(exc: Exception) -> str:
@@ -607,6 +647,77 @@ class ModelGateway:
         except (httpx.RequestError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ModelGatewayError(_safe_error(exc)) from None
 
+    def connect(self, name: str, kind: ProviderKind, base_url: str, *, api_key: str = "", model: str = "",
+                use: bool = True) -> dict[str, Any]:
+        """Try a service with one short greeting first, and keep it only when it answers. Sends nothing personal."""
+        base = normalize_base_url(kind, base_url)
+        key, wanted = api_key.strip(), model.strip()
+        _check_destination(base, key)
+        t0 = time.perf_counter()
+        try:
+            with self._client() as client:
+                listed = self._listed(client, kind, base, key)
+                if kind == "ollama":
+                    chosen = pick_model(listed, wanted)
+                    if not chosen:
+                        raise ModelGatewayError("Ollama 已经打开，但里面还没有能对话的模型。先下载一个，再来验证")
+                else:
+                    tries = list(dict.fromkeys(m for m in (wanted, pick_model(listed, wanted)) if m))
+                    if not tries:
+                        raise ModelGatewayError("没有读到模型列表，请填写模型名称后再验证")
+                    for chosen in tries:
+                        status = self._greet(client, base, key, chosen)
+                        if status not in (400, 404) or chosen == tries[-1]:
+                            break
+                    if status == 402:
+                        raise ModelGatewayError("密钥是对的，但账户余额不足。充值后再验证")
+                    if not 200 <= status < 300:
+                        raise _status_error(status)
+        except (httpx.RequestError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            if kind == "ollama" and isinstance(exc, httpx.ConnectError):
+                raise ModelGatewayError("没有找到 Ollama。请先安装并打开它，再来验证") from None
+            raise ModelGatewayError(_safe_error(exc)) from None
+        ms = int((time.perf_counter() - t0) * 1000)
+        with self.db.tx():
+            provider = self.create_provider(name, kind, base, api_key=key)
+            if use:
+                self.set_role("extraction", provider["id"], chosen)
+        return {"provider": provider, "model": chosen, "models": listed[:80], "latency_ms": ms}
+
+    @staticmethod
+    def _listed(client: httpx.Client, kind: ProviderKind, base: str, key: str) -> list[str]:
+        """Names this key may use. Services without a list are fine, a refused key is not."""
+        if kind == "ollama":
+            r = client.get(f"{base}/api/tags")
+            if not r.is_success:
+                raise _status_error(r.status_code)
+            return [m["name"] for m in r.json().get("models") or [] if m.get("name")]
+        r = client.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+        if r.status_code == 401:
+            raise ModelGatewayError("密钥不对，或者已经失效。请重新复制一次，注意不要多出空格")
+        if r.status_code != 200:
+            return []
+        try:
+            data = r.json()
+            rows = data.get("data") if isinstance(data, dict) else None
+        except ValueError:
+            return []
+        return [str(m["id"]) for m in rows or [] if isinstance(m, dict) and m.get("id")]
+
+    @staticmethod
+    def _greet(client: httpx.Client, base: str, key: str, model: str) -> int:
+        payload = {"model": model, "messages": [{"role": "user", "content": "你好"}], "max_tokens": 16,
+                   **_quick(base, model)}
+        while True:
+            r = client.post(f"{base}/chat/completions", json=payload,
+                            headers={"Authorization": f"Bearer {key}"} if key else {})
+            if r.status_code == 401:
+                raise ModelGatewayError("密钥不对，或者已经失效。请重新复制一次，注意不要多出空格")
+            fixed = _accepting(payload, r.text) if r.status_code in (400, 422) else None
+            if not fixed:
+                return r.status_code
+            payload = fixed
+
     def writing_target(self, role: ModelRole) -> dict[str, str] | None:
         """Identity displayed by the owner approval screen, excluding credential data."""
         cfg = self.get_role(role)
@@ -917,14 +1028,17 @@ class ModelGateway:
         if urlsplit(base_url).hostname == "api.deepseek.com" and model in ("deepseek-flash", "deepseek-v4-flash"):
             payload["max_tokens"] = 8192 if json_mode else 2048
             payload["thinking"] = {"type": "disabled"}
+        payload.update(_quick(base_url, model))
         if heard:
             data = self._streamed(client, f"{base_url}/chat/completions", headers, payload, heard)
             return self._read_openai(data, messages)
-        r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
-        # Some OpenAI-compatible local servers (older LM Studio / vLLM) reject response_format with 400.
-        if r.status_code == 400 and json_mode and "response_format" in r.text.lower():
-            payload.pop("response_format", None)
+        while True:
             r = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+            # Older local servers refuse response_format, newer cloud models refuse a temperature of their own.
+            fixed = _accepting(payload, r.text) if r.status_code in (400, 422) else None
+            if not fixed:
+                break
+            payload = fixed
         if not r.is_success:
             raise _status_error(r.status_code)
         return self._read_openai(r.json(), messages)
@@ -933,11 +1047,17 @@ class ModelGateway:
     def _streamed(client: httpx.Client, url: str, headers: dict[str, str], payload: dict[str, Any],
                   heard: Callable[[str], None]) -> dict[str, Any]:
         """Collect a streamed answer into the shape of a whole one. A service that does not stream just answers."""
-        body = {**payload, "stream": True, "stream_options": {"include_usage": True}}
-        for attempt in (body, {k: v for k, v in body.items() if k != "stream_options"}, payload):
-            with client.stream("POST", url, headers=headers, json=attempt) as r:
-                if r.status_code in (400, 422) and attempt is not payload and "stream" in r.read().decode(errors="replace").lower():
-                    continue  # Some servers know neither the option nor streaming itself.
+        forms = [{"stream": True, "stream_options": {"include_usage": True}}, {"stream": True}, {}]
+        while forms:
+            with client.stream("POST", url, headers=headers, json={**payload, **forms[0]}) as r:
+                if r.status_code in (400, 422):
+                    said = r.read().decode(errors="replace")
+                    if fixed := _accepting(payload, said):
+                        payload = fixed
+                        continue
+                    if len(forms) > 1 and "stream" in said.lower():
+                        forms.pop(0)  # Some servers know neither the option nor streaming itself.
+                        continue
                 if not r.is_success:
                     raise _status_error(r.status_code)
                 if "text/event-stream" not in r.headers.get("content-type", ""):

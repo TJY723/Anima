@@ -66,6 +66,8 @@
 .start-carry { display: grid; gap: 7px; }
 .start-carry label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--foreground); }
 .start-carry label small { flex-basis: 100%; padding-left: 21px; }
+.start-news { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 16px; font-size: 13.5px; }
+.start-news small { flex-basis: 100%; padding-left: 21px; }
 .start-actions { gap: 12px; margin-top: 30px; }
 .anima-start .start-next {
   flex: 1; background: var(--fill); color: var(--fill-foreground); height: 49px;

@@ -50,7 +50,7 @@ INPUTS = (
     "deploy/pair.py",
     "deploy/restore.py",
     "docs/product/server.md",
-    f"{BOT}/README.md",
+    BOT,
 )
 BUILD = b"    build:\n      context: .\n      target: production\n"
 BAD = re.compile(rb"(?:anb_|abp_|anm_|adp_|adh_|sk-)[A-Za-z0-9_-]{24,}|[A-Za-z]:[/\\]Users[/\\]|BEGIN [A-Z ]*PRIVATE KEY")
@@ -74,7 +74,7 @@ def committed_inputs(directory: Path) -> str:
             if item.is_dir():
                 continue
             name = item.filename
-            if name in ("docs/product/server.md", f"{BOT}/README.md"):
+            if name == "docs/product/server.md":
                 continue
             path = directory / name
             if (item.external_attr >> 16) & 0o170000 == 0o120000 or not path.resolve().is_relative_to(directory):

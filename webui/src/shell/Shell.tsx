@@ -1,11 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Check, Ellipsis, Feather, LockKeyhole, MessagesSquare, Moon, Plus, Search, Settings2, Sun } from "lucide-react";
+import { ChevronDown, Check, CircleArrowUp, Ellipsis, Feather, LockKeyhole, MessagesSquare, Moon, Plus, Search, Settings2, Sun } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { lockSession } from "../access";
 import type { SoulProfile } from "../api";
 import { Kbd } from "../bits";
 import { SoulAvatar } from "../components/SoulAvatar";
+import { useUpdates } from "../components/useUpdates";
 import { useGlide } from "../feel";
 import { moodLabel } from "../lib/soulHome";
 import { useApp } from "../store";
@@ -40,6 +41,7 @@ function Brand() {
 function Menu({ done }: { done?: () => void }) {
   const { route, go, souls, currentSoul, overview, prefs, dark, flipTheme, setCreating, setCmd } = useApp();
   const change = useSwitch();
+  const news = useUpdates();
   const { lead, main, more } = SIDES[prefs.space];
   const here = (p: Place) => p.pages.includes(route.page);
   // A page that has its own line in the menu is marked there, not on the companion as well.
@@ -81,6 +83,7 @@ function Menu({ done }: { done?: () => void }) {
         {open && more.map(line)}
       </>}
     </nav>
+    {news?.newer && news.watch && <button className="side-news" onClick={() => visit("settings/help")}><CircleArrowUp/>有新版本 {news.latest}</button>}
     <div className="side-foot">
       <button className="nav-general" aria-label="系统设置" aria-current={["general", "settings"].includes(route.page) ? "page" : undefined}
         onClick={() => visit("general")}><Settings2/><span>系统设置</span></button>

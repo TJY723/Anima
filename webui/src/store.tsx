@@ -1,3 +1,4 @@
+import { isCompanion } from "./lib/companions";
 import { sweep } from "./feel";
 import { useRef, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { projectRoute } from "./lib/personal";
@@ -97,9 +98,10 @@ async function loadAll(previous?: ListCache) {
     Promise.all(list.map((c) => api.get<Character>("/characters/" + c.id))),
     syncMemories(previous, changes, (after, until) => api.get<Feed>("/memories/feed", { after, until, limit: 1500 })),
   ]);
-  return { ...cache, overview, chars, agents, souls, namespaces, digests, moduleSpecs };
+  return { ...cache, overview, chars, agents, everyone: souls, souls: souls.filter(isCompanion), namespaces, digests, moduleSpecs };
 }
 
+/* `souls` are your companions. `everyone` adds the apps that only borrow the memory, for permissions and pictures. */
 type Data = Awaited<ReturnType<typeof loadAll>>;
 
 type Ctx = Data & {
@@ -132,6 +134,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chars: [],
     agents: [],
     souls: [],
+    everyone: [],
     namespaces: [],
     digests: {},
     moduleSpecs: { infrastructure: [], modules: [], presets: [] },
@@ -144,7 +147,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try { return localStorage.getItem("anima.activeSoul") ?? ""; } catch { return ""; }
   });
   const requested = "soulId" in route ? route.soulId : undefined;
-  const currentSoul = data.souls.find(s => s.id === requested) ?? data.souls.find(s => s.id === selected) ?? data.souls[0];
+  const currentSoul = data.everyone.find(s => s.id === requested) ?? data.souls.find(s => s.id === selected) ?? data.souls[0];
   useEffect(() => {
     if (!currentSoul) return;
     selectSoul(currentSoul.id);
@@ -185,9 +188,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pending = true;
       const request = requestId.current;
       try {
-        const souls = await api.get<SoulProfile[]>("/souls");
+        const everyone = await api.get<SoulProfile[]>("/souls");
         if (active && request === requestId.current) {
-          setData(previous => ({ ...previous, souls }));
+          setData(previous => ({ ...previous, everyone, souls: everyone.filter(isCompanion) }));
         }
       } catch (e) {
         if (active && request === requestId.current) setError((e as Error).message);

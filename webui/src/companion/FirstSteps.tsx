@@ -9,7 +9,7 @@ const STEPS = [
   { key: "chat", title: "说上第一句", line: "随便聊点什么都行", to: (id: string) => "workbench/" + id + "/playground" },
   { key: "voice", title: "定下说话方式", line: "语气、口头禅，不想听的话", to: (id: string) => "workbench/" + id + "/voice" },
   { key: "date", title: "记一个日子", line: "生日、约定，到时 TA 会想起", to: undefined },
-  { key: "place", title: "带 TA 去 QQ", line: "微信、DeepSeek 也行", to: () => "vessels" },
+  { key: "place", title: "带 TA 去别的地方", line: "QQ、Codex、Claude 都行", to: () => "vessels" },
 ] as const;
 
 const KEY = "anima.steps.";

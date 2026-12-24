@@ -462,7 +462,7 @@ function HistoryView({ task }: { task: Task }) {
 }
 
 function Access({ project, refresh }: { project: Project; refresh: () => Promise<void> }) {
-  const { souls, go, reload } = useApp();
+  const { everyone, go, reload } = useApp();
   const act = useAction();
   async function change(id: string, value: string) {
     const result = await act.run(() => api.put("/grants", {
@@ -474,7 +474,7 @@ function Access({ project, refresh }: { project: Project; refresh: () => Promise
     <DialogTitle>协作权限</DialogTitle>
     <DialogDescription className="break-all">授权后可查看「{project.title}」的项目记忆、阶段与任务。可以更新的伙伴能写回任务进度。更改立即生效。</DialogDescription>
     <div className="divide-y">
-      {souls.map(s => {
+      {everyone.map(s => {
         const grant = project.members.find(g => g.principal_id === s.id);
         return <label key={s.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-2 py-3">
           <span className="min-w-0 text-sm"><strong className="block truncate">{s.name}</strong>

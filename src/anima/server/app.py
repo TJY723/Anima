@@ -472,6 +472,7 @@ class SessionPatch(BaseModel):
 class VesselInfuseRequest(BaseModel):
     share_global: bool | None = None
     soul_id: str | None = None
+    bring: bool = False  # Hand what the app kept for itself to the companion moving in.
     guide: bool = False
     server_url: str = "http://127.0.0.1:8730"
     token: str = ""
@@ -965,7 +966,7 @@ def create_app(
             raise PermissionDenied("独立试用不会更改日常应用配置，请在普通安装中管理连接。")
         if allow_remote or (not body.token and body.server_url.rstrip("/") != str(request.base_url).rstrip("/")):
             raise PolicyViolation("自动连接只能从当前本机 Anima 发起。远程客户端请使用手动连接。")
-        return jr.vessels.infuse(
+        done = jr.vessels.infuse(
             vid,
             server_url=body.server_url,
             token=body.token,
@@ -974,6 +975,8 @@ def create_app(
             soul_id=body.soul_id,
             guide=body.guide,
         )
+        done["brought"] = connections.bring_along(jr, vid, body.soul_id) if body.soul_id and body.bring else 0
+        return done
 
     @app.post("/api/vessels/{vid}/uninfuse")
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):

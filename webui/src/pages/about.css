@@ -11,6 +11,7 @@
 .readers > li { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
 .readers > li + li { border-top: 1px solid var(--border); }
 .reader > div { flex: 1; min-width: 0; }
+.reader-apps { margin: 16px 0 2px; font-size: 13px; font-weight: 500; color: var(--muted-foreground); }
 .reader strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .reader-name { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; line-height: 1.6; text-align: left; color: var(--muted-foreground); }
 .reader-name svg { flex: none; width: 11px; height: 11px; opacity: .6; }

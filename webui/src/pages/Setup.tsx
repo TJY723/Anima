@@ -2,6 +2,7 @@ import "../setup.css";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
+import { travellerOf } from "../lib/companions";
 import { api, type DetectedVessel, type ImportResult, type InfuseResult, type RecallResponse } from "../api";
 import { CapsulePicker } from "../components/CapsulePicker";
 import { SpacePicker } from "../components/SpacePicker";
@@ -17,7 +18,10 @@ const examples = ["给建议时先讲结论，再解释原因。", "我喜欢用
 const appLabels: Record<string, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", astrbot: "AstrBot" };
 
 function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; onUpdate: (apps: string[]) => void; connecting: (active: boolean) => void }) {
-  const { reload, overview, agents } = useApp();
+  const { reload, overview, chars, currentSoul } = useApp();
+  const who = chars.find(c => c.id === travellerOf(currentSoul, chars));
+  const [share, setShare] = useState(false);
+  const [guide, setGuide] = useState(true);
   const [apps, setApps] = useState<DetectedVessel[]>();
   const [busyId, setBusy] = useState("");
   const act = useAction();
@@ -31,12 +35,14 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
     }
   };
   useEffect(() => { void load(); }, []);
-  const link = async (v: DetectedVessel, share: boolean) => {
+  const link = async (v: DetectedVessel) => {
     setBusy(v.id); connecting(true);
     const result = await act.run(() => api.post<InfuseResult>("/vessels/" + v.id + "/infuse",
-      { server_url: location.origin, share_global: share }));
+      { server_url: location.origin, guide: guide && !!v.guide_path, ...(who ? { soul_id: who.id, bring: true } : { share_global: share }) }));
     if (result) {
-      toast(v.name + " 配置已保存。重新打开应用即可连接。");
+      if (who && share) await act.run(() => api.patch("/souls/" + who.id, { share_global: true }));
+      if (result.guide_note) toast.warning("已连接，但没能写入使用说明：" + result.guide_note);
+      toast(`${who ? `「${who.name}」可以去 ${v.name} 了` : `${v.name} 已连接`}。重新打开 ${v.name} 后生效`);
       await Promise.all([reload(), load()]);
     }
     setBusy(""); connecting(false);
@@ -44,12 +50,14 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
   return <>
     <div className="start-inline"><span>{overview.remote_mode ? "远程模式" : apps ? "可自动连接的应用" : "正在检测本机应用…"}</span>
       {!overview.remote_mode && <button disabled={act.busy} onClick={() => void load()}><RefreshCw size={14}/>重新检测</button>}</div>
-    {apps?.some(v => !v.infused) && <p className="start-tip">
-      「连接并共享」允许读取「关于我」。「仅连接」关闭对「关于我」的访问。已有的项目和资料库授权单独管理。
-    </p>}
+    {apps?.some(v => !v.infused || !v.soul) && <div className="start-tip start-carry">
+      <p>{who ? `带「${who.name}」去常用的应用。TA 会带着自己的性格和你们的记忆，换到哪里都是同一个。` : "把记忆接到常用的应用。"}</p>
+      <label><input type="checkbox" checked={guide} onChange={e => setGuide(e.target.checked)}/>让 TA 主动想起你<small>在应用的说明文件里加一小段，解除连接时移除</small></label>
+      <label><input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)}/>也能读「关于我」</label>
+    </div>}
     <div className="start-apps">{apps?.map(v => <div key={v.id}>
       <Waypoints size={20}/><div className="grow"><span>{v.name}</span>
-        <small>{v.archived ? "已停用，专属记忆已保留" : v.infused ? connectionState(progress?.clients[v.id]) + (agents.find(a => a.slug === v.id)?.share_global ? " · 可读关于我" : " · 不共享关于我") :
+        <small>{v.archived ? "已停用，专属记忆已保留" : v.infused ? (v.soul ? v.soul.name + "住在这里 · " : "没带伙伴 · ") + connectionState(progress?.clients[v.id]) :
           v.connection === "legacy" ? "旧版连接，需重新授权" : v.connection === "revoked" ? "授权已失效" :
           v.connection === "custom" ? "已保留你的自定义配置" : "已检测到"}</small>
       </div>
@@ -61,9 +69,8 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
           if (restored) await Promise.all([reload(), load()]);
           setBusy(""); connecting(false);
         }}>重新启用</button>
-      </div> : v.connection === "custom" ? null : !v.infused ? <div className="start-choices">
-        <button disabled={!!busyId} onClick={() => void link(v, false)}>仅连接</button>
-        <button disabled={!!busyId} onClick={() => void link(v, true)}>{busyId === v.id ? "写入中…" : "连接并共享"}</button>
+      </div> : v.connection === "custom" ? null : !v.infused || (who && !v.soul && v.id !== "astrbot") ? <div className="start-choices">
+        <button disabled={!!busyId} onClick={() => void link(v)}>{busyId === v.id ? "写入中…" : who ? "带 TA 过去" : "连接"}</button>
       </div> : <Check size={18} />}
     </div>)}</div>
     {apps?.length === 0 && <p className="start-tip">{overview.remote_mode ? "请从「连接应用」为远程工具签发独立令牌。" : "未检测到可自动配置的应用。初次使用 Codex、Claude Code 或 Cursor，请先打开一次，再点重新检测。也可以直接使用网页端。"}</p>}
@@ -134,7 +141,7 @@ function Result({ apps, change, data, error, savedId, dsh, dshError }: {
   apps: string[]; savedId?: string; change: (step: number) => void; data?: Progress; error: string;
   dsh: DshStatus; dshError: string;
 }) {
-  const { go: navigate, agents, overview } = useApp();
+  const { go: navigate, everyone, overview } = useApp();
   function go(path: string) {
     setupState(overview.owner_id, "done");
     navigate(path);
@@ -149,7 +156,7 @@ function Result({ apps, change, data, error, savedId, dsh, dshError }: {
       {apps.map(id => <div className="start-inline" key={id}><strong>{appLabels[id] ?? id}</strong><span>{connectionState(data?.clients[id])}</span></div>)}
       {data && !data.shared && data.memories > 0 &&
         <p className="start-tip">当前记忆只在专属空间中。要让其他应用读取，可以<button onClick={() => change(1)}>另存一条公用偏好</button>。</p>}
-      {data && data.shared > 0 && !dsh.global && !agents.some(a => apps.includes(a.slug) && a.share_global) &&
+      {data && data.shared > 0 && !dsh.global && !everyone.some(s => s.share_global) &&
         <p className="start-tip">还没有应用能读取「关于我」。<button onClick={() => go("vessels")}>管理读取权限</button></p>}
       <p className="start-tip">保持 Anima 运行，重新打开{apps.map(id => appLabels[id] ?? id).join("、")}，新建对话发送下面这句话。读取成功后这里会自动更新。</p>
       <button className="start-prompt" onClick={async () => {
@@ -263,7 +270,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const hasConnection = !!(dsh.paired.length || apps.length);
   const stepAction = hasConnection ? "查看连接结果" : overview.remote_mode ? "查看核对结果" : trial ? "查看试用结果" : "暂时只在本机使用";
   const steps = ["唤醒灵魂", "带入记忆", overview.preview_mode ? "核对记忆" : "连接应用", "确认结果"];
-  const titles = ["给灵魂取个名字", "让 TA 记住你", overview.preview_mode ? "TA 记住了什么？" : "把记忆带到常用应用", "你的记忆空间"];
+  const titles = ["给灵魂取个名字", "让 TA 记住你", overview.preview_mode ? "TA 记住了什么？" : "带 TA 去常用应用", "你的记忆空间"];
   const subtitles = [
     "让不同的 AI 记得你的偏好。换个应用，也能接着聊。",
     "从一句话开始，或者带入过去的聊天记录。",

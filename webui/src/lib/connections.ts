@@ -16,8 +16,8 @@ export const PLACES: Record<Place, { name: string; way: string; once?: string }>
 
 /* What the card says first. It never claims more than what was really seen. */
 export function stateWords(c: Connection) {
-  if (c.state === "live") return (c.soul?.name ?? "TA") + "住在这里";
-  if (c.state === "quiet") return "已配对，还没有动静";
+  if (c.state === "live") return c.soul ? c.soul.name + "住在这里" : "已连接，没带伙伴";
+  if (c.state === "quiet") return c.soul ? "已配对，还没有动静" : "已连接，没带伙伴";
   if (c.state === "pending") return "等着对方填配对串";
   if (c.state === "expired") return "授权已失效，需要重连";
   return "还没有连接";

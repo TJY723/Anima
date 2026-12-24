@@ -74,7 +74,8 @@ button:not(:disabled) { cursor: pointer; }
 .side-nav h2 button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 10px; }
 .side-nav h2 button:hover, .side-nav h2 button[aria-current] { background: var(--hover); color: var(--primary); }
 .side-nav svg { width: 17px; height: 17px; flex: none; stroke-width: 1.6; }
-.side-souls { overflow-y: auto; flex: 0 1 auto; min-height: 104px; display: grid; gap: 2px; }
+.side-souls { overflow-y: auto; flex: 0 1 auto; min-height: 50px; display: grid; align-content: start; gap: 2px; }
+.side-souls:has(> :nth-child(2)) { min-height: 104px; }
 .side-nav > button, .side-souls > button {
   display: flex; align-items: center; gap: 10px; width: 100%; flex: none; text-align: left;
   min-height: 38px; padding: 0 10px; border-radius: 10px; color: var(--muted-foreground);

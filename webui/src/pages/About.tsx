@@ -16,7 +16,7 @@ type Names = { dm: string; group: string; public: string };
 type Me = { id: string; name: string; is_owner: boolean; accounts: Account[]; addresses: (Names & { soul_id: string })[] };
 
 /* One line for one companion: may it read this card, and what does it call the owner. */
-function Reader({ soul, me, refresh }: { soul: SoulProfile; me?: Me; refresh: () => Promise<void> }) {
+function Reader({ soul, me, refresh, app }: { soul: SoulProfile; me?: Me; refresh: () => Promise<void>; app?: boolean }) {
   const { overview, reload } = useApp();
   const saved = me?.addresses.find(a => a.soul_id === soul.id);
   const [draft, edit] = useState<string>();
@@ -36,7 +36,7 @@ function Reader({ soul, me, refresh }: { soul: SoulProfile; me?: Me; refresh: ()
     <SoulAvatar id={soul.id} name={soul.name} size={38}/>
     <div>
       <strong>{soul.name}</strong>
-      {draft === undefined ? <button className="reader-name" onClick={() => edit(saved?.dm ?? "")} aria-label={"修改" + soul.name + "对我的称呼"}>
+      {app ? null : draft === undefined ? <button className="reader-name" onClick={() => edit(saved?.dm ?? "")} aria-label={"修改" + soul.name + "对我的称呼"}>
         {saved?.dm ? "叫我「" + saved.dm + "」" : "还没说好怎么叫我"}<Pencil/></button>
         : <form onSubmit={e => { e.preventDefault(); void name(); }}>
           <Input autoFocus maxLength={40} aria-label="怎么称呼我" value={draft} placeholder="例如，阿禾" onChange={e => edit(e.target.value)}
@@ -50,7 +50,7 @@ function Reader({ soul, me, refresh }: { soul: SoulProfile; me?: Me; refresh: ()
 }
 
 export default function About() {
-  const { mems, souls, overview, setPeek, reload, go } = useApp();
+  const { mems, souls, everyone, agents, overview, setPeek, reload, go } = useApp();
   const [me, setMe] = useState<Me>();
   const [text, setText] = useState("");
   const [kind, setKind] = useState("fact");
@@ -61,7 +61,9 @@ export default function About() {
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const own = useMemo(() => mems.filter(m => m.namespace_id === overview.global_namespace_id), [mems, overview.global_namespace_id]);
   const groups = aboutGroups(own);
-  const readers = souls.filter(s => s.share_global).length;
+  // An app whose access moved to a companion holds no key any more, so it is not one of the readers.
+  const apps = everyone.filter(s => !souls.includes(s) && agents.some(a => a.id === s.id && !!a.active_token_count));
+  const readers = [...souls, ...apps].filter(s => s.share_global).length;
 
   const add = async () => {
     const saved = await act.run(() => api.post<{ id: string }>("/memories",
@@ -104,6 +106,8 @@ export default function About() {
         <Block title="谁能看到" hint="打开后，TA 从下一次聊天起就知道这些。随时可以收回。">
           {souls.length ? <ul className="readers">{souls.map(s => <Reader key={s.id} soul={s} me={me} refresh={refresh}/>)}</ul>
             : <p className="empty-line">还没有伙伴。<button className="text-link" onClick={() => go("new-soul")}>新建一个<ChevronRight/></button></p>}
+          {apps.length > 0 && <><h3 className="reader-apps">没带伙伴的应用</h3>
+            <ul className="readers">{apps.map(s => <Reader key={s.id} soul={s} me={me} refresh={refresh} app/>)}</ul></>}
         </Block>
         {me && <Accounts mine person={me.id} name={me.name} accounts={me.accounts} changed={refresh}/>}
         <a className="text-link" href="#/memories">管理全部记忆<ChevronRight/></a>

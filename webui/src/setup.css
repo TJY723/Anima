@@ -63,6 +63,9 @@
 .start-tip { margin-top: 10px; }
 .start-tip svg { display: inline; }
 .start-tip button { display: inline; }
+.start-carry { display: grid; gap: 7px; }
+.start-carry label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--foreground); }
+.start-carry label small { flex-basis: 100%; padding-left: 21px; }
 .start-actions { gap: 12px; margin-top: 30px; }
 .anima-start .start-next {
   flex: 1; background: var(--fill); color: var(--fill-foreground); height: 49px;
@@ -91,7 +94,7 @@
 @media (max-width: 490px) {
   .start-apps > div { flex-wrap: wrap; }
   .start-choices { width: 100%; justify-content: stretch; }
-  .start-choices button { flex: 1; min-height: 37px; }
+  .start-choices button { flex: 1; min-height: 37px; justify-content: center; text-align: center; }
 }
 .start-capsule, .start-link { margin-top: 15px; }
 .anima-start .start-prompt { margin-top: 10px; line-height: 1.65; text-align: left; padding: 12px; border-radius: 6px; background: var(--wash); }

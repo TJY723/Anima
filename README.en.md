@@ -29,7 +29,7 @@ The optional `Anima-Preview-x64.exe` runs a separate trial profile. Try a privat
 The Windows x64 installer bundles its own runtime. It runs as the current user on Windows 10 or 11 with .NET Framework 4.8. The installer is unsigned. Check the release source and corresponding SHA-256 before running it.
 
 1. Open Anima. Keep the default name, then save a sentence under **关于我** (About me), such as “Please show me an example before explaining the theory.”
-2. Choose a trusted local client such as Codex or Claude Code. Select **连接并共享** to connect it and grant read access to About me. **仅连接** leaves that permission off. Both choices write client configuration and keep an adjacent backup of an existing file.
+2. Choose a trusted local client such as Codex or Claude Code. Select **带 TA 过去** to bring your companion there with its personality and memories. Tick **也能读「关于我」** to let it read About me as well. This writes client configuration and keeps an adjacent backup of an existing file.
 3. Restart the client and open a new conversation. Ask it to **call Anima's `recall_memory` and report the learning preferences it actually found**. The last setup screen distinguishes configuration, connection and retrieval.
 
 For browser chat, review a selection under **在 ChatGPT 等网页使用** and paste the text yourself. This creates a one-time copy. Manual entry and local search require no model key.

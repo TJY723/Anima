@@ -4,9 +4,9 @@ import { useApp } from "../store";
 
 /* What the owner chose for a companion, found by id or by name. Others keep the look of their name. */
 export function useLook() {
-  const { souls } = useApp();
+  const { everyone } = useApp();
   return (name: string, id?: string): Look =>
-    lookOf((id ? souls.find(s => s.id === id) : souls.find(s => s.name === name)) ?? { name });
+    lookOf((id ? everyone.find(s => s.id === id) : everyone.find(s => s.name === name)) ?? { name });
 }
 
 /* The one mark of a companion or an app, the same on every page: their picture, or the first character of the name. */

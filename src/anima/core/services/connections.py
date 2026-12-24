@@ -26,6 +26,27 @@ def first_steps(core: "Anima", soul: str) -> dict[str, bool]:
     return {"model": core.gateway.is_configured("chat") or core.gateway.is_configured("extraction"), **{k: bool(row[k]) for k in ("voice", "chat", "date", "place")}}
 
 
+def bring_along(core: "Anima", vessel: str, soul: str) -> int:
+    """Hand what an app kept for itself to the companion moving in. The originals stay behind as history only."""
+    home = core.db.query_one("SELECT character_namespace_id AS id FROM characters WHERE id=?", (soul,))
+    own = core.db.query_one("SELECT namespace_id AS id FROM agents WHERE slug=?", (vessel,))
+    if not home or not own:
+        return 0
+    with core.db.tx():
+        rows = core.db.query("SELECT * FROM memories WHERE namespace_id=? AND deleted_at IS NULL AND locked=0"
+                             " AND temporal<>'expired' AND realm='reality' ORDER BY created_at", (own["id"],))
+        for m in rows:
+            core.memories.add(core.owner_id, home["id"], m["content"], kind=m["kind"], temporal=m["temporal"],
+                              epistemic=m["epistemic"], importance=m["importance"], occurred_at=m["occurred_at"],
+                              valid_from=m["valid_from"], valid_to=m["valid_to"], pinned=bool(m["pinned"]),
+                              reason="随伙伴一起带来")
+            core.memories.update(core.owner_id, m["id"], {"temporal": "expired", "pinned": False},
+                                 revision=m["revision"], reason="已交给伙伴，原版本仅保留在历史中")
+    for ns in (own["id"], home["id"]):
+        core.digests.refresh_for_namespace(ns, use_llm=False)
+    return len(rows)
+
+
 def _sum_up(links: list[dict[str, Any]]) -> dict[str, Any]:
     def state(link: dict[str, Any]) -> str:
         if link["state"] != "paired":

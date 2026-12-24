@@ -31,6 +31,7 @@ import { useApp } from "../store";
 import { Callout, Empty, ErrorNote, H2, Page, useAction } from "../bits";
 import { SoulAvatar } from "../components/SoulAvatar";
 import { Segmented } from "../motion";
+import { travellerOf, whoGoes } from "../lib/companions";
 import { isBot, type Place } from "../lib/connections";
 import { ConnectionCards } from "./ConnectionCards";
 import { AGENT_CATEGORY, fmtRel } from "../labels";
@@ -39,7 +40,7 @@ type Mode = "local" | "server";
 type ConnectTab = "apps" | "chat" | "advanced";
 
 export default function Connect() {
-  const { agents, chars, reload, go, overview, route } = useApp();
+  const { agents, chars, currentSoul, souls, mems, reload, go, overview, route } = useApp();
   const initialTab: ConnectTab =
     route.page === "vessels" && route.astrbot
       ? "chat"
@@ -56,6 +57,7 @@ export default function Connect() {
   const [sharing, setSharing] = useState<Record<string, boolean>>({});
   // Who each app speaks as, and whether its own instruction file tells it to use the memory.
   const [identity, setIdentity] = useState<Record<string, string>>({});
+  const [leaving, setLeaving] = useState<Record<string, boolean>>({});
   const [unguided, setUnguided] = useState<Record<string, boolean>>({});
   const [changing, setChanging] = useState("");
 
@@ -112,26 +114,30 @@ export default function Connect() {
     else reveal("apps", "vessel-antigravity");
   };
 
-  const identityOf = (v: DetectedVessel) => identity[v.id] ?? v.soul?.id ?? "";
+  const traveller = travellerOf(currentSoul, chars);
+  const identityOf = (v: DetectedVessel) => whoGoes(v, identity, traveller);
+  // What the app wrote down while nobody was there. It can go along to the companion moving in.
+  const keptBy = (v: DetectedVessel) => {
+    const own = agents.find(a => a.id === v.agent_id)?.namespace_id;
+    return own ? mems.filter(m => m.namespace_id === own && !m.locked && m.temporal !== "expired" && m.realm === "reality") : [];
+  };
   const infuseVessel = async (v: DetectedVessel) => {
     if (v.id === "astrbot" && !window.confirm("通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请使用「聊天与网页」里的「QQ 和微信」。确认仅供本人使用，并继续配置 MCP？")) return;
     setInfusingId(v.id);
+    const who = chars.find(c => c.id === identityOf(v));
     const res = await act.run(() =>
       api.post<InfuseResult>(`/vessels/${v.id}/infuse`, {
         server_url: location.origin,
-        ...(identityOf(v) ? { soul_id: identityOf(v) } : { share_global: sharing[v.id] ?? false }),
+        ...(who ? { soul_id: who.id, bring: !leaving[v.id] } : { share_global: sharing[v.id] ?? false }),
         guide: !!v.guide_path && !unguided[v.id],
       }),
     );
+    if (res && who && sharing[v.id]) await act.run(() => api.patch("/souls/" + who.id, { share_global: true }));
     setInfusingId(null);
     if (res) {
       setChanging("");
       if (res.guide_note) toast.warning("已连接，但没能写入使用说明：" + res.guide_note);
-      toast(
-        res.backup_path
-          ? `已配置 ${v.name}，原文件已备份。请重新打开应用。`
-          : `已向 ${v.name} 写入连接配置，重新打开应用即可生效`,
-      );
+      toast(`${who ? `「${who.name}」可以去 ${v.name} 了` : `${v.name} 已连接`}。重新打开 ${v.name} 后生效${res.backup_path ? "，原来的配置已备份" : ""}`);
       await Promise.all([loadVessels(), reload()]);
     }
   };
@@ -384,10 +390,10 @@ export default function Connect() {
                             <span className="w-full text-[12.5px] font-medium text-primary">
                               <span className="flex items-center gap-1"><Check className="size-3.5" />{connectionState(live?.clients[v.id])}</span>
                               <span className="mt-0.5 block font-normal text-muted-foreground">
-                                {v.soul ? v.soul.name + "住在这里" : "用自己的记忆"}{v.guide_path && (v.guided ? " · 会主动使用" : " · 要你提醒才用")}
+                                {v.soul ? v.soul.name + "住在这里" : v.id === "astrbot" ? "用自己的记忆" : "没带伙伴，只用记忆"}{v.guide_path && (v.guided ? " · 会主动使用" : " · 要你提醒才用")}
                               </span>
                             </span>
-                            {v.id !== "astrbot" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setChanging(v.id)}>更改</Button>}
+                            {v.id !== "astrbot" && <Button size="sm" variant={v.soul ? "ghost" : "default"} disabled={busy} onClick={() => setChanging(v.id)}>{v.soul ? "更改" : "带伙伴过来"}</Button>}
                             <Button
                               size="sm"
                               variant="ghost"
@@ -399,30 +405,40 @@ export default function Connect() {
                             </Button>
                           </>
                         ) : v.can_infuse && v.connection !== "custom" ? (
+                          v.id !== "astrbot" && !chars.length && identity[v.id] === undefined ?
                           <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
-                            {v.id !== "astrbot" && chars.length > 0 && <label className="grid gap-1.5">谁住进去
-                              <select aria-label={"谁住进 " + v.name} value={identityOf(v)}
+                            <p className="leading-relaxed">先有一个伙伴，再带 TA 去 {v.name}。换到哪个应用，TA 都是同一个。</p>
+                            <Button size="sm" onClick={() => go("new-soul")}><Plus className="size-3.5"/>新建伙伴</Button>
+                            <button type="button" className="text-link" onClick={() => setIdentity({ ...identity, [v.id]: "" })}>先不带伙伴，只用记忆</button>
+                          </div>
+                          : <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
+                            {v.id !== "astrbot" && chars.length > 0 && <label className="grid gap-1.5">带谁过去
+                              <select aria-label={"带谁去 " + v.name} value={identityOf(v)}
                                 className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[13.5px] text-foreground"
                                 onChange={e => setIdentity({ ...identity, [v.id]: e.target.value })}>
-                                <option value="">它自己，单独一份记忆</option>
                                 {chars.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                <option value="">不带伙伴，只用记忆</option>
                               </select>
                             </label>}
-                            {identityOf(v) ? <p className="leading-relaxed">{`${v.name} 会以${chars.find(c => c.id === identityOf(v))?.name}的身份说话，能读到 TA 的性格、和你的相处与聊天记录，内容会经过 ${v.name} 使用的模型。`}</p>
-                            : <label className="flex items-center gap-2">
+                            {identityOf(v) && <p className="leading-relaxed">{`在 ${v.name} 里和你说话的就是${chars.find(c => c.id === identityOf(v))?.name}，带着 TA 的性格和你们的记忆。这些内容会经过 ${v.name} 使用的模型。`}</p>}
+                            {!souls.find(s => s.id === identityOf(v))?.share_global && <label className="flex items-center gap-2">
                               <input type="checkbox" checked={sharing[v.id] ?? false}
                                 onChange={e => setSharing({ ...sharing, [v.id]: e.target.checked })}/>
-                              可以读取「关于我」
+                              {identityOf(v) ? "TA 也能读「关于我」" : "可以读取「关于我」"}
+                            </label>}
+                            {identityOf(v) && keptBy(v).length > 0 && <label className="flex items-center gap-2">
+                              <input type="checkbox" checked={!leaving[v.id]} onChange={e => setLeaving({ ...leaving, [v.id]: !e.target.checked })}/>
+                              {v.name} 记过的 {keptBy(v).length} 条也交给 TA
                             </label>}
                             {v.guide_path && <label className="flex items-start gap-2" title={v.guide_path}>
                               <input type="checkbox" className="mt-0.5" checked={!unguided[v.id]}
                                 onChange={e => setUnguided({ ...unguided, [v.id]: !e.target.checked })}/>
-                              <span>让它主动使用记忆<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
+                              <span>{identityOf(v) ? "让 TA 主动想起你" : "让它主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
                             </label>}
                             <div className="flex gap-2">
                               {changing === v.id && <Button size="sm" variant="ghost" onClick={() => setChanging("")}>取消</Button>}
                               <Button size="sm" className="flex-1" disabled={busy} onClick={() => void infuseVessel(v)}>
-                                <Flame className="size-3.5" />{busy ? "正在连接…" : changing === v.id ? "保存并重新连接" : v.connection === "missing" ? "一键连接" : "重新授权"}
+                                <Flame className="size-3.5" />{busy ? "正在连接…" : v.connection === "missing" || changing === v.id ? identityOf(v) ? "带 TA 过去" : "只连接记忆" : "重新授权"}
                               </Button>
                             </div>
                           </div>

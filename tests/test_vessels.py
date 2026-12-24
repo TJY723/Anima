@@ -207,6 +207,37 @@ def test_connect_as_a_companion_with_a_removable_guide(tmp_path: Path):
         assert broken["infused"] and broken["guide_note"] and "半段" in agents.read_text(encoding="utf-8")
 
 
+def test_a_companion_moving_in_takes_what_the_app_wrote_down(tmp_path: Path):
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    core = Anima.open(tmp_path / "data")
+    core.vessels = _make_vessels(core, home)
+    try:
+        url = "http://127.0.0.1:8730"
+        client = owner_client(core, base_url=url)
+        client.headers["X-Anima-Client"] = "webui"
+        core.vessels.infuse("codex")
+        app = core.agents.list()[0]
+        note = core.memories.add(core.owner_id, app["namespace_id"], "喜欢先看结论", pinned=True)
+        kept = core.memories.add(core.owner_id, app["namespace_id"], "锁住的一条")
+        core.memories.set_locked(core.owner_id, kept, True)
+        soul = core.characters.create("潮汐", persona={})
+        other = core.characters.create("远山", persona={})
+        done = client.post("/api/vessels/codex/infuse", json={"server_url": url, "soul_id": soul, "bring": True})
+        assert done.status_code == 200, done.text
+        assert done.json()["brought"] == 1 and done.json()["soul"]["name"] == "潮汐"
+        mine = core.memories.list(core.owner_id, core.characters.get(soul)["character_namespace_id"])
+        assert [(m["content"], bool(m["pinned"])) for m in mine] == [("喜欢先看结论", True)]
+        assert core.memories.get(core.owner_id, note)["temporal"] == "expired"
+        assert core.memories.get(core.owner_id, kept)["temporal"] != "expired"
+        # Nothing is copied twice, and a companion that never moved in receives nothing.
+        again = client.post("/api/vessels/codex/infuse", json={"server_url": url, "soul_id": soul, "bring": True}).json()
+        assert again["brought"] == 0
+        assert not core.memories.list(core.owner_id, core.characters.get(other)["character_namespace_id"])
+    finally:
+        core.close()
+
+
 def test_companion_identity_over_mcp(tmp_path: Path):
     from anima.mcp_server import McpDispatcher
 

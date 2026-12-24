@@ -1,12 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 332 62" width="332" height="62" role="img" aria-label="下载 Anima · Windows x64">
-  <defs>
-    <linearGradient id="blue">
-      <stop stop-color="#203b6d"/><stop offset="1" stop-color="#5754a0"/>
-    </linearGradient>
-  </defs>
-  <rect x="1" y="1" width="330" height="60" rx="15" fill="url(#blue)" stroke="#8fa4d4"/>
-  <path fill="#ecf3ff" d="M24 20l10-1v11H24zm12-1.3L49 17v13H36zM24 32h10v11l-10-1zm12 0h13v13l-13-1.7z"/>
+  <rect width="332" height="62" rx="14" fill="#17527a"/>
+  <path fill="#fff" d="M24 20l10-1v11H24zm12-1.3L49 17v13H36zM24 32h10v11l-10-1zm12 0h13v13l-13-1.7z"/>
   <text x="65" y="38" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="18" font-weight="600" fill="#fff">下载 Windows 版</text>
-  <text x="228" y="37" font-family="Segoe UI,sans-serif" font-size="16" fill="#e1e4ff">x64</text>
+  <text x="228" y="37" font-family="Segoe UI,sans-serif" font-size="16" fill="#d3e7f5">x64</text>
   <path d="M295 19v16m-7-6 7 7 7-7m-17 9v4h20v-4" stroke="#fff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

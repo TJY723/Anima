@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Lightbulb } from "lucide-react";
+import { Lightbulb } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,7 +10,7 @@ import "./speaking.css";
 
 /* What the owner asks of one model, whoever speaks through it. */
 export function ModelNotes({ models, changed }: { models: ModelNote[]; changed: (next: ModelNote[]) => void }) {
-  if (!models.length) return <p className="empty-line">还没有设置模型。<a className="text-link" href="#/settings">去设置<ChevronRight/></a></p>;
+  if (!models.length) return <p className="empty-line">接上模型以后，可以在这里叮嘱它。</p>;
   const [first, ...rest] = models;
   return <>
     <Note key={first.model} entry={first} changed={changed}/>

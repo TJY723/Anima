@@ -2,7 +2,9 @@
 
 import base64
 import json
+import threading
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -10,6 +12,7 @@ import pytest
 from access_helpers import owner_client
 from anima import Anima
 from anima.core.errors import NotFound, PolicyViolation
+from anima.core.services import vault as vault_store
 
 PIXEL = ("data:image/png;base64,"
          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
@@ -100,6 +103,26 @@ def test_a_portrait_replaces_the_last_one_for_good(core):
     assert not vault(core) and not core.db.query("SELECT id FROM files")
     with pytest.raises(NotFound):
         core.portraits.read(cid)
+
+
+def test_a_picture_kept_again_while_the_old_one_goes_is_not_lost(core, monkeypatch):
+    old = vault_store.keep(core.db, core.data_dir, IMAGE, "image/png")
+    fresh, helper, unlink = [], [], Path.unlink
+
+    def slowly(path, *args, **kw):
+        # Somebody hangs the same picture at the worst moment. They have to wait until it is really gone.
+        t = threading.Thread(target=lambda: fresh.append(vault_store.keep(core.db, core.data_dir, IMAGE, "image/png")))
+        helper.append(t)
+        t.start()
+        t.join(.3)
+        assert t.is_alive()
+        unlink(path, *args, **kw)
+
+    monkeypatch.setattr(Path, "unlink", slowly)
+    vault_store.forget(core.db, core.data_dir, old)
+    helper[0].join(5)
+    assert fresh and fresh[0] != old
+    assert vault_store.read(core.db, core.data_dir, fresh[0]) == (IMAGE, "image/png")
 
 
 def test_a_portrait_never_removes_a_document_with_the_same_bytes(core):

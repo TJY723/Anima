@@ -1,4 +1,5 @@
 .model-connect { display: grid; gap: 12px; }
+.model-connect + p { margin-top: 10px; }
 .model-connect .model-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
 .model-connect .model-cards button { display: grid; align-content: start; justify-items: start; gap: 3px; padding: 11px 13px; border-radius: 11px; text-align: left; color: var(--foreground); font-weight: 400; border: 1px solid var(--border); background: var(--card); }
 .model-connect .model-cards button:hover:not(:disabled) { border-color: var(--ring); color: var(--foreground); }

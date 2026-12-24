@@ -32,6 +32,26 @@ def client(a, **kw):
 
 # ---------- a model is kept only when it answers
 
+def test_google_is_asked_by_the_plain_model_name(tmp_path):
+    preset = next(p for p in PROVIDER_PRESETS if p["id"] == "gemini")
+    sent = []
+
+    def answer(req):
+        assert str(req.url).startswith("https://generativelanguage.googleapis.com/v1beta/openai/")
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "models/imagen-9"}, {"id": "models/gemini-3.9-flash"}]})
+        sent.append(json.loads(req.content))
+        # The suggested name may be gone one day. Then one from the list has to do.
+        return httpx.Response(404 if sent[-1]["model"] == preset["suggested_model"] else 200,
+                              json={"choices": [{"message": {"content": "在"}}]})
+
+    with library(tmp_path, answer) as a:
+        made = a.gateway.connect(preset["name"], preset["kind"], preset["base_url"], api_key="k", model=preset["suggested_model"])
+    assert made["model"] == "gemini-3.9-flash" and made["models"] == ["imagen-9", "gemini-3.9-flash"]
+    assert [s["model"] for s in sent] == [preset["suggested_model"], "gemini-3.9-flash"]
+    assert all(s["reasoning_effort"] == "low" for s in sent)
+
+
 def test_a_working_key_is_tried_before_it_is_kept(tmp_path):
     sent = []
 

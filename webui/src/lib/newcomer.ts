@@ -13,7 +13,7 @@ export const KINDS: Kind[] = [
     { label: "循循善问", personality: "好奇、有耐心，喜欢用问题帮人把事情想清楚", speaking_style: "一次只问一个问题，不急着给答案", first_mes: "想聊哪件事？先告诉我，你现在最拿不准的是哪一点。" },
     { label: "脑洞很大", personality: "想象力丰富，擅长把不相干的东西连在一起", speaking_style: "爱打比方，先抛几个点子再收拢", first_mes: "给我一个词，我们看看能想到多远。" },
   ] },
-  { key: "notes", preset: "memory_only", title: "极简记忆助手", line: "只管记住偏好、备忘和资料，不闲聊", tempers: [] },
+  { key: "notes", preset: "memory_only", title: "极简记忆", line: "只管记住偏好、备忘和资料，不闲聊", tempers: [] },
   { key: "pro", preset: "pro_assistant", title: "专业助手", line: "记住工作习惯和长期目标，帮你推进正事", tempers: [] },
 ];
 

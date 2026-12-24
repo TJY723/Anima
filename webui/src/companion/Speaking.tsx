@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, MessageCircle, Plus, RotateCcw, ScanText, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,18 +12,22 @@ import {
   ACTIONS, EMOJI, HEATS, INITIATIVES, LENGTHS, LIMITS, MARKS, MENDS, RATES, TONES, addWords, same, spokenLine, toggled,
   type Draft, type Heard, type Manner, type MannerPage, type Spoken,
 } from "../lib/manner";
+import { useGlide } from "../feel";
 import { zone } from "../lib/time";
 import type { Relationship } from "../pages/RelationshipPanel";
 import { useApp } from "../store";
-import { ModelNotes } from "./ModelNotes";
 import { DrawingBlock } from "./DrawingBlock";
 import { VoiceBlock } from "./VoiceBlock";
+import "./home.css";
 import "./speaking.css";
 
 type Loaded = { page: MannerPage; bond: Relationship; heard: Heard; start: Draft };
 
 /* What was changed but not saved stays while other pages are visited. It is gone once the window is locked or closed. */
 const drafts = new Map<string, Draft>();
+/* Three short pages instead of one long one. What is not saved yet stays while you change between them. */
+const PARTS = [["tone", "语气"], ["voice", "声音和画图"], ["fine", "细调"]] as const;
+type Part = typeof PARTS[number][0];
 addEventListener("anima-lock", () => drafts.clear());
 
 function Pick<K extends string>({ label, hint, choices, value, set }: { label: string; hint?: string; choices: [K, string][]; value: K; set: (key: K) => void }) {
@@ -63,6 +67,9 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
   const { overview, reload } = useApp();
   const act = useAction();
   const { run } = act;
+  const [part, turn] = useState<Part>("tone");
+  const bar = useRef<HTMLDivElement>(null);
+  useGlide("say/" + soul.id, bar, part, "::after");
   const [state, setState] = useState<Loaded>();
   const [draft, setDraft] = useState<Draft | undefined>(() => drafts.get(soul.id));
   const path = "/souls/" + soul.id + "/manner", bond = "/people/" + overview.owner_id + "/relationships/" + soul.id;
@@ -116,6 +123,10 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
 
   return <div className="split say">
     <div>
+      <div ref={bar} className="time-views say-parts" role="group" aria-label="调整哪一部分">
+        {PARTS.map(([key, label]) => <button key={key} type="button" aria-pressed={part === key} onClick={() => turn(key)}>{label}</button>)}
+      </div>
+      {part === "tone" && <>
       <Block title="平时的样子" hint="只写你在意的，其余随 TA。你当下说的要求总是优先。">
         {own && <label className="field say-style">说话方式
           <Textarea aria-label="说话方式" rows={2} maxLength={320} value={now.style} placeholder="例如，句子短，先说结论，偶尔开个冷玩笑" onChange={e => change({ style: e.target.value })}/></label>}
@@ -128,10 +139,6 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
         <Pick label="长短" choices={LENGTHS} value={m.length} set={length => set({ length })}/>
         <Pick label="发挥" hint="越跳脱越出人意料，也越容易跑题" choices={HEATS} value={m.heat} set={heat => set({ heat })}/>
       </Block>
-
-      <VoiceBlock soul={soul}/>
-
-      <DrawingBlock soul={soul}/>
 
       <Block title="口头禅" hint="TA 会轮着用，刚说过的不会马上再说。难过或正经的时候会自动收起。">
         <Words label="口头禅" words={m.phrases} other={m.avoid} max={LIMITS.phrases} placeholder="例如 慢慢来、我猜你也这么想"
@@ -163,7 +170,11 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
           <button key={key} type="button" aria-pressed={m.mend === key} onClick={() => set({ mend: key })}><strong>{title}</strong><span>{text}</span></button>)}</div>
         <p className="part-hint say-scope">清理和改口只在 Anima 的对话里做。QQ 等应用自己生成回复，Anima 只把要求带过去。</p>
       </Block>
+      </>}
 
+      {part === "voice" && <><VoiceBlock soul={soul}/><DrawingBlock soul={soul}/></>}
+
+      {part === "fine" && <>
       <Block title="示例对话" hint="几句像 TA 的话，比形容词管用。只学语气，只在和你私聊时用。"
         action={pairs.length < LIMITS.examples && <Button type="button" size="sm" variant="ghost" onClick={() => set({ examples: [...pairs, { you: "", ta: "" }] })}><Plus/>加一段</Button>}>
         {pairs.map((e, i) => {
@@ -185,15 +196,13 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
         <label className="field say-group">在群里换个样子<Input maxLength={200} value={m.in_group} placeholder="例如，少说一点，别人没问就不插话" onChange={e => set({ in_group: e.target.value })}/></label>
       </Block>
 
-      <Block title="给模型的话" hint="每个模型的毛病不一样。写在这里的话跟着模型走，换了模型就换一套，所有伙伴共用。">
-        <ModelNotes models={page.models} changed={models => setState({ ...state, page: { ...page, models } })}/>
-      </Block>
-
       <Block title="TA 从你身上学到的" hint="来自最近的私聊。看错了可以单独停用。">
         {state.bond.signals.map(s => <label className="switch-line" key={s.id}><span>{s.label}<small>{s.local_only ? "只给你看，不会发给模型" : s.response || s.meaning}</small></span>
           <Switch aria-label={s.label} checked={!s.muted} disabled={act.busy} onCheckedChange={on => void mute(s.id, !on)}/></label>)}
         {!state.bond.signals.length && <p className="empty-line">{state.bond.paused ? "已暂停学习。" : "先聊几次，反复提起的偏好会出现在这里。"}</p>}
       </Block>
+      <p className="part-hint">想叮嘱某个模型，让所有伙伴都照做，去「AI 模型」里写。<a className="text-link" href="#/settings">去写<ChevronRight/></a></p>
+      </>}
     </div>
 
     <aside>

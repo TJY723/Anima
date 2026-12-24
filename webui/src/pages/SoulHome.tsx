@@ -202,11 +202,11 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
           {still ? <Play/> : <Pause/>}
         </button>}
       </div>}
-      {profile && <Knock soul={profile} at={home}/>}
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
-      {profile && <OwnTime soul={profile} at={home}/>}
+      {profile && <Knock soul={profile} at={home}/>}
     </section>
     {profile && <SharedTime soul={profile} at={home}>
+      <OwnTime soul={profile} at={home}/>
       <Block tile="rose" title="TA 眼中的你" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>
         <dl className="bond-rows">
           {showBond && <div><dt>距离</dt><dd>{closeness}，{trust}{!data.messages && !f.locked && <small>初始设定，还没有相处记录</small>}</dd></div>}

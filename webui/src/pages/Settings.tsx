@@ -205,14 +205,14 @@ export default function Settings({ section }: { section?: SettingsSection }) {
           {role("chat", "对话", "不填时使用整理记忆的模型。")}
           <details className="more" open={!!(cfg.roles.speech || cfg.roles.hearing) || undefined}>
             <summary>让 TA 出声、听你说话（可选）</summary>
-            {role("speech", "云端的声音", "把 TA 的话读出来。选好以后，到伙伴的「说话」页挑声音。硅基流动填 FunAudioLLM/CosyVoice2-0.5B，智谱填 glm-tts。", true, "FunAudioLLM/CosyVoice2-0.5B")}
+            {role("speech", "云端的声音", "把 TA 的话读出来。选好以后，到伙伴的「说话 → 声音和画图」挑声音。硅基流动填 FunAudioLLM/CosyVoice2-0.5B，智谱填 glm-tts。", true, "FunAudioLLM/CosyVoice2-0.5B")}
             {role("hearing", "听写", "在对话框里用说的。硅基流动填 FunAudioLLM/SenseVoiceSmall，智谱填 glm-asr-2512。", true, "FunAudioLLM/SenseVoiceSmall")}
             <p className="part-hint">声音服务按字数或时长收费，不计入每天的 Token 上限，请在服务商那里设置限额。不接也可以用电脑自带的声音。</p>
           </details>
           <details className="more" open={!!(cfg.roles.vision || cfg.roles.drawing) || undefined}>
             <summary>让 TA 看图、画图（可选）</summary>
             {role("vision", "看图", "看懂你在对话里发的图片，写成一句描述。智谱填 glm-4.6v-flash（免费），本机 Ollama 填会看图的模型。", true, "glm-4.6v-flash", true)}
-            {role("drawing", "画图", "选好以后，到伙伴的「说话」页打开画图。智谱填 cogview-3-flash（免费），硅基流动填 Kwai-Kolors/Kolors。", true, "cogview-3-flash")}
+            {role("drawing", "画图", "选好以后，到伙伴的「说话 → 声音和画图」打开。智谱填 cogview-3-flash（免费），硅基流动填 Kwai-Kolors/Kolors。", true, "cogview-3-flash")}
             <p className="part-hint">看图计入每天的 Token 上限。画图按张收费，每个伙伴一天能画几张由你定。免费模型和价格以服务商当前的说明为准。</p>
           </details>
           <details className="more" open={!!(cfg.roles.embedding || cfg.roles.rerank) || undefined}>
@@ -468,7 +468,7 @@ function RoleRow({
             )}
             {!hideTemp && (
               <label className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                随机度
+                <span title="数字越大，回答越出人意料，也越容易跑题。整理记忆建议 0.2">发挥</span>
                 <Input
                   type="number"
                   step="0.1"
@@ -476,7 +476,7 @@ function RoleRow({
                   max="2"
                   value={temp}
                   onChange={(e) => setTemp(e.target.value)}
-                  className="w-[72px]"
+                  className="w-[72px]" aria-label={title + "的发挥程度，0 到 2"}
                 />
               </label>
             )}

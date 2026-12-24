@@ -279,7 +279,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
             </Button>
           </div>
         </> : <div>
-          <p className={tips}>需要一个角色来保存与你的相处印象。创建时选择「完整灵魂」。</p>
+          <p className={tips}>需要一个角色来保存与你的相处印象。创建时选「情感陪伴」或「思考搭子」。</p>
           <Button className="mt-3" onClick={() => go("new-soul")}><Plus/>新建灵魂</Button>
         </div>)}
         {step === 2 && <>

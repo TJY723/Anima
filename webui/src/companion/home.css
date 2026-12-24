@@ -89,7 +89,14 @@
 .remember-kinds span { grid-column: 1 / -1; font-size: 13px; color: var(--muted-foreground); }
 
 @media (max-width: 1080px) { .home-split { gap: 0 40px; } }
-@media (max-width: 860px) { .home-split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) {
+  /* In one column the day of today comes first, then the shared time, then what stays. */
+  .home-split { grid-template-columns: minmax(0, 1fr); }
+  .home-split > aside { display: contents; }
+  .home-split > aside > * { order: 2; }
+  .home-split > .time { order: 1; }
+  .home-split > aside > .own-day { order: 0; margin-bottom: 30px; }
+}
 @media (max-width: 560px) {
   .time-item { --at: 60px; grid-template-columns: 48px minmax(0, 1fr); gap: 0 26px; padding-right: 0; }
   .raw { padding-left: 12px; }

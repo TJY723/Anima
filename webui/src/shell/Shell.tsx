@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Check, CircleArrowUp, Ellipsis, Feather, LockKeyhole, MessagesSquare, Moon, Plus, Search, Settings2, Sun } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -49,6 +49,8 @@ function Menu({ done }: { done?: () => void }) {
   const [unfolded, unfold] = useState(false);
   const open = unfolded || more.some(here);
   const nav = useRef<HTMLElement>(null);
+  // What was just unfolded should be in sight, also on a short window.
+  useEffect(() => { if (unfolded) nav.current?.scrollTo({ top: nav.current.scrollHeight }); }, [unfolded]);
   useGlide(done ? "sheet" : "side", nav, route.page + "/" + currentSoul?.id + "/" + inside, "::before");
   const conflicts = overview.stats.conflict_candidates ?? 0;
   const visit = (path: string) => { done?.(); go(path); };
@@ -75,7 +77,7 @@ function Menu({ done }: { done?: () => void }) {
       </button>
       <button className="side-add" onClick={() => { done?.(); setCreating(true); }}><Feather/>记一件事</button>
     </div>
-    <nav ref={nav} aria-label="主导航" className="side-nav">
+    <nav ref={nav} aria-label="主导航" className="side-nav scroll-thin">
       {lead === "souls" ? <>{companions}<h2>我的</h2>{main.map(line)}</> : <><h2>工作台</h2>{main.map(line)}{companions}</>}
       {more.length > 0 && <>
         <button className="side-more" aria-expanded={open} onClick={() => unfold(!open)}>

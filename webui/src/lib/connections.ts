@@ -11,7 +11,7 @@ export const PLACES: Record<Place, { name: string; way: string; once?: string }>
   qq: { name: "QQ", way: "经过 AstrBot 连接，每一轮对话都能自动读取和记录" },
   wechat: { name: "微信", way: "经过 AstrBot 连接，每一轮对话都能自动读取和记录" },
   deepseek: { name: "DeepSeek", way: "在 DeepSeek Harness 里每轮自动读写", once: "网页版只能带一份记忆过去" },
-  gemini: { name: "Gemini", way: "在 Antigravity 里随时能读，写入要等它主动记", once: "网页版只能带一份记忆过去" },
+  gemini: { name: "Gemini", way: "指谷歌的编程助手 Antigravity，它随时能读，写入要等它主动记", once: "Gemini 网页版只能带一份记忆过去" },
 };
 
 /* What the card says first. It never claims more than what was really seen. */

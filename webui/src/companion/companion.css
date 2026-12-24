@@ -16,33 +16,34 @@
 .leaf:has(.now-stage .soul-now) .frame-bar { border-color: color-mix(in srgb, var(--foreground) 9%, transparent); }
 .page-body:has(.now-stage .soul-now) { padding-top: 0; }
 .now-stage {
-  position: relative; margin: 0 0 44px;
+  position: relative; margin: 0 0 30px;
   --soul-light: hsl(var(--soul-hue) 70% 62%);
   --soul-ink: hsl(var(--soul-hue) 52% 28%);
 }
 .dark .now-stage { --soul-ink: hsl(var(--soul-hue) 62% 86%); }
-.now-stage .soul-now { min-height: 470px; padding: 34px 0 48px; gap: 36px; background: var(--well); box-shadow: 0 0 0 100vmax var(--well); clip-path: inset(0 -100vmax); color: var(--foreground); --vista: color-mix(in srgb, var(--tone) 70%, var(--well)); }
+.now-stage .soul-now { min-height: 340px; padding: 18px 0 26px; gap: 36px; background: var(--well); box-shadow: 0 0 0 100vmax var(--well); clip-path: inset(0 -100vmax); color: var(--foreground); --vista: color-mix(in srgb, var(--tone) 70%, var(--well)); }
 .dark .now-stage .soul-now { --vista: color-mix(in srgb, var(--night-tone) 58%, var(--soul-light)); }
-.now-stage .soul-now .portrait { width: 204px; }
+.now-stage .soul-now .portrait { width: 176px; }
 .now-stage .soul-now-text { width: auto; flex: 0 1 46%; }
 .now-stage .soul-aura { inset: 0; width: auto; transform: none; display: grid; align-items: end; mask-image: linear-gradient(90deg, transparent 28%, rgb(0 0 0 / .3) 44%, black 58%, black 90%, transparent); }
-.now-stage .soul-aura svg { width: 104%; margin-left: -2%; }
+.now-stage .soul-aura svg { width: 90%; margin-left: 12%; }
 .dark .soul-landscape { opacity: .62; }
 .soul-landscape { color: var(--vista); }
 .soul-kicker { font-size: 13px; letter-spacing: .06em; color: var(--muted-foreground); }
-.soul-reading h2 { margin: 6px 0 14px; font-size: clamp(52px, 5.8vw, 80px); font-weight: 500; line-height: 1.16; letter-spacing: .08em; color: color-mix(in oklab, var(--soul-ink) 72%, var(--foreground)); }
-.soul-reading p { max-width: 25em; font: 400 18px/1.85 var(--reading); text-wrap: pretty; }
+.soul-reading h2 { margin: 0 0 6px; font-size: clamp(44px, 4.5vw, 62px); font-weight: 500; line-height: 1.16; letter-spacing: .08em; color: color-mix(in oklab, var(--soul-ink) 72%, var(--foreground)); }
+.soul-reading p { max-width: 25em; font: 400 17px/1.75 var(--reading); text-wrap: pretty; }
 .soul-reading .soul-other { font-size: 15px; color: var(--muted-foreground); }
-.soul-arc { display: flex; flex-wrap: wrap; align-items: center; margin: 14px 0 0 -7px; }
+.soul-arc { display: flex; flex-wrap: wrap; align-items: center; margin: 8px 0 0 -7px; }
 .soul-arc li { display: flex; align-items: center; }
 .soul-arc li + li::before { content: ""; width: 14px; height: 1px; background: var(--input); }
 .soul-arc button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 7px; border-radius: 6px; font-size: 13.5px; color: var(--muted-foreground); }
 .soul-arc button:hover { background: var(--hover); }
 .soul-arc button::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--step-hue) 46% 56%); }
 .soul-arc [aria-current] button { font-weight: 600; color: var(--soul-ink); }
-.soul-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.soul-facts { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 16px; font-size: 13.5px; color: var(--muted-foreground); }
-.plain-greeting { margin-bottom: 40px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
+.soul-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.soul-facts { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 12px; font-size: 13.5px; color: var(--muted-foreground); }
+.plain-greeting { padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+:is(.plain-greeting, .first-steps):has(+ .home-split) { margin-bottom: 30px; }
 .plain-greeting .soul-links { margin-top: 0; }
 .bond-rows > div { display: grid; grid-template-columns: 48px minmax(0, 1fr) 34px; gap: 6px; align-items: baseline; padding: 9px 0; line-height: 1.7; }
 .bond-rows dd { text-wrap: balance; }

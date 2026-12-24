@@ -64,13 +64,16 @@ PROVIDER_PRESETS: list[dict[str, str]] = [
      "key_url": "https://platform.minimax.cn/user-center/basic-information/interface-key", "note": "按用量付费"},
     {"id": "openai", "name": "OpenAI", "kind": "openai_compatible", "base_url": "https://api.openai.com/v1",
      "suggested_model": "gpt-6-luna", "key_url": "https://platform.openai.com/api-keys", "note": "按用量付费"},
+    {"id": "gemini", "name": "Google Gemini", "kind": "openai_compatible",
+     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "suggested_model": "gemini-3.8-flash",
+     "key_url": "https://aistudio.google.com/apikey", "note": "有免费额度，免费时谷歌会用内容改进产品"},
     {"id": "openrouter", "name": "OpenRouter", "kind": "openai_compatible", "base_url": "https://openrouter.ai/api/v1",
      "suggested_model": "deepseek/deepseek-v4.1-flash", "key_url": "https://openrouter.ai/settings/keys",
      "note": "一个密钥用多家模型"},
     {"id": "lmstudio", "name": "LM Studio（本机）", "kind": "openai_compatible", "base_url": "http://127.0.0.1:1234/v1",
      "suggested_model": "local-model", "key_url": "", "note": "不用密钥，内容不离开电脑"},
 ]
-_NOT_FOR_TALK = re.compile(r"embed|bge|rerank|tts|asr|speech|voice|audio|whisper|image|draw|video|ocr|moderation|cogview|cosy",
+_NOT_FOR_TALK = re.compile(r"embed|bge|rerank|tts|asr|speech|voice|audio|whisper|image|draw|video|ocr|moderation|cogview|cosy|imagen|veo|lyria",
                            re.I)
 _LIGHT = re.compile(r"flash|lite|mini|small|luna|turbo|air", re.I)
 
@@ -162,7 +165,14 @@ def _quick(base_url: str, model: str) -> dict[str, Any]:
         return {"thinking": {"type": "disabled"}}
     if host == "dashscope.aliyuncs.com" and re.match(r"qwen3\.[78]-flash", model):
         return {"enable_thinking": False}
+    if host == "generativelanguage.googleapis.com" and model.lower().startswith("gemini-3"):
+        return {"reasoning_effort": "low"}  # It cannot be switched off there.
     return {}
+
+
+def _model_id(row: dict[str, Any]) -> str:
+    """Google lists its models as "models/name" and calls them by the name alone."""
+    return str(row["id"]).removeprefix("models/")
 
 
 def pick_model(listed: list[str], wanted: str) -> str:
@@ -625,7 +635,7 @@ class ModelGateway:
                 if r.status_code == 200:
                     body = r.json()
                     if isinstance(body, dict) and isinstance(body.get("data"), list):
-                        models = [str(m.get("id")) for m in body["data"] if isinstance(m, dict) and m.get("id")]
+                        models = [_model_id(m) for m in body["data"] if isinstance(m, dict) and m.get("id")]
                 elif r.status_code in (401, 403):
                     raise ModelGatewayError(f"鉴权失败（HTTP {r.status_code}），请检查 API Key")
 
@@ -702,7 +712,7 @@ class ModelGateway:
             rows = data.get("data") if isinstance(data, dict) else None
         except ValueError:
             return []
-        return [str(m["id"]) for m in rows or [] if isinstance(m, dict) and m.get("id")]
+        return [_model_id(m) for m in rows or [] if isinstance(m, dict) and m.get("id")]
 
     @staticmethod
     def _greet(client: httpx.Client, base: str, key: str, model: str) -> int:

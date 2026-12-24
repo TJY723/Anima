@@ -55,4 +55,5 @@ def forget(db: Database, data_dir: Path, file_id: str | None) -> None:
         if not row:
             return
         c.execute("DELETE FROM files WHERE id=?", (file_id,))
-    (data_dir / row["stored_path"]).unlink(missing_ok=True)
+        # Still inside the write lock: the same picture may be kept again right after, under the same path.
+        (data_dir / row["stored_path"]).unlink(missing_ok=True)

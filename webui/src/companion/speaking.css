@@ -4,6 +4,7 @@
 .say > aside { align-self: stretch; }
 .say > aside > .part { position: sticky; top: 24px; }
 @media (max-width: 860px) { .say > aside { order: -1; margin-bottom: 14px; } .say > aside > .part { position: relative; top: 0; } }
+.say-parts { margin-bottom: 26px; }
 .say-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 6px 14px; align-items: start; padding: 9px 0; }
 .say-row + .say-row { border-top: 1px solid var(--border); }
 .say-row > span { padding-top: 6px; font-size: 14px; font-weight: 500; }

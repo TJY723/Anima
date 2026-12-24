@@ -43,7 +43,7 @@ export function ConnectionCards({ open, carry }: { open: (place: Place) => void;
         {c.delivery && <label className="switch-line"><span>送到 QQ<small>{deliveryWords(c.delivery)}</small></span>
           <Switch aria-label="把想说的话送到 QQ" checked={c.delivery.on} disabled={act.busy} onCheckedChange={v => void deliver(c.delivery!.token_id, v, c.delivery!.soul)}/></label>}
         <footer>
-          <Button size="sm" variant={on ? "outline" : "default"} disabled={overview.preview_mode} onClick={() => open(c.key)}>
+          <Button size="sm" variant={on || overview.preview_mode ? "outline" : "default"} disabled={overview.preview_mode} onClick={() => open(c.key)}>
             {on ? "管理" : c.state === "pending" ? "继续连接" : c.state === "expired" ? "重新连接" : "连接"}<ArrowRight/></Button>
           {place.once && <Button size="sm" variant="ghost" onClick={carry}>带一份记忆过去</Button>}
         </footer>

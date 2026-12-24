@@ -65,8 +65,10 @@ button:not(:disabled) { cursor: pointer; }
 .side-tools button { color: var(--muted-foreground); text-align: left; }
 .side-search kbd { margin-left: auto; background: none; border: 0; padding: 0; }
 .side-tools button:hover { background: var(--hover); color: var(--foreground); }
-.side-nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; flex: 1; }
+/* On a short window the list scrolls, so it never runs into the settings below. */
+.side-nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; flex: 1; margin: -3px; padding: 3px; overflow: hidden auto; overscroll-behavior: contain; }
 .side-nav h2 {
+  flex: none;
   display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: 0 4px 0 10px;
   font: 500 12.5px var(--font-sans); letter-spacing: .08em; color: var(--faint);
 }

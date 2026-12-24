@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, LoaderCircle, Mic, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "../../api";
 import { clock, silent, toWav, type Ear } from "../../lib/speech";
@@ -22,6 +23,13 @@ async function flatten(recording: Blob): Promise<Float32Array> {
 }
 
 /* Say it instead of typing it. The words land in the field first, so nothing is sent unread. */
+/* Nothing listens yet. The button still shows that talking is possible, and where to switch it on. */
+export function MicHint() {
+  return <Button type="button" size="icon" variant="ghost" className="mic-off" aria-label="用说的，要先选听写模型" title="用说的，要先选听写模型"
+    onClick={() => toast("想用说的，先选一个听写模型", { description: "在「AI 模型」的「让 TA 出声、听你说话」里。",
+      action: { label: "去设置", onClick: () => { location.hash = "/settings"; } } })}><Mic/></Button>;
+}
+
 export function MicButton({ start, disabled }: { start: () => void; disabled: boolean }) {
   return <Button type="button" size="icon" variant="ghost" aria-label="用说的" title="用说的" disabled={disabled} onClick={start}><Mic/></Button>;
 }

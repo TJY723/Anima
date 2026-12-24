@@ -91,6 +91,7 @@ export default function NewCompanion() {
           </button>;
         })}
       </div>
+      {preset === "full_soul" && <p className="part-hint">「情感陪伴」和「思考搭子」都是「{moduleSpecs.presets.find(p => p.id === preset)?.label}」，差别在开局性格，以后可以改。</p>}
       {!!kind?.tempers.length && <>
         <h2>开局性格</h2>
         <div className="chips tempers" role="group" aria-label="开局性格">

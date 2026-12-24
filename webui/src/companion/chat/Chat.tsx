@@ -16,7 +16,7 @@ import { PLACES, Receipt } from "./Receipt";
 import { joined } from "../../lib/speech";
 import { Listen } from "../Listen";
 import { hush, useSpeech } from "../voice";
-import { canRecord, MicButton, Recording } from "./Mic";
+import { canRecord, MicButton, MicHint, Recording } from "./Mic";
 import { pictureForChat } from "../../lib/avatar";
 import { imagesIn, MOST, ownWords, type Drawn, type Shot } from "../../lib/pictures";
 import { fetchPicture, pasted, pastedUrl, rename, useDrawing } from "./album";
@@ -386,6 +386,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             e.preventDefault(); e.currentTarget.form?.requestSubmit();
           }}/>
         {speech.page?.ear && canRecord() && <MicButton disabled={busy || !config} start={() => record(true)}/>}
+        {speech.page && !speech.page.ear && !!config && canRecord() && <MicHint/>}
         {busy ? <Button key="stop" type="button" size="icon" variant="outline" aria-label="停下，先不说了" title="停下，先不说了" onClick={stop}><Square/></Button>
           : <Button key="send" type="submit" size="icon" disabled={busy || !draft.trim() && !(tray.length && !look) || !config} aria-label={look ? "看看 TA 会想起什么" : "发送"} title={look ? "看看 TA 会想起什么" : "发送"}><ArrowUp/></Button>}
       </div>}

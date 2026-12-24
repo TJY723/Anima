@@ -7,7 +7,7 @@ export const realmLabel = (r: string) => REALM[r] ?? (r.startsWith("fiction:") ?
 export const EPISTEMIC: Record<string, string> = { user_confirmed: "你确认过", user_stated: "你说过", ai_inferred: "AI 推断", speculative: "猜测" };
 export const EPISTEMIC_DESC: Record<string, string> = {
   user_confirmed: "你明确确认过，最可信。", user_stated: "你在对话里说过。",
-  ai_inferred: "AI 从对话推断，未经确认；不能设为常驻。", speculative: "只是猜测，未经确认；不能设为常驻。",
+  ai_inferred: "AI 从对话推断，未经确认；不能铭刻。", speculative: "只是猜测，未经确认；不能铭刻。",
 };
 export const TEMPORAL: Record<string, string> = { timeless: "长期", planned: "计划中", ongoing: "进行中", completed: "已完成", expired: "已过期" };
 export const TEMPORAL_DESC: Record<string, string> = {
@@ -17,7 +17,7 @@ export const TEMPORAL_DESC: Record<string, string> = {
 export const NS_KIND: Record<string, string> = { global: "关于我", character: "TA 对我的记忆", character_self: "角色设定", project: "工具对我的记忆", session: "会话" };
 export const NS_DESC: Record<string, string> = {
   global: "关于现实中的你，被授权的角色和工具都能读。只接受现实事实。",
-  character: "你和这个角色之间的事，默认只有它能读。",
+  character: "你和这个角色之间的事，默认只有 TA 能读。",
   character_self: "角色自己的设定与经历，不混入现实。",
   project: "某个插件、Agent 或应用记住的关于你的偏好与工作上下文，与其他主体隔离。",
 };
@@ -25,13 +25,14 @@ export const NS_COLOR: Record<string, TagColor> = { global: "blue", character: "
 
 export const PLATFORM: Record<string, string> = {
   manual: "手动",
-  playground: "本地试聊",
+  playground: "Anima 对话",
   qq: "QQ",
   wechat: "微信",
   telegram: "Telegram",
   discord: "Discord",
   mcp: "MCP",
   astrbot: "AstrBot",
+  dsh: "DeepSeek Harness",
   sillytavern: "SillyTavern",
   chatgpt: "ChatGPT",
   "claude-code": "Claude Code",
@@ -91,7 +92,8 @@ export function fmtRel(iso: string | null | undefined): string {
 }
 export const fmtSize = (b: number) => (b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
-export const MOOD_PRESETS = ["平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈"] as const;
+export const MOOD_PRESETS = ["平静", "温暖", "愉悦", "挂念", "专注", "欣慰", "感慨", "低落", "委屈",
+  "心疼", "愧疚", "克制", "动容", "释然", "期待", "体谅", "失落", "安心", "在意"] as const;
 
 export function clarityStateOf(m: Pick<Memory, "pinned" | "activation" | "clarity_state">): "pinned" | "vivid" | "fading" | "dormant" {
   if (m.clarity_state) return m.clarity_state;

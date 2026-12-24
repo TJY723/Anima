@@ -4,13 +4,9 @@ Implemented directly over the standard MCP JSON-RPC 2.0 protocol (2025-03-26 / 2
 so Anima works identically across AstrBot's ``mcp 1.x``, local ``mcp 2.x``, and Docker
 with zero SDK version fragility.
 
-Two ways to connect:
-1. HTTP endpoint inside ``anima serve``:
-   - Local:  ``http://127.0.0.1:8730/mcp?agent=claude-code&platform=claude-code``
-   - Server: ``https://your-domain/mcp`` with ``Authorization: Bearer anm_...``
-2. Stdio bridge (for stdio-only desktop/CLI agents, works for both local & remote servers):
-   - ``anima mcp --agent claude-code``
-   - ``anima mcp --url https://your-domain --token anm_... --agent claude-code``
+All HTTP clients require an application Bearer token on every request.
+Set ANIMA_TOKEN when using the stdio bridge. Neither the requested agent
+name nor an MCP session identifier grants access.
 """
 
 from __future__ import annotations
@@ -18,8 +14,8 @@ from __future__ import annotations
 import json
 import secrets
 import sys
-import threading
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ValidationError
@@ -61,7 +57,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "recall_memory",
-        "description": "按当前灵魂的授权范围联合检索「心境印象 + 记忆 + 授权知识库 + 跨群/跨平台历史原文」，并返回可直接注入的编译上下文。支持 mode='eco'（节能模式/快速回答，短上下文，不唤醒沉睡记忆）和 mode='deep'（深度思考模式/精准回答，长上下文，唤醒沉睡记忆 + 语义向量 + 重排）。",
+        "description": "查找用户本人的长期记忆。用户问起自己、过往约定，或说「你记得吗」「查一下我的记忆」时先用它，应用自带的记忆不能代替。按当前灵魂的授权范围联合检索「心境印象 + 记忆 + 授权知识库 + 跨群/跨平台历史原文」，并返回可直接注入的编译上下文。支持 mode='eco'（节能模式/快速回答，短上下文，不唤醒沉睡记忆）和 mode='deep'（深度思考模式/精准回答，长上下文，唤醒沉睡记忆 + 语义向量 + 重排）。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -78,12 +74,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "remember",
-        "description": "实时保存一条值得长期记住的记忆。scope='agent' 存入当前工具对我的专属记忆（默认）；scope='about_me' 存入所有授权工具共享的「关于我」现实事实。",
+        "description": "实时保存一条值得长期记住的记忆。scope='agent' 存入当前工具对我的专属记忆（默认）；scope='about_me' 需要公用写入权限，存入「关于我」供已获授权的工具读取。项目笔记请指定 scope='project' 和 project_id。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "content": {"type": "string", "description": "一句清晰独立可读的记忆陈述"},
-                "scope": {"type": "string", "enum": ["agent", "about_me"], "default": "agent"},
+                "scope": {"type": "string", "enum": ["agent", "about_me", "project"], "default": "agent"},
+                "project_id": {"type": "string"},
                 "kind": {
                     "type": "string",
                     "enum": ["fact", "preference", "event", "agreement", "relationship", "profile", "plan"],
@@ -130,7 +127,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_subjects",
-        "description": "查看当前工具身份、授权可见的记忆范围，以及各主体的记忆数量概览。",
+        "description": "查看当前工具身份、已授权的记忆和知识库范围。",
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -139,27 +136,12 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
-
-class McpSessionRegistry:
-    """Maps Mcp-Session-Id to resolved (principal_id, slug, platform) for HTTP clients."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._sessions: dict[str, dict[str, str]] = {}
-
-    def create(self, info: dict[str, str]) -> str:
-        sid = secrets.token_hex(16)
-        with self._lock:
-            if len(self._sessions) > 1000:
-                self._sessions.clear()
-            self._sessions[sid] = info
-        return sid
-
-    def get(self, sid: str | None) -> dict[str, str] | None:
-        if not sid:
-            return None
-        with self._lock:
-            return self._sessions.get(sid)
+# Clients ask before every call to a tool that says nothing about itself. Looking something up here changes nothing,
+# and saving only adds. Changing a project task replaces what was there, so that one may still need a yes.
+_LOOKS = {"list_projects", "get_project", "get_profile_summary", "recall_memory", "list_subjects"}
+_REPLACES = {"update_project_task"}
+for _tool in TOOLS:
+    _tool["annotations"] = {"readOnlyHint": _tool["name"] in _LOOKS, "destructiveHint": _tool["name"] in _REPLACES, "openWorldHint": False}
 
 
 class McpDispatcher:
@@ -167,7 +149,6 @@ class McpDispatcher:
 
     def __init__(self, jr: Anima, *, on_events_logged=None) -> None:
         self.jr = jr
-        self.sessions = McpSessionRegistry()
         self._on_events_logged = on_events_logged
 
     def handle_jsonrpc(
@@ -189,17 +170,16 @@ class McpDispatcher:
             return None, session_id
 
         try:
+            if not token_principal:
+                raise PermissionDenied("请在「连接应用」中为这个客户端重新授权。")
+            ident = {
+                "principal_id": token_principal["principal_id"],
+                "name": token_principal["display_name"],
+                "slug": token_principal.get("slug") or token_principal["principal_id"],
+                "platform": token_principal.get("platform") or platform or "mcp",
+            }
             if method == "initialize":
-                client_info = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
-                client_name = str(client_info.get("name") or "").strip()
-                ident = self._resolve_identity(
-                    token_principal=token_principal,
-                    agent_slug=agent_slug or client_name or "mcp-client",
-                    agent_name=agent_slug or client_name or "MCP 客户端",
-                    platform=platform or client_name or "mcp",
-                    session_id=None,
-                )
-                new_sid = self.sessions.create(ident)
+                new_sid = secrets.token_hex(16)
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
@@ -208,9 +188,12 @@ class McpDispatcher:
                         "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False}},
                         "serverInfo": {"name": "Anima", "version": anima.__version__},
                         "instructions": (
-                            f"已作为「{ident['name']}」连接Anima。"
+                            f"已作为「{ident['name']}」连接 Anima，它保存用户自己管理、多个应用共用的长期记忆。"
+                            + ("你在这里就是这个伙伴，新对话先用 get_profile_summary 取得自己的性格和近况。"
+                               if self._self_view(ident["principal_id"]) else "") +
                             "接手项目时用 list_projects 和 get_project 读取最新交接，工作后用 update_project_task 写回进度，需专属应用令牌。"
-                            "需要了解用户背景时调用 get_profile_summary 或 recall_memory；"
+                            "用户问起自己、过往约定，或说「你记得吗」时，先调用 recall_memory 再回答，应用自带的记忆不能代替。"
+                            "没有查过，不要说没有记录。需要了解用户背景时调用 get_profile_summary；"
                             "对话中出现值得长期保留的事实、偏好或约定时调用 remember 实时写入。"
                         ),
                     },
@@ -239,13 +222,6 @@ class McpDispatcher:
                 }, session_id
 
             if method == "resources/read":
-                ident = self._resolve_identity(
-                    token_principal=token_principal,
-                    agent_slug=agent_slug,
-                    agent_name=agent_slug,
-                    platform=platform,
-                    session_id=session_id,
-                )
                 text = self._format_summary_text(ident)
                 return {
                     "jsonrpc": "2.0",
@@ -255,17 +231,8 @@ class McpDispatcher:
 
             if method == "tools/call":
                 name = str(params.get("name") or "")
-                if name in {"list_projects", "get_project", "update_project_task"} and not token_principal:
-                    raise PermissionDenied("项目交接需要在「连接应用」中签发的专属令牌，仅凭应用名称无法访问")
-                ident = self._resolve_identity(
-                    token_principal=token_principal,
-                    agent_slug=agent_slug,
-                    agent_name=agent_slug,
-                    platform=platform,
-                    session_id=session_id,
-                )
                 args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-                data = self._call_tool(ident, name, args, authenticated=bool(token_principal))
+                data = self._call_tool(ident, name, args)
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
@@ -297,43 +264,35 @@ class McpDispatcher:
                 "id": req_id,
                 "error": {"code": -32000, "message": str(exc)},
             }, session_id
-        except Exception as exc:
+        except Exception:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "error": {"code": -32603, "message": str(exc)},
+                "error": {"code": -32603, "message": "处理请求失败，请检查参数或服务状态。"},
             }, session_id
 
-    def _resolve_identity(
-        self,
-        *,
-        token_principal: dict[str, Any] | None,
-        agent_slug: str | None,
-        agent_name: str | None,
-        platform: str | None,
-        session_id: str | None,
-    ) -> dict[str, str]:
-        # 1. Token takes absolute authority (cannot be spoofed by query params on remote servers).
-        if token_principal:
-            return {
-                "principal_id": token_principal["principal_id"],
-                "name": token_principal["display_name"],
-                "slug": token_principal.get("slug") or token_principal["principal_id"],
-                "platform": token_principal.get("platform") or platform or "mcp",
-            }
-        # 2. Existing HTTP MCP session remembers the clientInfo identity negotiated during initialize.
-        saved = self.sessions.get(session_id)
-        if saved and not agent_slug:
-            return saved
-        # 3. Local trusted mode: auto-register or touch the connecting agent cleanly.
-        slug = (agent_slug or "mcp-client").strip()
-        ag = self.jr.agents.ensure(slug, name=agent_name or slug, platform=platform or slug or "mcp")
-        return {
-            "principal_id": ag["id"],
-            "name": ag["name"],
-            "slug": ag["slug"],
-            "platform": ag["platform"],
-        }
+    def _self_view(self, pid: str) -> dict[str, Any]:
+        """Who the client is when it is connected as a companion."""
+        if not self.jr.db.query_one("SELECT 1 FROM characters WHERE id=?", (pid,)) \
+                or not self.jr.permissions.may_use_personal_space(pid):
+            return {}
+        soul = self.jr.souls.get_soul(pid, include_history=False)
+        me: dict[str, Any] = {"name": soul["name"]}
+        if soul["modules"].get("persona_facets"):
+            card = self.jr.characters.get(pid)["persona"]
+            me |= {k: card[k][:400] for k in ("personality", "speaking_style", "background")
+                   if isinstance(card.get(k), str) and card[k].strip()}
+            if manner := self.jr.manner.hint(pid, "", audience="dm", to_owner=True):
+                me["how_you_talk"] = manner
+        if soul["modules"].get("affect"):
+            me["mood"] = soul["affect"]["mood"]
+        return me
+
+    def _own_digest(self, pid: str) -> dict[str, Any]:
+        if not self.jr.permissions.may_use_personal_space(pid):
+            return {}
+        is_character = self.jr.db.query_one("SELECT 1 FROM characters WHERE id=?", (pid,))
+        return self.jr.digests.refresh("character" if is_character else "agent", pid, use_llm=False)
 
     def _format_summary_text(self, ident: dict[str, str]) -> str:
         pid = ident["principal_id"]
@@ -341,12 +300,12 @@ class McpDispatcher:
         if self.jr.permissions.can(pid, self.jr.global_namespace_id, "read"):
             g = self.jr.digests.refresh("global", "global", use_llm=False)
             parts.append(f"【关于我】\n{g.get('summary', '')}")
-        own = self.jr.digests.refresh("agent", pid, use_llm=False)
+        own = self._own_digest(pid)
         if own.get("memory_count"):
             parts.append(f"【{ident['name']} 对我的记忆】\n{own.get('summary', '')}")
         return "\n\n".join(parts) or "暂无记忆摘要。"
 
-    def _call_tool(self, ident: dict[str, str], name: str, args: dict[str, Any], *, authenticated: bool) -> dict[str, Any]:
+    def _call_tool(self, ident: dict[str, str], name: str, args: dict[str, Any]) -> dict[str, Any]:
         pid = ident["principal_id"]
         plat = ident["platform"]
 
@@ -363,9 +322,11 @@ class McpDispatcher:
 
         if name == "get_profile_summary":
             out: dict[str, Any] = {"as_agent": ident["name"], "platform": plat}
+            if me := self._self_view(pid):
+                out["you_are"] = me
             if self.jr.permissions.can(pid, self.jr.global_namespace_id, "read"):
                 out["about_me"] = self.jr.digests.refresh("global", "global", use_llm=False)
-            out["own_memories"] = self.jr.digests.refresh("agent", pid, use_llm=False)
+            out["own_memories"] = self._own_digest(pid)
             return out
 
         if name == "recall_memory":
@@ -377,7 +338,7 @@ class McpDispatcher:
                 pid,
                 query,
                 audience=args.get("audience", "dm"),
-                include_relationship=authenticated,
+                include_relationship=True,
                 limit=limit,
                 mode=mode,
                 include_knowledge=bool(args.get("include_knowledge", True)),
@@ -387,6 +348,8 @@ class McpDispatcher:
             slim = lambda items: [  # noqa: E731
                 {
                     "id": m["id"],
+                    "namespace_id": m["namespace_id"],
+                    "namespace_title": m.get("namespace_title") or m.get("namespace"),
                     "content": m["content"],
                     "kind": m["kind"],
                     "temporal": m["temporal"],
@@ -406,6 +369,7 @@ class McpDispatcher:
                 "query": query,
                 "compiled_context": grouped["compiled_context"],
                 "about_me": slim(grouped["about_me"]),
+                "project_memories": slim(grouped["project_memories"]),
                 "own_memories": slim(grouped["own_memories"]),
                 "knowledge": [
                     {"document": k["document_title"], "collection": k["collection_title"],
@@ -429,6 +393,7 @@ class McpDispatcher:
                 pid,
                 content,
                 scope=scope,
+                project_id=args.get("project_id"),
                 platform=plat,
                 kind=str(args.get("kind") or "fact"),
                 temporal=str(args.get("temporal") or "timeless"),
@@ -469,7 +434,7 @@ class McpDispatcher:
             res = self.jr.log_realtime_events(
                 platform=plat,
                 external_session_id=sess_key,
-                audience=audience if authenticated else None,
+                audience=audience,
                 separate_senders=audience in ("group", "public"),
                 events=events,
                 principal_id=pid,
@@ -483,7 +448,7 @@ class McpDispatcher:
             return {
                 "current_agent": ident,
                 "readable_namespaces": self.jr.permissions.readable_namespaces(pid),
-                "stats": self.jr.stats(),
+                "readable_collections": self.jr.permissions.readable_collections(pid),
             }
 
         raise AnimaError(f"未知 MCP 工具：{name}")
@@ -492,6 +457,9 @@ class McpDispatcher:
 def run_stdio_bridge(*, url: str, token: str = "", agent: str = "", platform: str = "",
                      direct_data_dir: str | None = None) -> int:
     """Run MCP over stdio, bridging to a local or remote Anima HTTP server (or opening data_dir directly)."""
+    if not token.strip():
+        print("请为这个应用授权，并设置 ANIMA_TOKEN。", file=sys.stderr)
+        return 2
     if direct_data_dir:
         with Anima.open(direct_data_dir) as jr:
             dispatcher = McpDispatcher(jr)
@@ -517,6 +485,15 @@ def run_stdio_bridge(*, url: str, token: str = "", agent: str = "", platform: st
                     sys.stdout.flush()
         return 0
 
+    try:
+        parts = urlsplit(url)
+        if (not parts.hostname or parts.username is not None or parts.password is not None or parts.query
+                or parts.fragment or not (parts.scheme == "https" or (parts.scheme == "http"
+                and parts.hostname in {"localhost", "127.0.0.1", "::1"}))):
+            raise ValueError
+    except ValueError:
+        print("只接受本机地址或 HTTPS 服务地址。", file=sys.stderr)
+        return 2
     endpoint = url.rstrip("/") + "/mcp"
     params = {}
     if agent:
@@ -528,7 +505,7 @@ def run_stdio_bridge(*, url: str, token: str = "", agent: str = "", platform: st
         headers["Authorization"] = f"Bearer {token.strip()}"
 
     session_id: str | None = None
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=60.0, trust_env=False) as client:
         for line in sys.stdin:
             line = line.strip()
             if not line:
@@ -544,6 +521,14 @@ def run_stdio_bridge(*, url: str, token: str = "", agent: str = "", platform: st
                 r = client.post(endpoint, params=params, headers=req_headers, json=req)
                 if r.headers.get("mcp-session-id"):
                     session_id = r.headers["mcp-session-id"]
+                if r.is_error:
+                    if req.get("id") is None:
+                        continue
+                    resp = {"jsonrpc": "2.0", "id": req["id"], "error": {
+                        "code": -32000, "message": "应用授权已失效，请重新连接" if r.status_code == 401 else f"HTTP {r.status_code}"}}
+                    sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                    sys.stdout.flush()
+                    continue
                 if r.status_code == 202 or not r.content:
                     continue
                 resp = r.json()

@@ -1,0 +1,103 @@
+.soul-now, .flame-mark {
+  --ice: hsl(calc(var(--soul-hue) + var(--tip)) 96% 76%);
+  --violet: hsl(calc(var(--soul-hue) + var(--side)) 86% 67%);
+  --deep: hsl(calc(var(--soul-hue) + var(--root)) 70% 45%);
+}
+.soul-now {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: clamp(220px, 23vw, 270px);
+  padding: 22px 4%;
+  background: var(--well);
+}
+:is(.dark .soul-now, .dark .flame-mark) {
+  --deep: hsl(calc(var(--soul-hue) + var(--root)) 88% 62%);
+  --violet: hsl(calc(var(--soul-hue) + var(--side)) 94% 74%);
+}
+.dark .soul-aura [data-spark] { fill: var(--ice); }
+.soul-now-text { width: 56%; min-width: 0; }
+.soul-now[data-form="off"] { background: var(--wash); }
+.soul-now[data-form="off"] .soul-aura { filter: grayscale(1); opacity: .38; }
+.soul-now[data-form="unsure"] .soul-aura { opacity: .62; }
+.soul-aura {
+  position: absolute;
+  top: 50%;
+  right: 22%;
+  width: 74%;
+  z-index: -1;
+  transform: translate(30%, -50%);
+  pointer-events: none;
+  user-select: none;
+  mask-image: linear-gradient(90deg, transparent 3%, black 44%);
+}
+.soul-aura [data-touch] { pointer-events: all; cursor: pointer; }
+.soul-aura svg { display: block; width: 100%; overflow: visible; }
+.soul-ripple { transform-origin: 0 84px; }
+.soul-tide { transform-origin: 0 45px; }
+.soul-now button.soul-still {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  width: 34px;
+  border-radius: 50%;
+  color: var(--soul-ink);
+  background: color-mix(in srgb, var(--card) 66%, transparent);
+  border: 1px solid var(--border);
+}
+.soul-still svg { width: 15px; height: 15px; }
+.soul-now button.soul-still:hover { background: var(--card); }
+@keyframes flame-shine {
+  0%,100% { opacity: .68; }
+  45% { opacity: 1; }
+}
+@keyframes flame-wave {
+  0%,100% { transform: translateY(-5px) scaleY(.9); }
+  48% { transform: translateY(5px) scaleY(1.05); }
+}
+@keyframes flame-expand {
+  0%,100% { transform: scale(.74); opacity: .6; }
+  48% { transform: scale(1.16); opacity: .14; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .soul-now:not([data-motion="static"]) .soul-aura :is(.soul-ripple,.soul-halo,.soul-tide) {
+    animation: var(--motion) var(--cycle) ease-in-out infinite;
+    animation-play-state: var(--play, running);
+  }
+  .soul-now[data-motion="paused"] { --play: paused; }
+  .soul-now:not([data-motion="static"]) .soul-aura .soul-tide {
+    animation-duration: calc(var(--cycle) * 1.45);
+  }
+  .soul-ripple { --motion: flame-expand; }
+  .soul-halo { --motion: flame-shine; }
+  .soul-tide { --motion: flame-wave; }
+  .soul-now[data-motion="live"] .soul-aura stop { transition: stop-color .65s ease; }
+  .soul-now[data-motion="live"] .soul-jewel path { transition: fill .55s ease; }
+  .soul-now button.soul-still { transition: transform 140ms ease-out, opacity 140ms ease-out; }
+  .soul-now button.soul-still:active { transform: scale(.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .soul-now button.soul-still { display: none; }
+}
+@media (max-width: 880px) {
+  .soul-now-text { width: 61%; }
+  .soul-aura { width: 82%; right: 20%; }
+}
+@media (max-width: 710px) {
+  .soul-now { padding: 18px; min-height: 214px; }
+  .soul-now-text { width: 67%; }
+}
+@media (max-width: 600px) {
+  .soul-now { padding: 18px 17px 15px; min-height: 0; }
+  .soul-now-text { width: 100%; }
+  .soul-aura { top: 52px; right: 19%; width: min(90%, 351px); mask-image: linear-gradient(90deg, transparent 36%, black 57%); }
+  .soul-now button.soul-still { top: 4px; bottom: auto; right: 3px; min-height: 30px; width: 30px; background: transparent; border: none; }
+    }
+@media (max-width: 360px) {
+  .soul-now { padding-inline: 13px; }
+    }

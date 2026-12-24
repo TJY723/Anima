@@ -117,3 +117,37 @@ def test_full_backup_round_trip_still_works(backup, tmp_path: Path):
     assert res["counts"]["memories"] == 1
     with Anima.open(tmp_path / "restore") as restored:
         assert restored.db.query_one("SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL")[0] == 1
+
+
+@pytest.mark.parametrize(("constant", "maximum", "match"), [
+    ("FULL_BACKUP_MAX_TOTAL_BYTES", 200, "总大小"),
+    ("FULL_BACKUP_MAX_MEMBER_BYTES", 128, "单个文件"),
+    ("FULL_BACKUP_MAX_MEMBERS", 2, "文件数量"),
+])
+def test_cannot_replace_good_backup_with_non_restorable_file(backup, monkeypatch, constant, maximum, match):
+    app, target = backup
+    before = target.read_bytes()
+    monkeypatch.setattr(archive_mod, constant, maximum)
+    with pytest.raises(PolicyViolation, match=match):
+        app.archive.export_full_backup(target)
+    assert target.read_bytes() == before
+
+
+def test_export_checks_manifest_limit_before_replacing_backup(backup, monkeypatch):
+    from anima.core.services import backup_io
+
+    app, target = backup
+    before = target.read_bytes()
+    monkeypatch.setattr(backup_io, "MANIFEST_SIZE", 32)
+    with pytest.raises(PolicyViolation, match="清单"):
+        app.archive.export_full_backup(target)
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", ["private_full", "share_sanitized"])
+def test_bundle_export_uses_same_bounds_as_import(tmp_path, mode, monkeypatch):
+    with Anima.open(tmp_path / "data") as app:
+        soul = app.characters.create("Demo")
+        monkeypatch.setattr(archive_mod, "SOUL_BUNDLE_MAX_MEMBERS", 2)
+        with pytest.raises(PolicyViolation, match="文件数量"):
+            app.archive.export_soul_bundle(soul, mode=mode)

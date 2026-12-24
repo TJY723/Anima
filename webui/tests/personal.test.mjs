@@ -67,3 +67,43 @@ test("到期、逾期和时间进度按本地日历计算，与实际工作量�
   assert.equal(deadline(null, "2026-12-15", "2026-12-16").elapsed, null);
   assert.equal(deadline("2028-02-28", "2028-03-01", "2028-02-29").elapsed, 50);
 });
+
+test("项目归档地址能保留全部项目和单个项目的筛选", async () => {
+  const { projectPath, projectRoute } = await import("../src/lib/personal.ts");
+  for (const id of [undefined, "nsp_123"]) {
+    for (const archive of [false, true]) {
+      const path = projectPath(id, archive);
+      const [section, project, group] = path.split("/");
+      assert.equal(section, "projects");
+      assert.deepEqual(projectRoute(project, group), {page: "projects", projectId: id, archive});
+    }
+  }
+  assert.equal(projectPath("nsp_123", true), "projects/nsp_123/archive");
+});
+
+test("交接文本先列接手动作和任务要求，项目路线与任务阶段分开，保留版本", async () => {
+  const { handoffText } = await import("../src/lib/personal.ts");
+  const task = {
+    id: "task-19", title: "提交短片", stage: "剪辑", progress: 67, due_on: "2027-03-09",
+    next_step: "检查声音", handoff: "完成粗剪", requirements: "控制在一分钟", author: "助理", revision: 3,
+  };
+  const project = {
+    id: "p-45", title: "作品集", tasks: [task],
+    plan: { current: 1, steps: [{ name: "策划" }, { name: "制作" }, { name: "展示", on: "2027-03-10" }] },
+  };
+  const text = handoffText(project, task, "03/01");
+  for (const required of ["剪辑", "67%", "检查声音", "完成粗剪", "控制在一分钟", "当前", "制作", "展示", "2027-03-10", "task-19", "p-45", "版本 3"]) {
+    assert.ok(text.includes(required));
+  }
+  assert.ok(text.indexOf("检查声音") < text.indexOf("task-19"));
+  assert.ok(text.indexOf("控制在一分钟") < text.indexOf("p-45"));
+  const minimal = handoffText({ ...project, plan: null }, { ...task, stage: "", due_on: null }, "03/02");
+  assert.doesNotMatch(minimal, /undefined|null|截止日期|任务阶段/);
+});
+
+test("刚作废的内容不挤掉首页有效记忆", () => {
+  const records = ["timeless", "expired"].map((temporal, i) => ({
+    temporal, namespace_id: "private", updated_at: String(i), created_at: "1",
+  }));
+  assert.deepEqual(personalMemories(records, { character_namespace_id: "private" }, "global"), [records[0]]);
+});

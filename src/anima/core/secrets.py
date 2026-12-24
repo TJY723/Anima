@@ -14,9 +14,12 @@ import ctypes.wintypes as wt
 import json
 import os
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Protocol
+
+from anima.core.errors import PolicyViolation
 
 
 class SecretStore(Protocol):
@@ -37,6 +40,8 @@ def mask_key(secret: str) -> str:
 
 class MemorySecretStore:
     """In-memory store for unit tests and ephemeral hosts."""
+
+    backend = "memory"
 
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
@@ -59,29 +64,44 @@ class MemorySecretStore:
 
 
 class LocalVaultSecretStore:
-    """Per-data-dir secret file outside SQLite, restricted to the current user."""
+    """Explicit local file backend. Protect its containing directory on Windows."""
+
+    backend = "file"
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
 
     def _read_all(self) -> dict[str, str]:
-        if not self.path.is_file():
-            return {}
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+                raise ValueError
+            return data
+        except FileNotFoundError:
             return {}
+        except (OSError, ValueError, RecursionError):
+            raise PolicyViolation("本地密钥文件无法读取，请检查权限或恢复原文件。现有内容已保留") from None
 
     def _write_all(self, data: dict[str, str]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        # Create a private file from the first byte, without reusing a predictable name.
+        temp: Path | None = None
         try:
-            os.chmod(tmp, 0o600)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=self.path.parent,
+                                             prefix=".secrets-", suffix=".tmp", delete=False) as handle:
+                temp = Path(handle.name)
+                json.dump(data, handle, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, self.path)
         except OSError:
-            pass
-        tmp.replace(self.path)
+            if temp is not None:
+                try:
+                    temp.unlink(missing_ok=True)
+                except OSError:
+                    raise PolicyViolation("保存密钥失败。请检查数据目录权限及残留的密钥临时文件") from None
+            raise PolicyViolation("无法保存密钥，请检查数据目录权限及剩余空间") from None
 
     def get(self, key: str) -> str | None:
         with self._lock:
@@ -147,9 +167,20 @@ if sys.platform == "win32":
 class WindowsCredStore:
     """Windows Credential Manager (Generic Credentials) via Win32 CredWriteW/CredReadW."""
 
+    backend = "windows"
+
     def __init__(self, instance_id: str, fallback: SecretStore | None = None) -> None:
         self.prefix = f"Anima:{instance_id}:"
         self.fallback = fallback
+        self.legacy_cleanup_failed = False
+
+    def has_legacy_keys(self) -> bool:
+        if isinstance(self.fallback, LocalVaultSecretStore):
+            try:
+                return bool(self.fallback._read_all())
+            except PolicyViolation:
+                return True
+        return self.legacy_cleanup_failed
 
     def _target(self, key: str) -> str:
         return f"{self.prefix}{key}"
@@ -161,13 +192,16 @@ class WindowsCredStore:
             err = ctypes.get_last_error()
             if err == _ERROR_NOT_FOUND:
                 return self.fallback.get(key) if self.fallback else None
-            return self.fallback.get(key) if self.fallback else None
+            raise PolicyViolation("无法读取 Windows 凭据管理器，请检查当前账户的凭据权限")
         try:
             cred = pcred.contents
             if not cred.CredentialBlobSize or not cred.CredentialBlob:
                 return None
             raw = ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize)
-            return raw.decode("utf-16-le")
+            try:
+                return raw.decode("utf-16-le")
+            except UnicodeError:
+                raise PolicyViolation("Windows 凭据管理器中的密钥无法读取") from None
         finally:
             _CredFree(pcred)
 
@@ -187,13 +221,18 @@ class WindowsCredStore:
         cred.Persist = _CRED_PERSIST_LOCAL_MACHINE
         cred.UserName = "anima"
         if not _CredWriteW(ctypes.byref(cred), 0):
-            if self.fallback:
-                self.fallback.set(key, secret)
-                return
-            raise OSError(ctypes.get_last_error(), "无法写入 Windows 凭据管理器")
+            raise PolicyViolation("无法写入 Windows 凭据管理器。请检查系统权限与密钥长度，密钥未保存")
+        if self.fallback:
+            try:
+                self.fallback.delete(key)
+            except PolicyViolation:
+                # A successful credential rotation must not roll the endpoint back.
+                # Settings reports the retained legacy file separately.
+                self.legacy_cleanup_failed = True
 
     def delete(self, key: str) -> None:
-        _CredDeleteW(self._target(key), _CRED_TYPE_GENERIC, 0)
+        if not _CredDeleteW(self._target(key), _CRED_TYPE_GENERIC, 0) and ctypes.get_last_error() != _ERROR_NOT_FOUND:
+            raise PolicyViolation("无法从 Windows 凭据管理器移除密钥，请检查当前账户的权限")
         if self.fallback:
             self.fallback.delete(key)
 
@@ -209,20 +248,28 @@ def default_secret_store(data_dir: Path, instance_id: str) -> SecretStore:
         import keyring  # type: ignore[import-not-found]
 
         class _KeyringStore:
+            backend = "keyring"
             svc = f"Anima:{instance_id}"
 
             def get(self, k: str) -> str | None:
-                return keyring.get_password(self.svc, k)
+                try:
+                    return keyring.get_password(self.svc, k)
+                except Exception:
+                    raise PolicyViolation("无法读取系统密钥库，请检查当前账户的权限") from None
 
             def set(self, k: str, s: str) -> None:
-                keyring.set_password(self.svc, k, s)
+                try:
+                    keyring.set_password(self.svc, k, s)
+                except Exception:
+                    raise PolicyViolation("无法写入系统密钥库，密钥未保存") from None
 
             def delete(self, k: str) -> None:
-                try:
-                    keyring.delete_password(self.svc, k)
-                except Exception:
-                    pass
+                if self.get(k) is not None:
+                    try:
+                        keyring.delete_password(self.svc, k)
+                    except Exception:
+                        raise PolicyViolation("无法从系统密钥库移除密钥，请检查当前账户的权限") from None
 
         return _KeyringStore()
-    except Exception:
+    except ImportError:
         return vault

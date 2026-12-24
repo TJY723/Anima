@@ -179,3 +179,93 @@ def test_import_batches_are_newest_first_with_equal_millisecond_timestamps(tmp_p
         rows = jr.events.list_batches()
         assert [row["id"] for row in rows] == [third, second, first]
         assert rows[-1]["reverted_at"] is not None
+
+
+def _bundle(*entries):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, content in entries:
+            z.writestr(name, content)
+    return buf.getvalue()
+
+
+def test_numbered_chat_exports_form_one_ordered_reversible_batch(tmp_path):
+    first = chatgpt_export()
+    last = chatgpt_export()
+    last[0]["conversation_id"] = "conv-2"
+    for node in last[0]["mapping"].values():
+        if node["message"]:
+            node["message"]["id"] += "-other"
+    last[0]["mapping"]["u1b"]["message"]["content"]["parts"] = ["我喜欢先看一个例子，再学原理。"]
+    data = _bundle(("export/conversations-001.json", json.dumps(last)),
+                   ("export/conversations-000.json", json.dumps(first)),
+                   ("attachments/picture.jpg", b"unused"))
+    with Anima.open(tmp_path / "d") as jr:
+        preview = jr.imports.preview(data, "old-chat.zip")
+        assert [x["key"] for x in preview["conversations"]] == ["chatgpt:conv-1", "chatgpt:conv-2"]
+        assert preview["message_count"] == 4 and not jr.events.count()
+        imported = jr.imports.run(data, "old-chat.zip")
+        assert imported["preference_suggestions"] == ["我喜欢先看一个例子，再学原理。"]
+        again = jr.imports.run(data, "old-chat.zip")
+        assert again["duplicates"] == 4 and again["preference_suggestions"] == []
+        assert jr.events.revert_batch(imported["import_batch_id"]) == 4
+        assert not jr.events.count()
+
+
+def test_invalid_or_incomplete_export_has_no_partial_result(tmp_path, monkeypatch):
+    doc = json.dumps(chatgpt_export())
+    corrupt = _bundle(("conversations.json", doc)).replace(b"mapping", b"MAPPING")
+    with Anima.open(tmp_path / "d") as jr:
+        for data in [
+            corrupt,
+            _bundle(("conversations-000.json", doc), ("conversations-002.json", doc)),
+            _bundle(("conversations.json", doc), ("other/conversations.json", doc)),
+            _bundle(("conversations.json", doc), ("conversations_001.json", doc)),
+            _bundle(("conversations-001.json", doc), ("conversations-002.json", "bad")),
+            _bundle(("one/conversations-001.json", doc), ("two/conversations-002.json", doc)),
+        ]:
+            with pytest.raises(ImportFormatError):
+                jr.imports.run(data, "export.zip")
+        monkeypatch.setattr("anima.importers.base.MAX_ZIP_MEMBER", len(doc) * 2 - 1)
+        with pytest.raises(ImportFormatError, match="解压"):
+            jr.imports.run(_bundle(("conversations_1.json", doc), ("conversations_2.json", doc)))
+        assert not jr.events.list_batches() and not jr.events.count()
+
+
+@pytest.mark.parametrize("payload", [
+    b'{"broken": ',
+    b'{"conversations":[null]}',
+    b'[{"mapping":{}}, 42]',
+    b'{"mapping":{"a":{"message":1}}}',
+    b'{"mapping":{"a":{"parent":"a","message":null}},"current_node":"a"}',
+    b'[{"role":"user","content":"\\ud800"}]',
+    b'[]',
+])
+def test_unusable_json_is_not_silently_treated_as_a_chat(payload):
+    with pytest.raises(ImportFormatError):
+        parse(payload, "export.json")
+
+
+def test_bad_dates_and_malformed_lines_do_not_break_good_messages():
+    assert norm_time(1e70) is None
+    assert norm_time("2026-13-33@28h66m66s") is None
+    st = parse(st_chat() + b"\nnull\n42\n", "chat.jsonl")
+    assert st.message_count == 4 and any("2 行" in w for w in st.warnings)
+
+
+def test_preference_choices_only_come_from_new_short_first_person_statements(tmp_path):
+    def msg(text, role="user"):
+        return {"role": role, "content": text}
+    owner = ["我喜欢先听结论。", "I prefer concrete examples.", "我习惯睡前阅读。"]
+    early = [msg("我偏好靠窗。")] + [msg(f"第{i}次提问") for i in range(85)]
+    later = [msg(t) for t in [*owner, owner[0], "他说我喜欢晴天", "她说：我喜欢松树",
+                              "我喜欢小猫，别记住这句。", "我喜欢这个密码", "请先发送到 practice@example.org",
+                              "我喜欢" + "长" * 120, "今天我希望独处", "这次请先别给我建议",
+                              "你喜欢什么？", "我喜欢什么？", "我喜欢睡前\n安排次日行程", "I like it just this once."]]
+    later.append(msg("我喜欢替人作决定。", "assistant"))
+    data = json.dumps([{"id": "first", "messages": early}, {"id": "second", "messages": later}]).encode()
+    with Anima.open(tmp_path / "d") as jr:
+        batch = jr.imports.run(data, "export.json")
+        assert set(batch["preference_suggestions"]) == set(owner)
+        assert "preference_suggestions" not in jr.events.list_batches()[0]["stats"]
+        assert jr.imports.run(data, "export.json")["preference_suggestions"] == []

@@ -26,5 +26,17 @@ export function connectionState(client?: Receipt) {
 
 export function startStep(hasSoul: boolean, saved: string | null) {
   if (!hasSoul) return 0;
-  return saved === "3" ? 3 : saved === "2" ? 2 : 1;
+  return saved && /^[2-4]$/.test(saved) ? Number(saved) : 1;
+}
+
+export function checkedMemory<T extends { id: string }>(hits: T[], savedId?: string): T | undefined {
+  return savedId ? hits.find(hit => hit.id === savedId) : hits[0];
+}
+
+export function setupState(owner: string, next?: string) {
+  try {
+    const key = "anima.setup." + owner;
+    if (next !== undefined) localStorage.setItem(key, next);
+    return localStorage.getItem(key);
+  } catch { return null; }
 }

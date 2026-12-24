@@ -9,6 +9,7 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.events import EventIn
@@ -72,7 +73,7 @@ def test_agent_character_isolation_provenance_and_quiet_dreaming(tmp_path):
         jr.memories.add(companion_id, companion["self_namespace_id"], "星舟的窗台养着一盆蓝雪花",
                         realm="character_self", source_platform="sillytavern")
 
-        cc = jr.agents.ensure("claude-code", name="Claude Code", platform="claude-code")
+        cc = jr.agents.ensure("claude-code", name="Claude Code", platform="claude-code", share_global=True)
         astr = jr.agents.ensure("astrbot-companion", name="AstrBot 陪伴插件", platform="astrbot", category="plugin")
         jr.remember_from_principal(astr["id"], "在 QQ 群里提醒用户早点休息", scope="agent", platform="astrbot")
 
@@ -106,8 +107,11 @@ def test_agent_character_isolation_provenance_and_quiet_dreaming(tmp_path):
 
 def test_http_mcp_server_realtime_lifecycle(tmp_path):
     with Anima.open(tmp_path / "d", secret_store=MemorySecretStore()) as jr:
-        with TestClient(create_app(jr), base_url="http://127.0.0.1:8730") as c:
-            # 1. MCP initialize auto-discovers clientInfo.name and issues Mcp-Session-Id.
+        with owner_client(jr, base_url="http://127.0.0.1:8730") as c:
+            # 1. An authorized client initializes a session independent of its advertised name.
+            ag = jr.agents.create("Antigravity", slug="antigravity", platform="antigravity")
+            jr.agents.update(ag["id"], can_write_global=True)
+            c.headers["Authorization"] = "Bearer " + jr.agents.issue_token(ag["id"])["token"]
             r_init = c.post("/mcp", json={
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -126,6 +130,14 @@ def test_http_mcp_server_realtime_lifecycle(tmp_path):
             tools = c.post("/mcp", headers={"Mcp-Session-Id": sid},
                            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]
             assert {t["name"] for t in tools} >= {"get_profile_summary", "recall_memory", "remember", "log_conversation"}
+            # No channel to listen on. A 404 would tell the client that its session has expired.
+            quiet = c.get("/mcp", headers={"Mcp-Session-Id": sid, "Accept": "text/event-stream"})
+            assert quiet.status_code == 405 and quiet.headers["allow"] == "POST"
+            # Clients let lookups and additions through without asking each time, but not replacements.
+            hints = {t["name"]: t["annotations"] for t in tools}
+            assert hints["recall_memory"] == {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+            assert not hints["remember"]["readOnlyHint"] and not hints["remember"]["destructiveHint"]
+            assert hints["update_project_task"]["destructiveHint"]
 
             # 3. Remember into agent space & about_me space (with idempotent dedupe).
             r_mem = c.post("/mcp", headers={"Mcp-Session-Id": sid}, json={
@@ -165,7 +177,8 @@ def test_http_mcp_server_realtime_lifecycle(tmp_path):
             }).json()["result"]["contents"][0]["text"]
             assert "关于我" in res_read
 
-            # 5. Platform filter works on /api/memories.
+            # 5. Platform filter works on /api/memories with the owner credential.
+            del c.headers["Authorization"]
             assert len(c.get("/api/memories", params={"platform": "antigravity"}).json()) == 2
             assert len(c.get("/api/agents").json()) == 1
 

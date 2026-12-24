@@ -1,0 +1,10 @@
+name: 想要的功能
+description: 说说你想用 Anima 做什么
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 你想做什么
+      description: 说说用在什么时候，现在是怎么解决的
+    validations:
+      required: true

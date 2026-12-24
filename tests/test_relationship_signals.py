@@ -70,3 +70,19 @@ def test_direct_boundary_is_not_a_negative_personality_label():
     out = read("不要替我决定", "先让我试一下")
     assert "空间" in out["attitude"]
     assert not read("我不希望你反驳我", "现在别反驳我", "你可以反驳我")["impression"]
+
+
+def test_pause_words_need_distinct_contexts_and_never_become_an_instruction_to_repeat():
+    lines = [
+        "我在想，就是，地图得有一条线",
+        "标记一下，就是，这里是起点",
+        "可以慢慢改，就是，先看整体",
+    ]
+    assert not read(*lines[:2])["impression"]
+    result = read(*lines)
+    assert "「就是」" in result["impression"] and "停顿" in result["impression"]
+    assert "就是" not in result["attitude"]
+    assert result["signals"][0]["count"] == 3
+    assert not read("这就是第一天", "那就是第二天", "地图就是蓝色")["impression"]
+    assert not read("比如说，就是，开头用这个", "绝对，就是，就是，就是，多说几遍")["impression"]
+    assert not read(*lines, *[f"一段新话{i}" for i in range(13)])["impression"]

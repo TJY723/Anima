@@ -1,0 +1,5 @@
+.card-import { display: grid; gap: 14px; }
+.card-import small { color: var(--muted-foreground); font-size: 12.5px; }
+.card-import p, .card-import blockquote { font-family: var(--reading); font-size: 15px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; scrollbar-width: thin; }
+.card-import blockquote { padding-left: 12px; border-left: 2px solid var(--border); }
+.card-import .card-stays { font-family: inherit; font-size: 13px; color: var(--muted-foreground); }

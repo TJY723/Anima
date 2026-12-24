@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Anima · 开始使用</title>
+<link rel="icon" href="{{logo}}">
+<style>
+:root{
+ color-scheme:light; --ink:#162b52;--muted:#526585;--accent:#344f96;--lit:#6656ae;--line:#cdd8eb;
+ --paper:#fff;--base:#f2f5fc;--veil:#e9effb;--soft:#f5f7fe;--ok:#196952;--warn:#933c36;--button:#304c90;
+ --shadow:0 24px 65px -38px #34488655,0 3px 15px -9px #30497733
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);
+ background:radial-gradient(ellipse 650px 440px at 87% 5%,#c7c1f344,transparent),radial-gradient(ellipse 740px 520px at 8% 43%,#c4d9ff42,transparent),var(--base);min-height:100vh}
+:root[data-theme="night"]{color-scheme:dark;--ink:#f0f4ff;--muted:#b3c1df;--accent:#b6cfff;--lit:#c2b3ff;--line:#354363;
+ --paper:#172036;--veil:#283857;--soft:#1d2a44;--base:#0f1628;--ok:#85e6c1;--warn:#ffbaa9;--button:#405fa8;--shadow:0 20px 55px -33px #0009}
+:root[data-theme="night"] body{background:radial-gradient(ellipse 700px 500px at 85% -8%,#65529e33,transparent),var(--base)}
+:root[data-theme="night"] .brand img{background:#eaf0ff;border-radius:50%;padding:3px}
+button,input{font:inherit;color:inherit}button,a{touch-action:manipulation}button{border:0;cursor:pointer;padding:0;background:transparent}
+a,button.text{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}
+button.text:hover,a:hover{text-decoration:underline}
+button:hover,.cta:hover{filter:brightness(1.08)}
+:focus-visible{outline:3px solid #758ce3;outline-offset:4px}
+[hidden]{display:none!important}::selection{background:#c8dafa;color:#14294e}
+.shell{width:min(1150px,91%);margin:auto}
+header,footer,.row,.brand,.tabs,.cta,.tools,.filetop,.action{display:flex;align-items:center}
+header{height:88px;justify-content:space-between}
+.brand{gap:5px;font:600 31px/1 Georgia,serif;letter-spacing:-1.3px}
+.brand img{width:38px;height:38px}
+.brand b{border-left:1px solid var(--line);margin-left:13px;padding-left:17px;font:500 14px/1.25 "Segoe UI",system-ui,sans-serif;letter-spacing:.06em}
+.tools{gap:20px;color:var(--muted);font-size:13px}
+.icon{width:20px;height:20px;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.round{height:38px;width:38px;display:grid;place-items:center;background:var(--paper);border:1px solid var(--line);border-radius:50%}
+.tabs{border-bottom:1px solid var(--line);gap:clamp(16px,4.8vw,74px)}
+.tabs a{display:flex;gap:10px;align-items:center;justify-content:center;position:relative;color:var(--muted);text-decoration:none;min-height:57px;padding:0 3px;font-size:16px}
+.tabs a[aria-current],.tabs a:hover{color:var(--accent)}
+.tabs a[aria-current]{font-weight:650}
+.tabs a[aria-current]::after{content:"";position:absolute;bottom:-1px;height:3px;border-radius:3px;left:0;right:0;background:linear-gradient(90deg,var(--accent),var(--lit))}
+.tabs a:last-child{margin-left:auto}
+main{padding:38px 0 0}
+.intro{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.14fr);align-items:center;gap:clamp(34px,5vw,76px);padding:14px 0 38px}
+.eyebrow{font-size:11px;line-height:1.5;letter-spacing:.19em;font-weight:700;color:var(--lit);display:flex;align-items:center;gap:13px}
+.eyebrow::before{content:"";height:1px;background:currentColor;width:29px}
+h1,h2,h3,p,figure,ol{margin:0}
+h1{font:650 clamp(32px,3.1vw,46px)/1.36 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;letter-spacing:-.035em;margin:13px 0 16px}
+h1 span{color:var(--accent)}
+.lead{color:var(--muted);font-size:16px;max-width:36em;line-height:1.92}
+.action{gap:20px;margin:28px 0 12px;flex-wrap:wrap}
+.cta{background:linear-gradient(112deg,var(--button),#53589d);color:#fff;box-shadow:0 6px 17px -6px #364e9999;padding:12px 21px;gap:12px;justify-content:center;text-decoration:none;font-weight:600;border-radius:12px;white-space:nowrap}
+.cta:hover{text-decoration:none}
+.cta small{font-size:12px;line-height:1;font-weight:400;letter-spacing:.03em;color:#eff3ff}
+.note{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.shot{display:block;position:relative;width:100%;overflow:hidden;border-radius:21px;box-shadow:var(--shadow);cursor:zoom-in;background:var(--paper);border:1px solid var(--line)}
+.shot img{display:block;width:100%;height:auto}
+.zoom{display:grid;place-items:center;position:absolute;right:12px;bottom:12px;background:var(--paper);color:var(--muted);padding:7px;border-radius:50%;border:1px solid var(--line)}
+.zoom svg{height:16px;width:16px}
+#astrbot .zoom{display:none}
+figcaption{display:flex;align-items:center;justify-content:space-between;margin-top:10px;color:var(--muted);font-size:13px;gap:10px}
+figure{min-width:0}
+.sheet{background:var(--paper);border-radius:20px;box-shadow:var(--shadow);border:1px solid var(--line);padding:27px 32px}
+h2{font-size:21px;line-height:1.5;font-weight:650;letter-spacing:-.015em}h3{font-size:16px;font-weight:650}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:38px;list-style:none;padding:0;margin-top:23px;counter-reset:step}
+.steps li{position:relative;counter-increment:step}
+.steps li::before{content:'0'counter(step);display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--line);border-radius:50%;background:var(--soft);font:bold 12px/1 "Segoe UI",sans-serif;color:var(--accent);margin-bottom:13px}
+.steps li:first-child::before{background:var(--button);color:white;border-color:var(--button)}
+.steps li:not(:last-child)::after{content:"";position:absolute;top:15px;left:45px;width:calc(100% - 45px);height:1px;background:var(--line)}
+.steps p,details p,.copytext{color:var(--muted);font-size:14px;margin:6px 0 0;line-height:1.86;overflow-wrap:anywhere}
+details{border-bottom:1px solid var(--line);padding:18px 0}
+details:first-of-type{margin-top:14px}
+summary{list-style:none;font-weight:600;color:var(--accent);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:20px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:20px;font-weight:400}details[open] summary::after{content:"−"}
+details[open] summary{margin-bottom:10px}
+.command{display:flex;align-items:center;background:var(--veil);border-radius:11px;padding:10px 13px;margin:12px 0;gap:15px;justify-content:space-between}
+code{font:13px/1.7 Consolas,monospace;overflow-wrap:anywhere;word-break:break-word}
+.command button{min-width:44px;color:var(--accent);font-size:13px;font-weight:600}
+.steps .command{margin-bottom:0}
+tr{border-bottom:1px solid var(--line)}td{vertical-align:top;padding:12px}td:first-child{width:9em}
+table{width:100%;border-collapse:collapse;font-size:14px;color:var(--muted)}
+.row{gap:18px;flex-wrap:wrap}
+.filetop{justify-content:space-between;gap:14px;margin:8px 0 21px}
+.filetop h1{font-size:34px;margin:0 0 9px}
+.drop{background:var(--paper);border:1.5px dashed var(--accent);border-radius:17px;text-align:center;padding:26px 15px;cursor:pointer;display:block}
+.drop.chosen,.drop:hover{background:var(--veil)}.drop:focus-within{outline:3px solid var(--accent)}
+.drop .icon{vertical-align:middle;margin-right:8px;color:var(--accent)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.report:not(:empty){margin-top:16px} .report p{font-size:14px;overflow-wrap:anywhere}
+.ok{color:var(--ok)}.bad{color:var(--warn)}
+.files{margin-top:23px}.file{display:grid;grid-template-columns:170px minmax(0,1fr) auto;align-items:center;gap:20px;padding:15px 0;border-top:1px solid var(--line)}
+.file b{font-weight:600}.file a{font-size:14px;font-weight:600}.file small{color:var(--muted)}.file code{display:block;color:var(--muted);font-size:12px}
+.files h2{margin-bottom:10px}
+.checks{display:grid;gap:12px;margin-top:14px} .checks label{display:flex;gap:10px;align-items:baseline;cursor:pointer}
+.checks input{accent-color:var(--accent);height:16px;width:16px;flex:none;transform:translateY(3px)}
+footer{color:var(--muted);font-size:13px;justify-content:space-between;padding:31px 0 37px;gap:18px}
+dialog{border:none;max-width:min(1280px,94vw);background:var(--paper);border-radius:18px;box-shadow:var(--shadow);padding:12px;color:var(--ink)}
+dialog::backdrop{background:#081833be}dialog img{display:block;max-height:78vh;max-width:100%;margin:auto;object-fit:contain;border-radius:10px}
+dialog .top{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:2px 4px 10px}
+dialog .round{flex:none}dialog strong{font-size:14px;margin-right:auto}dialog #actual{white-space:nowrap;font-size:13px}
+#stage{overflow:auto;max-height:77vh;border-radius:10px}#stage.full img{max-height:none;max-width:none;width:auto}
+#stage:focus-visible{outline-offset:0}
+@media(max-width:920px){
+ .intro{grid-template-columns:1fr 1fr;gap:25px}.action{flex-direction:column;align-items:flex-start;gap:11px;margin-top:18px}
+ .tabs{gap:3vw}.tabs a{font-size:15px}.sheet{padding:22px}.steps{gap:26px}
+}
+@media(max-width:740px){
+ header{height:70px}.shell{width:90%}.brand{font-size:26px}.brand b{display:none}.tools{gap:9px;font-size:12px}.brand img{width:31px;height:31px}
+ .tabs{gap:0;justify-content:space-between}.tabs a{font-size:13px;gap:5px;min-height:55px;padding:0 2px}.tabs a:last-child{margin-left:0}
+ main{padding-top:22px}.intro{grid-template-columns:100%;gap:20px;padding:7px 0 23px}h1{font-size:31px;margin:10px 0}.lead{font-size:15px;line-height:1.75}
+ .action{align-items:center;gap:13px;flex-direction:row}.cta{padding:11px 15px;gap:9px}.cta+.text{font-size:14px}.shot,.sheet{border-radius:16px}.zoom{display:none}
+ .sheet{padding:20px}.steps{display:block;margin-top:17px}.steps li{padding:0 0 21px 45px}.steps li:last-child{padding-bottom:0}
+ .steps li::before{position:absolute;top:0;left:0}.steps li:not(:last-child)::after{width:1px;height:calc(100% - 48px);left:16px;top:40px}
+ .filetop{display:block}.filetop h1{font-size:28px}.file{grid-template-columns:minmax(0,1fr) auto;gap:4px}.file>div{grid-row:2;grid-column:1 / -1}
+ .file code{font-size:11px}.row{gap:10px}footer{flex-direction:column;align-items:flex-start;gap:6px}footer a{display:inline-block}details,summary{font-size:14px}
+ .tabs .icon{width:17px;height:17px}td{padding:9px 4px}td:first-child{width:6em}.command{padding:10px;gap:6px}
+}
+@media(max-width:515px){.tabs a{min-width:18%;flex-direction:column;line-height:1.4;min-height:62px}.tools .prefix{display:none}}
+@media(max-width:375px){.action{flex-direction:column;align-items:stretch}.tabs a{font-size:12px;padding:0}.sheet{padding:17px}.steps li{padding-left:39px}h1{font-size:28px}.note{font-size:12px}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;height:0;width:0" aria-hidden="true">
+ <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></symbol>
+ <symbol id="stack" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5M12 6.5h5M12 17.5h5"/></symbol>
+ <symbol id="plug" viewBox="0 0 24 24"><path d="m14 3 7 7M10 8l6 6m-9-2 5 5M3 21l5-5m3-9 4-4m2 10 4-4M6 10a5.65 5.65 0 1 0 8 8l2-2-8-8z"/></symbol>
+ <symbol id="bubble" viewBox="0 0 24 24"><path d="M20.8 11.6A9 9 0 0 1 8 19.7L3 21l1.2-5.1A8.9 8.9 0 1 1 20.8 11.6Z"/><path d="m12 6.9 1.3 3.4 3.4 1.3-3.4 1.3-1.3 3.4-1.3-3.4-3.4-1.3 3.4-1.3z"/></symbol>
+ <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5.6-4 9.1-8 11-4-1.9-8-5.4-8-11V5z"/><path d="m8.4 11.9 2.5 2.5 4.8-5"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+ <symbol id="zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M10 7v6m-3-3h6"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M21 12.7A9 9 0 1 1 11.3 3a7.25 7.25 0 0 0 9.7 9.7Z"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.6 1.6M17.4 17.4 19 19M5 19l1.6-1.6M17.4 6.6 19 5"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<div class="shell">
+<header>
+ <div class="brand"><img src="{{logo}}" alt="">Anima <b>开始使用</b></div>
+ <div class="tools"><span><span class="prefix">版本　</span>{{version}}</span><button class="round" id="theme" type="button" aria-label="切换到深色"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg></button></div>
+</header>
+<nav class="tabs" aria-label="使用指南">
+ <a href="#windows" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>Windows</a>
+ <a href="#dsh"><svg class="icon" aria-hidden="true"><use href="#plug"/></svg>DSH</a>
+ <a href="#server"><svg class="icon" aria-hidden="true"><use href="#stack"/></svg>服务器部署</a>
+ <a href="#astrbot"><svg class="icon" aria-hidden="true"><use href="#bubble"/></svg>AstrBot</a>
+ <a href="#verify"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>检查文件</a>
+</nav>
+<noscript>当前浏览器关闭了脚本，页面已展开全部指南。请使用随包的 SHA256SUMS.txt 核对文件。</noscript>
+<main>
+<section id="windows" aria-labelledby="w-title">
+ <div class="intro">
+  <div>
+   <div class="eyebrow">ANIMA　/　WINDOWS X64</div>
+   <h1 id="w-title">从一句偏好开始，<br><span>让它慢慢懂你。</span></h1>
+   <p class="lead">先告诉它你喜欢怎样的回答，再看看它在私聊和群聊里分别会记起什么。试用时不改日常记忆，也不用填写模型密钥。</p>
+   <div class="action">
+    <a class="cta" href="{{preview.name}}" download><svg class="icon" aria-hidden="true"><use href="#down"/></svg>独立试用 <small>{{preview.label}}</small></a>
+    <a class="text" href="{{regular.name}}" download>安装常用版 ↗</a>
+   </div>
+   <p class="note">Windows 10 / 11 · 程序未签名，请先<a href="#verify">核对文件</a>。</p>
+  </div>
+  <figure>
+   <button type="button" class="shot" aria-label="放大独立试用界面"><img width="1280" height="880" src="{{windows}}" alt="独立试用的第一步，给灵魂取个名字"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption><span>独立试用 · 首次打开</span><span>点图放大</span></figcaption>
+  </figure>
+ </div>
+ <div class="sheet">
+  <h2>第一次用，试试这三步</h2>
+  <ol class="steps">
+   <li><h3>打开试用程序</h3><p>解压后双击 <b>{{preview.name}}</b>。看到「独立试用」就可以开始。保留名字 Anima，点「创建并继续」。</p></li>
+   <li><h3>写下自己的习惯</h3><p>点「喜欢举例」，也可以自己写一句「我喜欢先看一个例子」。点「存入『关于我』并继续」。</p></li>
+   <li><h3>换个场合再看看</h3><p>点「试试私聊」，刚才那句话应该出现。点「换到群聊」，它应该消失。这里会实际查找记忆，不会发送消息。</p></li>
+  </ol>
+ </div>
+ <details><summary>准备长期使用，怎么连接 Codex 或 Claude Code？</summary>
+  <p>从托盘退出试用，核对来源后运行同目录的 <b>{{regular.name}}</b>。如果已装过常用版，请先下载整库备份。试用库独立存放，常用版不会自动合并其中的记录。</p>
+  <p>在常用版保存一条「关于我」的偏好。选择检测到的应用，点「连接并共享」。这会先备份原有配置，再为该应用写入独立凭据。重新打开应用，在新对话里发送下面的话。</p>
+  <div class="command"><code>请调用 Anima 的 recall_memory 查找我的学习偏好，只说你实际读到的内容。</code><button type="button">复制</button></div>
+  <p>回到 Anima，看引导页是否显示「已成功读到记忆」。只想给这个应用单独的记忆空间时选「仅连接」。使用 DeepSeek Harness 请看<a href="#dsh">DSH 安装</a>。连接 AstrBot 请走<a href="#astrbot">插件配对</a>。</p>
+ </details>
+ <details><summary>怎么让 Anima 登录后自动启动？</summary>
+  <p>Windows 常用版进入首页后，点右上角齿轮「系统设置 → 常规与外观」，打开「登录 Windows 后自动启动」。默认关闭，只影响当前用户。开启时默认静默，登录后在托盘运行。想同时打开网页，就关掉「静默启动」。</p>
+  <p>双击托盘火焰打开主页。右键可查看服务和授权数量、打开通用设置或退出。关闭网页后服务仍会运行。退出只结束本次运行，关闭自启开关才会取消下次登录启动。</p>
+  <p>独立试用和服务器不会修改 Windows 启动项。如果系统禁用了 Anima，请在 Windows「设置 → 应用 → 启动」中检查。配对数量只表示授权，实际是否取到记忆请到「连接应用」查看。</p>
+ </details>
+ <details><summary>在哪里修改印象、说话习惯和项目进度？</summary>
+  <p>在「灵魂」选择「相处记录与修正」，可以修改或忽略某次解读，也能试一句话，预览不同表达。打开左侧「人物」切换人物，分别调整私聊称呼和说话方式。每个角色的观察各自保留。</p>
+  <p>从「我的项目」查看阶段线，编辑任务的完成度、要求和下一步。交接给其他应用之前，逐一确认它们有这个项目的读写权限。</p>
+ </details>
+ <details><summary>怎么升级、备份或换一台电脑？</summary>
+  <p>先在「系统设置 → 备份与用量」下载整库 ZIP，再退出旧版并安装新版。备份含私人记录和附件，未加密，请单独保管。升级后检查连接，旧版无凭据的连接需要重新授权。</p>
+  <p>在目标桌面的同一设置页选择「从备份恢复」，核对预览后再确认。恢复会替换目标内容，不合并两个库。恢复后重新核对应用授权和模型设置。迁往服务器请看<a href="#server">服务器部署</a>。</p>
+ </details>
+</section>
+<section id="dsh" aria-labelledby="d-title">
+ <div class="intro">
+  <div>
+   <div class="eyebrow">ANIMA　/　DEEPSEEK HARNESS</div>
+   <h1 id="d-title">换个工作区，<br><span>保留各自的默契。</span></h1>
+   <p class="lead">先在 DSH 存一句偏好，开个新会话试试。想让熟悉的角色记住相处经历，再连接 Windows 或服务器上的 Anima。</p>
+   <div class="action">
+    <a class="cta" href="{{dsh.name}}" download><svg class="icon" aria-hidden="true"><use href="#down"/></svg>DSH 插件包 <small>{{dsh.label}}</small></a>
+    <a class="text" href="#windows">获取 Anima ↗</a>
+   </div>
+   <p class="note">使用本机 DSH 的网页或桌面界面。已安装「Anima 记忆」可以直接打开插件。</p>
+  </div>
+  <figure>
+   <button type="button" class="shot" aria-label="放大 DSH 插件设置"><img width="1360" height="870" src="{{dsh}}" alt="在 Anima 记忆中选择工作区，直接写入第一条偏好"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption><span>DSH · 直接用本地记忆</span><span>点图放大</span></figcaption>
+  </figure>
+ </div>
+ <div class="sheet">
+  <h2>先让它记住一句话</h2>
+  <ol class="steps">
+   <li><h3>复制插件路径</h3><p>找到 <b>{{dsh.name}}</b>，不用解压。Windows 可按住 Shift 右击，选「复制文件地址」。已装 Anima 常用版时，也能从「连接应用 → 常用软件 → DeepSeek Harness」复制插件路径。</p></li>
+   <li><h3>在 DSH 启用</h3><p>打开「插件 → 添加插件」，粘贴完整路径并去掉两端引号。点「安装 → 立即启用」。打开「Anima 记忆」，按提示点「刷新并继续」，再回到「插件 → Anima 记忆」。</p></li>
+   <li><h3>换个会话试试</h3><p>选择工作区，在「直接用本地记忆」填入「我说收一下时，用三句话说清结果」，点「保存记忆」。在同一工作区新建会话，试着说「收一下」。</p></li>
+  </ol>
+ </div>
+ <details><summary>想带上 Anima 的角色、称呼和相处经历？</summary>
+  <p>在 Anima 常用版或服务器网页打开「连接应用 → 常用软件 → DeepSeek Harness」，选角色和权限，生成一次性连接码。回到 DSH 对应工作区，选「连接 Anima」。在 5 分钟内粘贴连接码、核对服务地址，点「确认连接」。不要把连接码发到聊天中。</p>
+  <p>已有灵魂插件时选「只补记忆」。希望 Anima 影响表达时选「角色与记忆」。默认只读。开启写入后，前者只记明确指定的短句，后者还会记录完成对话中的用户短消息。可以在 Anima 查看、修正或忽略理解有误的记录。</p>
+  <p>连接后保持 Anima 运行。异地访问使用可从 DSH 主机访问的 HTTPS 地址或通向服务器的本机隧道。同一角色配给多个工作区时，角色记忆会共用。可以随时撤销授权，之前进入会话历史的内容由 DSH 管理。</p>
+ </details>
+ <details><summary>已经配对，为什么还没想起我的偏好？</summary>
+  <p>「已配对」说明连接成功。先检查偏好存在哪儿。默认只读取所选角色的专属记忆。如果存入了「关于我」，请确认角色有权读取，配对时还要打开<b>也能读取「关于我」</b>。已有连接如需扩大范围，请撤销后重新配对。</p>
+  <p>在对应工作区新开对话，直接问刚存的偏好。回到 Anima 的首次设置点「查看连接结果」，也可以打开「连接应用 → 常用软件 → DeepSeek Harness」。「已返回 1 条记忆」表示插件取到了资料，模型如何使用仍要看实际回答。</p>
+ </details>
+ <details><summary>能在 DSH 的插件目录里直接安装吗？</summary>
+  <p>如果所用目录已收录，在「插件 → 发现」搜索「Anima 记忆」，核对包名 <code>dsh-anima-memory</code>、来源和版本，安装后点「立即启用」。找不到「发现」时，可在「插件 → 已安装 → 实验性插件」启用「自定义插件索引」，再到「发现 → 添加索引源」填入可信地址。</p>
+  <p>找不到插件或安装失败时，直接用本页的文件即可。两种方式只选一种。工作区所有者需要在本机管理插件。</p>
+ </details>
+ <details><summary>我只想在 DSH 里记偏好，能跳过某条消息吗？</summary>
+  <p>单独使用「工作区记忆」无需安装 Anima。只有勾选写入后，在聊天中说「请记住」才会新增偏好。加一句「这条不要写入记忆」，插件会跳过本轮的回忆和记录。</p>
+  <p>这只控制插件。DSH 仍会把输入发给所选模型，之前进入历史的资料也可能继续使用。请勿输入密钥或敏感资料。</p>
+ </details>
+</section>
+<section id="server" aria-labelledby="s-title">
+ <div class="intro">
+  <div>
+   <div class="eyebrow">ANIMA　/　LINUX X86-64</div>
+   <h1 id="s-title">电脑关机后，<br><span>记忆依然在线。</span></h1>
+   <p class="lead">让 Anima 在你管理的服务器上常驻。一个人管理一份库。浏览器和机器人可以接入同一台服务器，桌面库和服务器库不会自动同步。</p>
+   <div class="action">
+    <a class="cta" href="{{offline.name}}" download><svg class="icon" aria-hidden="true"><use href="#down"/></svg>离线部署包 <small>{{offline.label}}</small></a>
+    <a class="text" href="{{source.name}}" download>源码包 · {{source.label}} ↗</a>
+   </div>
+   <p class="note">两种包选一个。离线包内置镜像，源码包首次构建需要网络。</p>
+  </div>
+  <figure>
+   <button type="button" class="shot" aria-label="放大自托管服务器界面"><img width="1280" height="834" src="{{server}}" alt="保存第一条偏好后，自托管服务的引导结果"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption><span>自托管 · 核对保存结果</span><span>点图放大</span></figcaption>
+  </figure>
+ </div>
+ <div class="sheet">
+  <h2>从空白服务器开始</h2>
+  <ol class="steps">
+   <li><h3>准备目录</h3><p>准备好 Docker Engine 和支持 --wait 的 Compose v2。核对压缩包后，将其解压到固定目录，在 anima-server 里打开终端。</p></li>
+   <li><h3>启动服务</h3><p>执行下面的命令，等终端显示已就绪。默认只在服务器本机开放 8730 端口。</p>
+    <div class="command"><code>sh deploy/start-server.sh</code><button type="button">复制</button></div></li>
+   <li><h3>配对浏览器</h3><p>在服务器本机打开 <code>http://127.0.0.1:8730/</code>。输入终端显示的配对码，5 分钟内有效，只能用一次。异地访问先建立隧道。</p></li>
+  </ol>
+ </div>
+ <details><summary>服务器在另一台机器上，怎么用自己的浏览器打开？</summary>
+  <p>在自己的电脑上，将下面的用户名和主机名换成实际信息。确认主机指纹后保持连接，在浏览器打开 <code>http://127.0.0.1:18730/</code>。也可以按随包 README.md 设置可信的 HTTPS 反向代理。</p>
+  <div class="command"><code>ssh -N -L 127.0.0.1:18730:127.0.0.1:8730 user@your-server</code><button type="button">复制</button></div>
+ </details>
+ <details><summary>配对码过期，或终端没有显示配对码？</summary>
+  <p>在服务器的部署目录执行下方命令，取新码后粘贴到「连接服务器」。不要把管理配对码交给机器人。服务器重启后需要重新登录。</p>
+  <div class="command"><code>docker compose exec anima pair</code><button type="button">复制</button></div>
+ </details>
+ <details><summary>迁移旧库、更新和恢复有哪些注意事项？</summary>
+  <p>从旧实例下载并妥善保管整库 ZIP。在服务器包内的 README.md 找到「数据、更新和恢复」，用新的 Compose 项目名和端口恢复。目标卷必须为空。核对人物、记忆、项目和附件后再重新授权应用。</p>
+  <p>更新既有服务时保留原项目名和数据卷。镜像没有桌面凭据管理器，云模型密钥按明文保存在私有卷，限制 Docker 和数据卷的访问。浏览器只能下载服务器备份。</p>
+ </details>
+</section>
+<section id="astrbot" aria-labelledby="a-title">
+ <div class="intro">
+  <div>
+   <div class="eyebrow">ANIMA　/　ASTRBOT</div>
+   <h1 id="a-title">先认出你，<br><span>再记住你的习惯。</span></h1>
+   <p class="lead">先用自己的 QQ 或微信私聊测试。每台机器人选择一个灵魂，默认只读取。选中的朋友有各自的称呼和相处提示，看不到你授权给自己的记忆。</p>
+   <div class="action">
+    <a class="cta" href="{{plugin.name}}" download><svg class="icon" aria-hidden="true"><use href="#down"/></svg>插件安装包 <small>{{plugin.label}}</small></a>
+    <a class="text" href="#server">准备服务器 ↗</a>
+   </div>
+   <p class="note">配套 Anima 常用版或服务器版。隔离验收使用 AstrBot 4.29.4。</p>
+  </div>
+  <figure>
+   <button type="button" class="shot" aria-label="放大本人读取回执"><img width="920" height="341" src="{{owner}}" alt="只授权本人并成功读到一条记忆"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption><span>默认只读 · 虚构账号示例</span><span>点图放大</span></figcaption>
+  </figure>
+ </div>
+ <div class="sheet">
+  <h2>把一个灵魂带进私聊</h2>
+  <ol class="steps">
+   <li><h3>在 AstrBot 安装插件</h3><p>先确认已有机器人可以私聊回复。在「扩展 → 插件」从文件安装 <b>{{plugin.name}}</b>。保留完整 ZIP，无需解压。</p></li>
+   <li><h3>在 Anima 核对账号</h3><p>「连接应用 → 聊天与网页端 → 连接 AstrBot」中选择角色、平台，填写机器人配置 ID。下一步再填你自己的发送者 ID，确认后选「绑定并选中」。</p></li>
+   <li><h3>粘贴配对串，发一条私聊</h3><p>点击「生成配对串」并复制，5 分钟内粘贴到插件配置，保存并按需重载。用选中的账号发条文字私聊，在 Anima 刷新连接记录。</p></li>
+  </ol>
+ </div>
+ <details><summary>这三个 ID 怎么填？机器人和 Anima 不在同一台机器怎么办？</summary>
+  <table>
+   <tbody><tr><td>机器人 ID</td><td>来自 AstrBot 的机器人配置，例如 demo-qq。每台机器人只保留一条配对。</td></tr>
+   <tr><td>本人的账号</td><td>你在平台给机器人发私聊时的发送者 ID，保留前导零。微信的 ID 可能与昵称或微信号不同。</td></tr>
+   <tr><td>友人的账号</td><td>先到「人物与友人档案」为对方单独绑定，不要绑定到本人。同昵称也要分别确认。</td></tr></tbody>
+  </table>
+  <p>「插件访问地址」要让机器人能访问。同一台电脑上的两个普通程序可用本机地址。两个容器同处受控的专用网络可选 <code>http://anima:8730</code>。分开部署请用机器人信任的 HTTPS 根地址。管理电脑的 SSH 隧道不会自动提供机器人连接。</p>
+ </details>
+ <details><summary>如何知道它真的读取了记忆，或者记录了对话？</summary>
+  <p>先在 Anima 的「关于我」里存一条「我喜欢用具体的例子学习新知识」。用已授权账号私聊「我喜欢用什么方式学习新知识？」。在连接记录核对读取时间。显示「已连接」只代表配对成功。</p>
+  <p>想保留对话时需选择「读取并记录」。取得对话者同意后再开启。私聊文字与完整模型回复会送至 Anima。没有完整回复、消息 ID 或普通文字时可能跳过。读取时间和记录时间分别显示。</p>
+  <figure style="max-width:690px;margin:20px auto">
+   <button type="button" class="shot" aria-label="放大连接回执"><img width="920" height="446" src="{{activity}}" alt="两台测试机器人分别显示读取和记录时间"><span class="zoom"><svg class="icon" aria-hidden="true"><use href="#zoom"/></svg></span></button>
+   <figcaption>两个测试机器人 · 虚构消息</figcaption>
+  </figure>
+ </details>
+ <details><summary>怎样保护私聊，或随时停用？</summary>
+  <p>仅开启受信任的机器人。检查 AstrBot 的会话隔离、日志和模型设置，避免同时给共用机器人提供通用 MCP 凭据。「只读取」也会把本轮查询交给 Anima，并将匹配内容加入宿主模型输入。模型及其他插件可能保留副本。</p>
+  <p>不要把配对串发送到聊天。配对成功后保留配置里的原行。插件凭据存在 AstrBot 插件数据库。停用时先在 Anima「连接记录」撤销，再移除配置中的对应行。已经交给其他程序的内容和历史记录不会随之清除。</p>
+ </details>
+</section>
+<section id="verify" aria-labelledby="v-title">
+ <div class="filetop">
+  <div>
+   <h1 id="v-title">核对你拿到的文件</h1>
+   <p class="lead">从解压后的目录选取下方任一文件。检查仅在本机完成，无需上传。</p>
+  </div>
+  <a href="SHA256SUMS.txt" download>保存完整校验清单 ↓</a>
+ </div>
+ <label class="drop" for="picker">
+  <input class="sr-only" id="picker" type="file" multiple accept=".zip,.exe,.tgz">
+  <svg class="icon" aria-hidden="true"><use href="#shield"/></svg><strong>点击选择文件，或拖到这里</strong>
+  <p class="note">最多同时核对 6 份文件 · SHA-256</p>
+ </label>
+ <div class="report" id="report" role="status" aria-live="polite" aria-atomic="true"></div>
+ <div class="files sheet">
+  <h2>随包文件</h2>
+  <p class="note" style="margin-bottom:12px">校验可以发现文件损坏，不能证明发布者身份。请先确认文件来源。安装程序未签名，请遵守设备安全策略。</p>
+  <div id="manifest"></div>
+ </div>
+ <details><summary>验收时，建议试这几件事</summary>
+  <div class="checks">
+   <label><input type="checkbox">试用时在私聊中找到偏好，切到群聊后不再出现。</label>
+   <label><input type="checkbox">在「灵魂」核对印象的原话，修改一项说话习惯后重开核对。</label>
+   <label><input type="checkbox">在「我的项目」查看起点、当前阶段和终点，将任务交给获授权的应用。</label>
+   <label><input type="checkbox">在单独的测试库里备份、恢复，核对附件与任务，旧令牌应失效。</label>
+   <label><input type="checkbox">配对服务器后锁定标签页，原配对码不能再次使用。</label>
+   <label><input type="checkbox">在 DSH 新会话核对「直接用本地记忆」，并检查默认只读。</label>
+   <label><input type="checkbox">用虚构或已获同意的私聊核对机器人回执，撤销后不再有新增记录。</label>
+  </div>
+  <p class="note">勾选只在当前页面有效。测试升级和恢复请使用独立环境，保护日常数据。</p>
+ </details>
+</section>
+</main>
+<footer><span>Anima　·　容器会换，灵魂不散。</span><span>离线指南　/　{{version}}　·　<a href="#verify">文件与验收</a></span></footer>
+</div>
+<dialog aria-labelledby="caption" id="inspector"><div class="top"><strong id="caption">界面预览</strong><button type="button" class="text" id="actual" aria-pressed="false">原图</button><button type="button" class="round" aria-label="关闭预览"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></div><div id="stage" tabindex="0" aria-label="截图，可滚动查看"><img alt=""></div></dialog>
+<script>
+'use strict';
+const all=selector=>Array.from(document.querySelectorAll(selector))
+const id=key=>document.getElementById(key)
+const sections=all("main>section")
+const entries={{manifest}}
+const names={preview:"Windows 试用",regular:"Windows 常用版",offline:"Linux 离线包",source:"服务器源码包",dsh:"DSH 插件包",plugin:"AstrBot 安装包"}
+function show(){
+  const section=sections.find(item=>item.id===location.hash.slice(1))||sections[0]
+  for(const entry of sections)entry.hidden=entry!==section
+  for(const link of all('nav a')){
+    if(link.hash==='#'+section.id)link.setAttribute('aria-current','page')
+    else link.removeAttribute('aria-current')
+  }
+  document.title=section.querySelector('h1').textContent+' · Anima'
+  window.scrollTo(0,0)
+}
+show()
+window.addEventListener('hashchange',show)
+if(location.hash)window.addEventListener('load',()=>window.scrollTo(0,0),{once:true})
+function theme(dark){
+  document.documentElement.dataset.theme=dark?'night':'day'
+  id('theme').setAttribute('aria-label',dark?'切换到浅色':'切换到深色')
+  id('theme').querySelector('use').setAttribute('href',dark?'#sun':'#moon')
+}
+theme(window.matchMedia('(prefers-color-scheme:dark)').matches)
+id('theme').onclick=()=>theme(document.documentElement.dataset.theme!=='night')
+const dialog=id('inspector')
+for(const button of all('.shot')){
+  button.onclick=()=>{
+    const img=button.querySelector('img')
+    id('caption').textContent=img.alt
+    dialog.querySelector('img').src=img.src
+    dialog.querySelector('img').alt=img.alt
+    id('stage').classList.remove('full')
+    id('actual').textContent='原图'
+    id('actual').setAttribute('aria-pressed','false')
+    dialog.showModal()
+    id('stage').scrollTo(0,0)
+  }
+}
+id('actual').onclick=()=>{
+  const full=id('stage').classList.toggle('full')
+  id('actual').textContent=full?'适应窗口':'原图'
+  id('actual').setAttribute('aria-pressed',String(full))
+  id('stage').scrollTo(0,0)
+}
+dialog.querySelector('.round').onclick=()=>dialog.close()
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
+for(const button of all('.command button')){
+  let timer
+  button.onclick=async()=>{
+    const code=button.previousElementSibling
+    try{
+      await navigator.clipboard.writeText(code.textContent)
+      button.textContent="已复制"
+    }catch{
+      const selection=window.getSelection()
+      selection.removeAllRanges()
+      const range=document.createRange()
+      range.selectNodeContents(code)
+      selection.addRange(range)
+      button.textContent="请手动复制"
+    }
+    clearTimeout(timer)
+    timer=setTimeout(()=>button.textContent="复制",2750)
+  }
+}
+function add(parent,type,text,cls){
+  const el=document.createElement(type)
+  el.textContent=text
+  if(cls)el.className=cls
+  parent.append(el)
+  return el
+}
+for(const [key,file] of Object.entries(entries)){
+  const row=add(id('manifest'),'div','','file')
+  add(row,'b',names[key])
+  const details=add(row,'div','')
+  const link=add(details,'a',file.name)
+  link.href=file.name
+  link.download=file.name
+  add(details,'code',file.sha)
+  add(row,'small',file.label)
+}
+const pick=id('picker'),drop=document.querySelector('.drop'),report=id('report')
+const files=Object.values(entries)
+let run=0
+async function check(selected){
+  const task=++run
+  report.replaceChildren()
+  if(!window.crypto?.subtle){
+    add(report,'p','浏览器不支持本地校验。请用系统工具比对下方 SHA-256。','bad')
+    return
+  }
+  if(!selected.length||selected.length>files.length){
+    add(report,'p','请一次选 1 至 6 个随包文件。','bad')
+    return
+  }
+  for(const file of selected){
+    if(run!==task)return
+    const match=files.find(item=>item.name===file.name)
+    const bySize=files.filter(item=>item.size===file.size)
+    if(!bySize.length){
+      add(report,'p',file.name+(match?' · 文件大小与本版不符，请先不要运行。':' · 不在本版文件清单中。'),'bad')
+      continue
+    }
+    const result=add(report,'p',file.name+' · 正在核对…')
+    try{
+      const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+      if(run!==task)return
+      const hex=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+      const found=bySize.find(item=>hex===item.sha)
+      if(found===match&&found){
+        result.className='ok'
+        result.textContent=file.name+' · 校验一致'
+      }else{
+        result.className='bad'
+        result.textContent=file.name+(found?' · 文件名不同，实际内容对应 '+found.name+'，请核实用途。':' · 内容不一致，请先不要运行。')
+      }
+    }catch{
+      result.className='bad'
+      result.textContent=file.name+' · 无法读取，请确认文件完整并重试。'
+    }
+  }
+}
+pick.onchange=()=>{const selected=Array.from(pick.files);pick.value='';check(selected)}
+for(const event of ['dragover','drop'])window.addEventListener(event,e=>e.preventDefault())
+drop.ondragover=()=>drop.classList.add('chosen')
+drop.ondragleave=()=>drop.classList.remove('chosen')
+drop.ondrop=e=>{drop.classList.remove('chosen');check(Array.from(e.dataTransfer.files))}
+</script>
+</body>
+</html>

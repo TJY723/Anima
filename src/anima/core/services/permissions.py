@@ -16,6 +16,13 @@ Action = Literal["read", "propose", "write"]
 _COLUMNS = {"read": "can_read", "propose": "can_propose", "write": "can_write"}
 
 
+# A grant cannot turn another character's or tool's memory into a shared project.
+_PRIVATE_SPACE = (
+    "SELECT n.id FROM namespaces n JOIN principals p ON p.id=n.owner_principal_id"
+    " WHERE p.kind IN ('character','agent','app') AND n.kind IN ('character','character_self','project')"
+)
+
+
 class PermissionService:
     def __init__(self, db: Database, owner_id: str) -> None:
         self.db = db
@@ -26,6 +33,10 @@ class PermissionService:
         """Replace any active grant of this principal on this namespace."""
         if not self.db.query_one("SELECT 1 FROM namespaces WHERE id=?", (namespace_id,)):
             raise NotFound(namespace_id)
+        if principal_id != self.owner_id and self.db.query_one(
+            _PRIVATE_SPACE + " AND n.id=? AND p.id!=?", (namespace_id, principal_id)
+        ):
+            raise PermissionDenied("专属空间只能由所属灵魂使用。共同工作请选项目空间。")
         gid = new_id("grant")
         now = utcnow()
         with self.db.tx() as c:
@@ -56,8 +67,8 @@ class PermissionService:
             return [r["id"] for r in self.db.query("SELECT id FROM namespaces")]
         rows = self.db.query(
             "SELECT DISTINCT target_id FROM grants WHERE principal_id=? AND target_kind='namespace'"
-            " AND revoked_at IS NULL AND can_read=1",
-            (principal_id,),
+            " AND revoked_at IS NULL AND can_read=1 AND target_id NOT IN (" + _PRIVATE_SPACE + " AND p.id!=?)",
+            (principal_id, principal_id),
         )
         return [r["target_id"] for r in rows]
 
@@ -117,14 +128,29 @@ class PermissionService:
         )
         return [dict(r) for r in rows]
 
+    def primary_space(self, principal_id: str) -> str | None:
+        """Personal conversation space of an active character or agent."""
+        row = self.db.query_one(
+            "SELECT COALESCE(c.character_namespace_id, a.namespace_id) AS ns FROM principals p"
+            " LEFT JOIN characters c ON c.id=p.id LEFT JOIN agents a ON a.id=p.id"
+            " WHERE p.id=? AND p.archived_at IS NULL", (principal_id,),
+        )
+        return row["ns"] if row else None
+
+    def may_use_personal_space(self, principal_id: str, action: Action = "read") -> bool:
+        if principal_id == self.owner_id:
+            return True
+        ns = self.primary_space(principal_id)
+        return bool(ns and self.can(principal_id, ns, action))
+
     def can(self, principal_id: str, namespace_id: str, action: Action) -> bool:
         if principal_id == self.owner_id:
             return True
         column = _COLUMNS[action]
         row = self.db.query_one(
             "SELECT 1 FROM grants WHERE principal_id=? AND target_kind='namespace' AND target_id=?"
-            f" AND revoked_at IS NULL AND {column}=1",
-            (principal_id, namespace_id),
+            f" AND revoked_at IS NULL AND {column}=1 AND target_id NOT IN (" + _PRIVATE_SPACE + " AND p.id!=?)",
+            (principal_id, namespace_id, principal_id),
         )
         return row is not None
 

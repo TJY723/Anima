@@ -14,7 +14,6 @@ Safety rules:
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
@@ -25,25 +24,9 @@ from urllib.parse import urlsplit
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.services.agents import AgentCategory, AgentService
-from anima.core.services.client_config import edit_client, has_codex_entry
+from anima.core.services.client_config import edit_client, edit_guide, entry_hash, guide_text, has_guide, read_client
 from anima.core.services.digest import DigestService
 from anima.core.services.permissions import PermissionService
-
-
-def _read_json_safe(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def _has_anima_mcp(path: Path) -> bool:
-    data = _read_json_safe(path)
-    servers = data.get("mcpServers")
-    return isinstance(servers, dict) and "anima" in servers
 
 
 def _find_astrbot_mcp(home: Path) -> tuple[bool, Path | None]:
@@ -108,7 +91,7 @@ class VesselService:
         self.owner_id = owner_id
         self.global_namespace_id = global_namespace_id
         self._home = home_dir or Path.home()
-        self._scan_drives = scan_drives
+        self._scan_drives = scan_drives and os.environ.get("ANIMA_SCAN_DRIVES") != "0"
         self._config_lock = threading.Lock()
         configured = os.environ.get("CODEX_HOME") if home_dir is None else None
         self._codex = Path(configured) if configured else self._home / ".codex"
@@ -123,8 +106,11 @@ class VesselService:
         cursor_cfg = home / ".cursor" / "mcp.json"
         cursor_found = cursor_cfg.is_file() or (home / ".cursor").is_dir()
 
-        agy_cfg = home / ".gemini" / "antigravity" / "mcp_config.json"
-        agy_found = agy_cfg.is_file() or (home / ".gemini" / "antigravity").is_dir()
+        # Antigravity moved its settings to ~/.gemini/config. Older versions still read the folder of the app itself.
+        agy_dir = home / ".gemini" / "antigravity"
+        agy_new = home / ".gemini" / "config"
+        agy_cfg = (agy_new if agy_new.is_dir() else agy_dir) / "mcp_config.json"
+        agy_found = agy_cfg.is_file() or agy_dir.is_dir()
 
         astr_found, astr_cfg = _find_astrbot_mcp(home) if self._scan_drives else (False, None)
         if not astr_found:
@@ -144,7 +130,7 @@ class VesselService:
                 "id": "codex", "name": "Codex", "platform": "codex", "category": "agent",
                 "kind_label": "编程助手", "description": "在新会话里延续工作偏好和项目约定。",
                 "detected": codex_found, "config_path": str(codex_cfg) if codex_found else "",
-                "can_infuse": codex_found, "infused": codex_found and has_codex_entry(codex_cfg),
+                "can_infuse": codex_found,
                 "transport": "http_mcp",
             },
             {
@@ -157,7 +143,6 @@ class VesselService:
                 "detected": claude_found,
                 "config_path": str(claude_cfg) if claude_found else "",
                 "can_infuse": claude_found,
-                "infused": _has_anima_mcp(claude_cfg) if claude_found else False,
                 "transport": "http_mcp",
             },
             {
@@ -170,7 +155,6 @@ class VesselService:
                 "detected": agy_found,
                 "config_path": str(agy_cfg) if agy_found else "",
                 "can_infuse": agy_found,
-                "infused": _has_anima_mcp(agy_cfg) if agy_found else False,
                 "transport": "http_mcp",
             },
             {
@@ -183,7 +167,6 @@ class VesselService:
                 "detected": cursor_found,
                 "config_path": str(cursor_cfg) if cursor_found else "",
                 "can_infuse": cursor_found,
-                "infused": _has_anima_mcp(cursor_cfg) if cursor_found else False,
                 "transport": "http_mcp",
             },
             {
@@ -196,7 +179,6 @@ class VesselService:
                 "detected": astr_found,
                 "config_path": str(astr_cfg) if astr_cfg else "",
                 "can_infuse": bool(astr_cfg),
-                "infused": _has_anima_mcp(astr_cfg) if astr_cfg else False,
                 "transport": "http_mcp",
             },
             {
@@ -209,7 +191,6 @@ class VesselService:
                 "detected": cherry_found,
                 "config_path": str(cherry_dir) if cherry_found else "",
                 "can_infuse": False,
-                "infused": False,
                 "transport": "http_mcp",
             },
             {
@@ -222,22 +203,94 @@ class VesselService:
                 "detected": st_found,
                 "config_path": str(st_dir) if st_dir else "",
                 "can_infuse": False,
-                "infused": False,
                 "transport": "import_export",
             },
         ]
 
+    def _guide_path(self, vid: str) -> Path | None:
+        """The instruction file each client reads in every project. Cursor keeps its own inside the app."""
+        if vid == "codex":
+            override = self._codex / "AGENTS.override.md"
+            return override if override.is_file() else self._codex / "AGENTS.md"
+        return {
+            "claude-code": self._home / ".claude" / "CLAUDE.md",
+            "antigravity": self._home / ".gemini" / "GEMINI.md",
+        }.get(vid)
+
+    def _connection(self, vid: str, entry: dict | None) -> str:
+        if entry is None:
+            return "missing"
+        row = self.db.query_one(
+            "SELECT m.entry_hash,m.token_id,t.revoked_at FROM managed_connections m"
+            " LEFT JOIN app_tokens t ON t.id=m.token_id WHERE m.client_id=?", (vid,),
+        )
+        if row and entry_hash(entry) == row["entry_hash"]:
+            local = urlsplit(entry.get("url", entry.get("serverUrl", ""))).hostname in ("127.0.0.1", "localhost", "::1")
+            return "revoked" if row["revoked_at"] or (local and not row["token_id"]) else "ready"
+
+        # Only upgrade the exact local entry generated by 0.1.1. A custom config,
+        # including other headers or a remote URL, is never a migration target.
+        extras = {"claude-code": {"type": "http"}, "astrbot": {"active": True}}.get(vid, {})
+        raw = entry.get("url", "")
+        if not isinstance(raw, str) or entry != {"url": raw, **extras}:
+            return "custom"
+        try:
+            url = urlsplit(raw)
+            if (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
+                    and not url.username and not url.password and url.port and not url.fragment
+                    and url.path == "/mcp" and url.query == f"agent={vid}&platform={vid}"):
+                return "legacy"
+        except ValueError:
+            pass
+        return "custom"
+
+    def _read_managed(self, vid: str, path: Path) -> bytes | None:
+        entry, snapshot = read_client(path, codex=vid == "codex")
+        if self._connection(vid, entry) == "custom":
+            raise PolicyViolation("检测到自定义 anima 配置，已保留原文件。请在客户端手动管理这条连接。")
+        return snapshot
+
     def detect(self) -> list[dict[str, Any]]:
-        existing_agents = {a["slug"]: a for a in self.agents.list()}
+        existing_agents = {a["slug"]: a for a in self.agents.list(include_archived=True)}
         out = []
-        for s in self._specs():
-            ag = existing_agents.get(s["id"])
+        for spec in self._specs():
+            vid = spec["id"]
+            ag = existing_agents.get(vid)
+            archived = bool(ag and ag["archived"])
+            state = "missing"
+            if spec["can_infuse"]:
+                try:
+                    entry, _ = read_client(Path(spec["config_path"]), codex=vid == "codex")
+                    state = self._connection(vid, entry)
+                except PolicyViolation:
+                    state = "custom"
+            guide = self._guide_path(vid)
+            who = self.db.query_one(
+                "SELECT p.id,p.display_name AS name FROM managed_connections m JOIN app_tokens t ON t.id=m.token_id"
+                " JOIN principals p ON p.id=t.principal_id AND p.kind='character'"
+                " WHERE m.client_id=? AND t.revoked_at IS NULL", (vid,),
+            )
+            if who and state == "ready":
+                archived = False  # The connection belongs to a companion, not to the app's own identity.
             out.append({
-                **s,
+                **spec, "guide_path": str(guide or ""), "guided": bool(guide and has_guide(guide)),
+                "soul": dict(who) if who else None,
+                "infused": state == "ready" and not archived, "connection": state,
+                "archived": archived,
                 "agent_id": ag["id"] if ag else None,
                 "memory_count": ag["memory_count"] if ag else 0,
             })
         return out
+
+    def _replace_connection(self, vid: str, entry: dict | None, token_id: str | None = None) -> None:
+        with self.db.tx() as c:
+            c.execute("UPDATE app_tokens SET revoked_at=? WHERE revoked_at IS NULL AND id IN"
+                      " (SELECT token_id FROM managed_connections WHERE client_id=?)", (utcnow(), vid))
+            if entry is None:
+                c.execute("DELETE FROM managed_connections WHERE client_id=?", (vid,))
+            else:
+                c.execute("INSERT OR REPLACE INTO managed_connections(client_id,token_id,entry_hash) VALUES (?,?,?)",
+                          (vid, token_id, entry_hash(entry)))
 
     # ------------------------------------------------------------------ one-click infuse / uninfuse
 
@@ -254,7 +307,9 @@ class VesselService:
 
     def infuse(self, vessel_id: str, *, server_url: str = "http://127.0.0.1:8730",
                token: str = "", config_path_override: str | None = None,
-               share_global: bool | None = None) -> dict[str, Any]:
+               share_global: bool | None = None, soul_id: str | None = None,
+               guide: bool = False) -> dict[str, Any]:
+        """Connect a client as itself, or as one companion that then shares its memories with it."""
         with self._config_lock:
             spec, path = self._target(vessel_id, config_path_override)
             url = server_url.rstrip("/")
@@ -263,92 +318,120 @@ class VesselService:
                 local = parsed.hostname in ("127.0.0.1", "localhost", "::1")
                 if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
                     raise ValueError
-                if not (parsed.scheme == "https" or (local and parsed.scheme == "http")):
+                if parsed.port == 0 or not (parsed.scheme == "https" or (local and parsed.scheme == "http")):
+                    raise ValueError
+                if local and (parsed.path or token.strip()):
+                    raise ValueError
+                if not local and (vessel_id == "codex" or not token.strip().startswith("anm_")):
                     raise ValueError
             except ValueError as exc:
-                raise PolicyViolation("仅支持本机地址或 HTTPS 地址。") from exc
-            if vessel_id == "codex" and token.strip():
-                raise PolicyViolation("远程 Codex 请使用手动连接，避免把令牌写入配置文件。")
-            entry: dict[str, Any] = {"url": f"{url}/mcp?agent={vessel_id}&platform={spec['platform']}"}
-            if token.strip():
-                entry = {"url": f"{url}/mcp", "headers": {"Authorization": f"Bearer {token.strip()}"}}
-            if vessel_id == "astrbot":
-                entry["active"] = True
-            if vessel_id == "claude-code":
-                entry["type"] = "http"
-            _, backup = edit_client(path, entry, codex=vessel_id == "codex")
-            category: AgentCategory = spec["category"]
-            ag = self.agents.ensure(vessel_id, name=spec["name"], platform=spec["platform"],
-                                    category=category, description=spec["description"],
-                                    share_global=share_global is True)
-            if share_global is not None and ag["share_global"] != share_global:
-                ag = self.agents.update(ag["id"], share_global=share_global,
-                                        can_write_global=False if not share_global else None)
+                raise PolicyViolation("请使用本机服务地址。远程连接需 HTTPS 和该服务器的专属令牌，远程 Codex 请手动配置。") from exc
+
+            soul = None
+            if soul_id:
+                if not local or vessel_id == "astrbot":
+                    raise PolicyViolation("这个应用不能以伙伴的身份自动连接。")
+                soul = self.db.query_one("SELECT id,display_name AS name FROM principals WHERE id=? AND kind='character'"
+                                         " AND archived_at IS NULL", (soul_id,))
+                if not soul:
+                    raise NotFound("未找到这个伙伴")
+
+            before = self._read_managed(vessel_id, path)
+            # Hold verification until the new grants and the configuration agree.
+            # A failed write rolls back creation, rotation and grant changes.
+            with self.db.tx():
+                category: AgentCategory = spec["category"]
+                ag = None if soul else self.agents.ensure(
+                    vessel_id, name=spec["name"], platform=spec["platform"],
+                    category=category, description=spec["description"], share_global=False)
+                issued = self.agents.issue_token(soul["id"] if soul else ag["id"], label=f"{spec['name']} · 本机自动连接") if local else None
+                credential = issued["token"] if issued else token.strip()
+                endpoint = f"{url}/mcp"
+                if local:
+                    endpoint += f"?agent={vessel_id}&platform={spec['platform']}"
+                entry: dict[str, Any] = {
+                    "serverUrl" if vessel_id == "antigravity" else "url": endpoint,
+                    "http_headers" if vessel_id == "codex" else "headers": {"Authorization": f"Bearer {credential}"},
+                }
+                if vessel_id == "astrbot":
+                    entry["active"] = True
+                if vessel_id == "claude-code":
+                    entry["type"] = "http"
+                self._replace_connection(vessel_id, entry, issued["id"] if issued else None)
+                if ag and share_global is not None and (ag["share_global"] != share_global or ag["can_write_global"]):
+                    self.agents.update(ag["id"], share_global=share_global, can_write_global=False)
+                _, backup = edit_client(path, entry, codex=vessel_id == "codex", before=before)
+            guided, note = self._guide(vessel_id, guide_text(soul["name"] if soul else "") if guide else None)
             return {"vessel_id": vessel_id, "name": spec["name"], "infused": True,
-                    "config_path": str(path), "backup_path": backup, "agent": ag, "entry": entry}
+                    "config_path": str(path), "backup_path": backup, "agent": self.agents.get(ag["id"]) if ag else None,
+                    "soul": dict(soul) if soul else None, "guided": guided, "guide_note": note,
+                    "entry": {"url": endpoint}}
+
+    def _guide(self, vid: str, text: str | None) -> tuple[bool, str]:
+        """The connection is already saved. A problem with the instruction file is reported, not fatal."""
+        path = self._guide_path(vid)
+        if not path:
+            return False, ""
+        try:
+            edit_guide(path, text)
+            return text is not None, ""
+        except PolicyViolation as exc:
+            return has_guide(path), str(exc)
 
     def uninfuse(self, vessel_id: str, *, config_path_override: str | None = None) -> dict[str, Any]:
         with self._config_lock:
             _, path = self._target(vessel_id, config_path_override)
-            removed, backup = edit_client(path, None, codex=vessel_id == "codex")
+            before = self._read_managed(vessel_id, path)
+            with self.db.tx():
+                self._replace_connection(vessel_id, None)
+                removed, backup = edit_client(path, None, codex=vessel_id == "codex", before=before)
+            _, note = self._guide(vessel_id, None)
             return {"vessel_id": vessel_id, "removed": removed, "config_path": str(path),
-                    "backup_path": backup}
+                    "backup_path": backup, "guide_note": note}
 
     # ------------------------------------------------------------------ Soul Capsule (for Web AI)
 
     def generate_capsule(self, *, principal_id: str | None = None, limit: int = 12) -> dict[str, Any]:
-        """Build a concise, paste-ready Soul Capsule for web AIs (ChatGPT / Claude / Gemini)."""
-        # The owner's cross-space dashboard snapshot must never enter a shareable capsule.
-        # Even the global digest may include memories beyond the requested limit.
-        global_mems = self.db.query(
-            "SELECT content, kind, temporal, pinned, importance FROM memories"
-            " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
-            " ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT ?",
-            (self.global_namespace_id, limit),
-        )
-
-        extra_title = ""
-        extra_mems: list[Any] = []
-        if principal_id and principal_id != self.owner_id:
-            ag = self.db.query_one(
-                "SELECT p.display_name, a.namespace_id FROM agents a JOIN principals p ON p.id=a.id WHERE a.id=?",
-                (principal_id,),
-            )
-            ch = self.db.query_one(
-                "SELECT p.display_name, c.character_namespace_id FROM characters c JOIN principals p ON p.id=c.id WHERE c.id=?",
-                (principal_id,),
-            )
-            ns_id = ag["namespace_id"] if ag else (ch["character_namespace_id"] if ch else None)
-            extra_title = ag["display_name"] if ag else (ch["display_name"] if ch else "")
-            if ns_id:
-                extra_mems = self.db.query(
-                    "SELECT content, kind, temporal FROM memories"
-                    " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
-                    " ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT 8",
-                    (ns_id,),
-                )
-
+        """Owner-only review. Keep the previous plain text response for API clients."""
+        # A single snapshot prevents a concurrent edit skewing the preview.
+        # No cross-space digest is included, even when a subject is selected.
+        items: list[dict] = []
         lines = [
             "【Anima 灵魂胶囊 · 用户记忆背景】",
             "（以下内容为我的个人长期背景与偏好参考，请自然承接，无需逐条复述。）",
             "",
         ]
-        if global_mems:
-            pinned = sum(bool(m["pinned"]) for m in global_mems)
-            lines.append(f"## 关于我（{len(global_mems)} 条，其中 {pinned} 条常驻）")
-            for m in global_mems:
-                tag = "（计划中）" if m["temporal"] == "planned" else ("（进行中）" if m["temporal"] == "ongoing" else "")
-                lines.append(f"- {m['content']}{tag}")
-            lines.append("")
-        if extra_mems and extra_title:
-            lines.append(f"## {extra_title} 的专属脉络")
-            for m in extra_mems:
-                lines.append(f"- {m['content']}")
-            lines.append("")
+        with self.db.tx() as c:
+            spaces = [(self.global_namespace_id, "关于我", limit)]
+            if principal_id and principal_id != self.owner_id:
+                row = c.execute(
+                    "SELECT p.display_name, COALESCE(a.namespace_id,ch.character_namespace_id) AS namespace_id"
+                    " FROM principals p LEFT JOIN agents a ON p.id=a.id LEFT JOIN characters ch ON p.id=ch.id"
+                    " WHERE p.id=? AND p.archived_at IS NULL", (principal_id,),
+                ).fetchone()
+                if not row or not row["namespace_id"]:
+                    raise NotFound("未找到这个角色或应用的记忆空间")
+                spaces.append((row["namespace_id"], row["display_name"] + " 的专属脉络", 8))
 
-        text = "\n".join(lines).strip()
-        return {
-            "generated_at": utcnow(),
-            "memory_count": len(global_mems) + len(extra_mems),
-            "text": text,
-        }
+            for ns, section, count in spaces:
+                rows = c.execute(
+                    "SELECT id,content,temporal,pinned,visibility,revision FROM memories"
+                    " WHERE namespace_id=? AND deleted_at IS NULL AND temporal != 'expired'"
+                    " ORDER BY pinned DESC, importance DESC, updated_at DESC, id DESC LIMIT ?",
+                    (ns, count),
+                ).fetchall()
+                if not rows:
+                    continue
+                header = section
+                if ns == self.global_namespace_id:
+                    pinned = sum(bool(m["pinned"]) for m in rows)
+                    header += f"（{len(rows)} 条，其中 {pinned} 条铭刻）"
+                lines.append(f"## {header}")
+                for m in rows:
+                    tag = {"planned": "（计划中）", "ongoing": "（进行中）"}.get(m["temporal"], "")
+                    line = m["content"] + tag
+                    items.append({"id": m["id"], "revision": m["revision"], "section": section,
+                                  "visibility": m["visibility"], "line": line})
+                    lines.append(f"- {line}")
+                lines.append("")
+        return {"generated_at": utcnow(), "memory_count": len(items), "text": "\n".join(lines).strip(), "items": items}

@@ -7,11 +7,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from starlette.testclient import TestClient
-
+from access_helpers import owner_client
 from anima.core.instance import Anima
 from anima.core.services.gateway import PROVIDER_PRESETS
-from anima.server.app import create_app
 
 
 def test_modular_presets_dependency_closure_and_graceful_degradation(tmp_path: Path):
@@ -117,7 +115,7 @@ def test_auto_escalation_playground_and_domestic_cost_api(tmp_path: Path):
             "三个月前买过一杯甜桂花拿铁", activation=0.14, visibility="private",
         )
 
-        client = TestClient(create_app(core), base_url="http://127.0.0.1:8730")
+        client = owner_client(core, base_url="http://127.0.0.1:8730")
         hdr = {"X-Anima-Client": "webui"}
 
         # 1. Specs & presets endpoint

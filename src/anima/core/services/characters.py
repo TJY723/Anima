@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.ids import new_id
+from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.permissions import PermissionService
 
 # Persona fields map onto Character Card V2/V3 `data.*` so cards round-trip;
@@ -17,6 +19,8 @@ PERSONA_FIELDS = (
     "creator_notes", "system_prompt", "post_history_instructions", "alternate_greetings",
     "tags", "creator", "character_version", "speaking_style", "background",
 )
+# What a private chat hears about the companion, and how many characters each part may take.
+ABOUT = (("description", "你是谁", 3000), ("background", "你的背景", 1200), ("scenario", "你们所在的场景", 800))
 
 
 class CharacterService:
@@ -79,6 +83,26 @@ class CharacterService:
             "locked_fields": json.loads(pv["locked_fields_json"]),
             "card_extensions": json.loads(row["card_extensions_json"]),
         }
+
+    def about(self, character_id: str) -> str:
+        """Who this companion is, for the model that speaks for them. Lines that look like secrets stay out."""
+        row = self.db.query_one(
+            "SELECT p.display_name,v.fields_json,s.modules_json FROM characters c JOIN principals p ON p.id=c.id"
+            " JOIN persona_versions v ON v.character_id=c.id AND v.version=c.current_persona_version"
+            " LEFT JOIN soul_profiles s ON s.principal_id=c.id WHERE c.id=?", (character_id,))
+        if not row or not json.loads(row["modules_json"] or "{}").get("persona_facets", True):
+            return ""
+        fields, parts = json.loads(row["fields_json"]), []
+        for key, label, room in ABOUT:
+            text = fields.get(key)
+            if not isinstance(text, str):
+                continue
+            text = re.sub(r"\{\{char\}\}", lambda _: row["display_name"], text, flags=re.I)
+            text = re.sub(r"\{\{user\}\}", "对方", text, flags=re.I)
+            text = "\n".join(line for line in text.splitlines() if not private_chat_text(line)).strip()
+            if text:
+                parts.append(f"## {label}\n{text[:room]}")
+        return "\n\n".join(parts)
 
     def list(self) -> list[dict[str, Any]]:
         rows = self.db.query(

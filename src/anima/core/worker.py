@@ -38,11 +38,14 @@ class DreamWorker:
     def wake(self) -> None:
         self._wake.set()
 
-    def stop(self, timeout: float = 3.0) -> None:
+    def stop(self, timeout: float | None = None) -> None:
+        """Finish the active chunk before the host relinquishes its database lock."""
         self._stop.set()
         self._wake.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                raise TimeoutError("自动整理尚未停止，请等待当前请求完成")
         self._thread = None
 
     def _loop(self) -> None:
@@ -50,7 +53,7 @@ class DreamWorker:
             try:
                 self._tick()
             except Exception as exc:  # pragma: no cover - defensive guard so worker stays alive
-                log.warning("DreamWorker tick error: %s", exc)
+                log.warning("Background processing stopped for this pass (%s)", type(exc).__name__)
             self._wake.wait(timeout=self.poll_seconds)
             self._wake.clear()
 
@@ -58,21 +61,31 @@ class DreamWorker:
         if self._stop.is_set():
             return
         policy = self.jr.gateway.get_policy()
-        if policy.get("paused") or not self.jr.gateway.is_configured("extraction"):
+        if not self.jr.gateway.background_allowed():
+            return
+        if policy.get("auto_extract"):
+            self.jr.writer.tick()
+        if not self._stop.is_set():
+            self.jr.world.tick(self._stop)
+        if not self._stop.is_set():
+            self.jr.life.tick(self._stop)
+        if not self._stop.is_set():
+            self.jr.circle.tick(self._stop)
+        if self._stop.is_set() or not self.jr.gateway.is_configured("extraction"):
             return
 
         # 1. Drain queued extraction jobs if auto_extract is enabled.
         if policy.get("auto_extract"):
             while not self._stop.is_set():
-                res = self.jr.dreaming.process_queued_jobs(max_jobs=3)
-                if not res:
+                res = self.jr.dreaming.process_queued_jobs(max_jobs=3, cancel=self._stop)
+                if not res or not res.get("stats", {}).get("events_read"):
                     break
 
         # 2. Nightly scheduled consolidation (once per local calendar day at schedule_hour).
-        if policy.get("nightly_enabled"):
+        if not self._stop.is_set() and policy.get("nightly_enabled"):
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             if now.hour == int(policy.get("schedule_hour", 3)) and self._last_nightly_date != today:
                 self._last_nightly_date = today
                 if self.jr.dreaming.pending_event_stats()["unread_events"] > 0:
-                    self.jr.dreaming.run_dream(kind="dream")
+                    self.jr.dreaming.run_dream(kind="dream", background=True, cancel=self._stop)

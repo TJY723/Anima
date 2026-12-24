@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useApp } from "../store";
 import { stage, type Progress } from "../lib/setup";
 
-export function useProgress(enabled = true) {
+export function useProgress(enabled = true, refreshKey = 0) {
   const [data, set] = useState<Progress>();
   const [error, fail] = useState("");
   useEffect(() => {
@@ -20,7 +20,7 @@ export function useProgress(enabled = true) {
     }
     void tick();
     return () => { active = false; clearTimeout(timer); };
-  }, [enabled]);
+  }, [enabled, refreshKey]);
   return { data, error };
 }
 

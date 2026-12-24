@@ -7,11 +7,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from starlette.testclient import TestClient
-
+from access_helpers import owner_client
 from anima.core.instance import Anima
 from anima.core.services.events import EventIn
-from anima.server.app import create_app
 
 
 def test_multi_soul_isolation_and_cross_group_channel_continuity(tmp_path: Path):
@@ -132,7 +130,7 @@ def test_soul_affect_evolution_lock_rollback_and_rest_api(tmp_path: Path):
     core = Anima.open(tmp_path / "data")
     try:
         soul_id = core.characters.create("星舟", share_global=False)
-        client = TestClient(create_app(core), base_url="http://127.0.0.1:8730")
+        client = owner_client(core, base_url="http://127.0.0.1:8730")
         hdr = {"X-Anima-Client": "webui"}
 
         # List souls via REST

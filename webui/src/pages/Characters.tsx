@@ -1,22 +1,21 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, ChevronDown, Lock, LockOpen, Plus, RotateCcw } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, Lock, LockOpen, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, type Character, type Persona } from "../api";
-import { readable, useApp } from "../store";
-import { Reveal } from "../motion";
-import { Callout, CharMark, Empty, ErrorNote, NsTag, mono, pill, useAction } from "../bits";
-import { IMP_NAMES, NS_KIND, fmtTime, toDots, tone } from "../labels";
+import { useApp } from "../store";
+import { Block, Callout, ErrorNote, mono, NsTag, useAction } from "../bits";
+import { NS_KIND, fmtTime } from "../labels";
 
 type FieldDef = { key: keyof Persona & string; label: string; list?: boolean; hint?: string; more?: boolean };
 const FIELDS: FieldDef[] = [
   { key: "name", label: "名称" },
   { key: "description", label: "人物描述", hint: "外貌、身份、与你的关系" },
   { key: "personality", label: "性格" },
-  { key: "speaking_style", label: "说话方式", hint: "私聊时作为表达偏好，导出酒馆卡时并入性格" },
-  { key: "background", label: "背景设定", hint: "导出酒馆卡时并入人物描述" },
+  { key: "speaking_style", label: "说话方式", hint: "私聊时会照着这样说" },
+  { key: "background", label: "背景设定", hint: "住在哪里，经历过什么" },
   { key: "scenario", label: "场景" },
   { key: "first_mes", label: "开场白" },
   { key: "alternate_greetings", label: "备选开场白", list: true, hint: "每行一条", more: true },
@@ -28,119 +27,17 @@ const FIELDS: FieldDef[] = [
 ];
 const toText = (f: FieldDef, v: unknown) => (Array.isArray(v) ? v.join(f.key === "tags" ? ", " : "\n") : typeof v === "string" ? v : "");
 const fromText = (f: FieldDef, s: string) => (f.list ? s.split(f.key === "tags" ? /[,，]/ : /\n/).map((x) => x.trim()).filter(Boolean) : s);
-const AUTHOR: Record<string, string> = { user: "你", dreaming: "梦境整理", import: "导入", system: "系统" };
+const AUTHOR: Record<string, string> = { user: "你", dreaming: "自动整理", import: "导入", system: "系统" };
 
-function useCounts(c: Character) {
-  const { mems } = useApp();
-  return useMemo(() => {
-    const can = readable(c);
-    const list = mems.filter((m) => can.has(m.namespace_id));
-    return { list, mine: list.filter((m) => m.namespace_id === c.character_namespace_id || m.namespace_id === c.self_namespace_id) };
-  }, [mems, c]);
+function Sec({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+  return <Block title={title} hint={desc}>{children}</Block>;
 }
 
-export function CharacterList() {
-  const { chars, go, charColor, dark } = useApp();
-  return (
-    <div className="mx-auto w-full max-w-[1000px] px-5 pb-24 pt-7 md:px-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[28px] font-light leading-tight tracking-[-0.02em]">角色档案</h1>
-          <p className="mt-1.5 max-w-[600px] text-[14px] text-muted-foreground">每个角色的人格、版本和读取权限。角色之间的专属记忆默认互不可见。</p>
-        </div>
-        <button onClick={() => go("characters/new")} className={cn(pill, "bg-foreground text-background")}><Plus />新建角色</button>
-      </div>
-      {chars.length === 0 ? (
-        <Empty title="还没有角色" className="mt-6">新建一个角色后，会自动生成它的“专属”和“角色设定”两个记忆空间。</Empty>
-      ) : (
-        <ul className="mt-6 border-t">
-          {chars.map((c, i) => <Reveal key={c.id} i={i} as="li"><Row c={c} color={tone(charColor(c.id), dark)} onOpen={() => go(`characters/${c.id}`)} /></Reveal>)}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function Row({ c, color, onOpen }: { c: Character; color: string; onOpen: () => void }) {
-  const { list, mine } = useCounts(c);
-  return (
-    <button onClick={onOpen} className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 border-b py-4 text-left">
-      <CharMark name={c.name} color={color} size={40} />
-      <span className="min-w-0">
-        <span className="text-[17px]">{c.name}</span>
-        <span className="mt-0.5 block truncate text-[13.5px] text-muted-foreground">{String(c.persona.description || c.persona.personality || "还没有填写人物描述")}</span>
-        <span className={cn(mono, "mt-1.5 flex flex-wrap gap-x-4 text-muted-foreground")}><span>能读 {list.length}</span><span>专属 {mine.length}</span><span>人格 v{c.persona_version}</span><span>锁定 {c.locked_fields.length} 项</span></span>
-      </span>
-      <ArrowRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-    </button>
-  );
-}
-
-function Sec({ title, desc, children, right, i = 0, className }: { title: string; desc?: string; children: ReactNode; right?: ReactNode; i?: number; className?: string }) {
-  return (
-    <Reveal i={i} as="section" className={cn("mt-10", className)}>
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-2 border-b pb-2.5">
-        <div><h2 className="text-[18px] font-light tracking-[-0.01em]">{title}</h2>{desc && <p className="mt-1 text-[13px] text-muted-foreground">{desc}</p>}</div>
-        {right}
-      </div>
-      {children}
-    </Reveal>
-  );
-}
-
-export function CharacterPage({ id }: { id: string }) {
-  const { chars, go, charColor, dark } = useApp();
-  if (id === "new") return <CreateCharacter />;
-  const c = chars.find((x) => x.id === id);
-  if (!c) return <div className="mx-auto max-w-[1000px] px-5 pt-12 text-muted-foreground md:px-10">找不到这个角色，它可能已被归档。<button onClick={() => go("characters")} className="ml-2 text-primary hover:underline">回到角色档案</button></div>;
-  return <CharacterBody key={c.id} c={c} color={tone(charColor(c.id), dark)} />;
-}
-
-function CharacterBody({ c, color }: { c: Character; color: string }) {
-  const { go, setPeek } = useApp();
-  const { list, mine } = useCounts(c);
-  const top = [...list].sort((a, b) => b.importance - a.importance || b.created_at.localeCompare(a.created_at)).slice(0, 6);
-  return (
-    <div className="pb-24">
-      <div className="mx-auto max-w-[1200px] px-5 pt-7 md:px-10">
-        <button onClick={() => go("characters")} className={cn(mono, "text-faint hover:text-foreground")}>← 角色档案</button>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3">
-          <CharMark name={c.name} color={color} size={44} />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[28px] font-light leading-tight tracking-[-0.02em]">{c.name}</h1>
-            <div className={cn(mono, "mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground")}>
-              <span>能读 {list.length} 条</span><span>专属 {mine.length} 条</span><span>人格 v{c.persona_version}</span><span>建档 {fmtTime(c.history?.[0]?.created_at, false)}</span>
-            </div>
-          </div>
-          <button onClick={() => go(`home/${c.id}`)} className={cn(pill, "border hover:bg-hover max-sm:w-full max-sm:justify-center")}>打开灵魂工作台<ArrowRight /></button>
-        </div>
-      </div>
-      <div className="mx-auto grid max-w-[1200px] gap-x-12 px-5 md:px-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="min-w-0">
-          <PersonaEditor c={c} />
-          <History c={c} />
-        </div>
-        <div className="min-w-0">
-          <Sec title={`${c.name}能读到的重要记忆`} i={1} className="mt-8" right={<button onClick={() => go("recall")} className="text-[13px] text-primary hover:underline">以它的视角召回 →</button>}>
-            {top.length ? (
-              <ol className="flex flex-col">
-                {top.map((m, i) => (
-                  <li key={m.id} className="border-b py-3 last:border-0">
-                    <button onClick={() => setPeek(m.id)} className="grid w-full grid-cols-[24px_1fr] gap-x-2 text-left">
-                      <span className={cn(mono, "pt-0.5 text-faint")}>{String(i + 1).padStart(2, "0")}</span>
-                      <span className="text-[14.5px] leading-snug hover:underline">{m.content}</span>
-                    </button>
-                    <div className={cn(mono, "mt-1.5 flex gap-3 pl-[32px] text-muted-foreground")}><span>{m.namespace_title}</span><span>{IMP_NAMES[toDots(m.importance)]}</span>{!!m.pinned && <span>常驻</span>}</div>
-                  </li>
-                ))}
-              </ol>
-            ) : <p className="py-2 text-[13.5px] text-muted-foreground">它目前读不到任何记忆。在下面打开读取权限，或往它的专属空间里添加记忆。</p>}
-          </Sec>
-          <Access c={c} />
-        </div>
-      </div>
-    </div>
-  );
+export default function CharacterCard({ c }: { c: Character }) {
+  return <div className="split">
+    <div><PersonaEditor c={c}/><History c={c}/></div>
+    <aside><Access c={c}/></aside>
+  </div>;
 }
 
 function PersonaEditor({ c }: { c: Character }) {
@@ -161,7 +58,7 @@ function PersonaEditor({ c }: { c: Character }) {
     if (await act.run(() => api.put<Character>(`/characters/${c.id}/persona/locks`, { fields }))) void reload();
   };
   return (
-    <Sec title="人格" desc="直接修改文字，攒好后一起保存为新版本。锁定的条目以后不会被自动整理改写。" i={1} className="mt-8">
+    <Sec title="人格" desc="直接修改文字，攒好后一起保存为新版本。锁定的条目以后不会被自动整理改写。">
       <div className="flex flex-col">
         {FIELDS.filter((f) => !f.more || more).map((f) => {
           const changed = form[f.key] !== toText(f, c.persona[f.key]);
@@ -181,7 +78,7 @@ function PersonaEditor({ c }: { c: Character }) {
           );
         })}
       </div>
-      {!more && <button onClick={() => setMore(true)} className="mt-2 flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground"><ChevronDown className="size-3.5" />显示更多字段（示例对话、系统提示词、标签……）</button>}
+      {!more && <button onClick={() => setMore(true)} className="mt-2 flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground"><ChevronDown className="size-3.5" />酒馆卡兼容选项</button>}
       <ErrorNote error={act.error} />
       {dirty > 0 && (
         <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center gap-2 rounded-2xl border bg-popover p-2 shadow-[0_8px_30px_rgba(15,15,15,.14)]">
@@ -204,7 +101,7 @@ function History({ c }: { c: Character }) {
   const rollback = async (v: number) => { if (await act.run(() => api.post<Character>(`/characters/${c.id}/persona/rollback`, { version: v }))) { setView(null); setConfirm(false); await reload(); toast(`已用 v${v} 的内容创建 v${c.persona_version + 1}`); } };
   const hist = [...(c.history ?? [])].reverse();
   return (
-    <Sec title={`版本历史 · ${hist.length}`} desc="每次保存都是一个新版本。回滚不会删掉任何版本，而是把旧内容另存为新版本。" i={2}>
+    <Sec title={`版本历史 · ${hist.length}`} desc="每次保存都是一个新版本。回滚不会删掉任何版本，而是把旧内容另存为新版本。">
       <ul className="flex flex-col">
         {hist.map((h) => (
           <li key={h.version} className={cn("border-b py-2.5 last:border-0", view?.version === h.version && "bg-hover/50")}>
@@ -238,16 +135,16 @@ function History({ c }: { c: Character }) {
 }
 
 function Access({ c }: { c: Character }) {
-  const { namespaces, reload } = useApp();
+  const { namespaces, reload, overview } = useApp();
   const act = useAction();
   const grantOf = (nsId: string) => c.grants?.find((g) => g.namespace_id === nsId);
   const set = async (nsId: string, read: boolean, write: boolean) => {
     if (await act.run(() => api.put("/grants", { principal_id: c.id, namespace_id: nsId, read: read || write, write, propose: write }))) void reload();
   };
   const own = (id: string) => id === c.character_namespace_id || id === c.self_namespace_id;
-  const sorted = [...namespaces].sort((a, b) => Number(own(b.id)) - Number(own(a.id)) || Number(b.kind === "global") - Number(a.kind === "global"));
+  const sorted = namespaces.filter(n => own(n.id) || n.kind === "global" || (n.kind === "project" && n.owner_principal_id === overview.owner_id)).sort((a, b) => Number(own(b.id)) - Number(own(a.id)) || Number(b.kind === "global") - Number(a.kind === "global"));
   return (
-    <Sec title="权限" desc="立即生效：关掉“读取”后，下一次召回就看不到这个空间的任何记忆。你始终能看到全部空间。" i={2}>
+    <Sec title="权限" desc="立即生效：关掉“读取”后，下一次召回就看不到这个空间的任何记忆。你始终能看到全部空间。">
       <ErrorNote error={act.error} />
       <ul className="flex flex-col">
         {sorted.map((n) => {
@@ -264,46 +161,7 @@ function Access({ c }: { c: Character }) {
           );
         })}
       </ul>
-      <Callout className="mt-4">“写入”包含提议与读取。目前只有你在界面里写入记忆；角色通过连接写入的功能还没有实现。</Callout>
+      <Callout className="mt-4">“写入”包含读取和提议新记忆。</Callout>
     </Sec>
   );
 }
-
-function CreateCharacter() {
-  const { go, reload } = useApp();
-  const [form, setForm] = useState<Record<string, string>>({ name: "" });
-  const [shareGlobal, setShareGlobal] = useState(true);
-  const act = useAction();
-  const submit = async () => {
-    const persona: Persona = {};
-    for (const f of FIELDS) if (form[f.key]) persona[f.key] = fromText(f, form[f.key]);
-    const c = await act.run(() => api.post<Character>("/characters", { name: form.name.trim(), persona, share_global: shareGlobal }));
-    if (c) { await reload(); go(`characters/${c.id}`); toast(`已创建“${c.name}”`); }
-  };
-  return (
-    <div className="mx-auto w-full max-w-[760px] px-5 pb-24 pt-7 md:px-10">
-      <button onClick={() => go("characters")} className={cn(mono, "text-faint hover:text-foreground")}>← 角色档案</button>
-      <h1 className="mt-3 text-[28px] font-light leading-tight tracking-[-0.02em]">新建角色</h1>
-      <p className="mt-1.5 text-[14px] text-muted-foreground">创建后会自动生成它的“专属”和“角色设定”两个记忆空间，人格保存为 v1。</p>
-      <form className="mt-6 flex flex-col" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        {FIELDS.filter((f) => !f.more).map((f) => (
-          <div key={f.key} className="grid gap-1 border-b border-dashed py-3 sm:grid-cols-[96px_1fr] sm:gap-4">
-            <label htmlFor={`nf-${f.key}`} className={cn(mono, "pt-1.5 text-muted-foreground")}>{f.label}{f.key === "name" && " *"}</label>
-            <div>
-              <textarea id={`nf-${f.key}`} rows={1} value={form[f.key] ?? ""} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} autoFocus={f.key === "name"} placeholder={f.key === "name" ? "必填" : "（可以以后再填）"}
-                className="w-full resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-faint hover:bg-hover focus:bg-hover" />
-              {f.hint && <p className="px-1.5 text-[12px] text-faint">{f.hint}</p>}
-            </div>
-          </div>
-        ))}
-        <label className="mt-4 flex items-start gap-3 text-[14px]"><Switch checked={shareGlobal} onCheckedChange={setShareGlobal} className="mt-0.5" /><span>允许读取公用记忆<span className="block text-[12.5px] text-muted-foreground">公用空间里是关于现实中的你的事，例如学业、偏好。以后可以在权限里改。</span></span></label>
-        <ErrorNote error={act.error} />
-        <div className="mt-6 flex gap-2">
-          <button type="submit" disabled={!form.name?.trim() || act.busy} className={cn(pill, "bg-foreground text-background")}>创建角色</button>
-          <button type="button" onClick={() => go("characters")} className={cn(pill, "border hover:bg-hover")}>取消</button>
-        </div>
-      </form>
-    </div>
-  );
-}
-

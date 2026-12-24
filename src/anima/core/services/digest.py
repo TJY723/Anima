@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
@@ -45,8 +44,6 @@ class DigestService:
         self.db = db
         self.gateway = gateway
         self.global_namespace_id = global_namespace_id
-        self._lock = threading.RLock()
-        self._mem_cache: dict[str, dict[str, Any]] = {}
 
     def _scope_meta(self, scope_kind: ScopeKind, scope_id: str) -> tuple[str, list[str], str]:
         """Return (canonical_scope_id, namespace_ids, subject_label)."""
@@ -80,7 +77,7 @@ class DigestService:
         rows = self.db.query(
             f"SELECT id, content, kind, temporal, epistemic, importance, pinned, current_version, updated_at"
             f" FROM memories WHERE namespace_id IN ({marks}) AND deleted_at IS NULL AND temporal != 'expired'"
-            " ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT 60",
+            " ORDER BY pinned DESC, importance DESC, updated_at DESC, id DESC LIMIT 60",
             ns_ids,
         )
         return [dict(r) for r in rows]
@@ -91,18 +88,12 @@ class DigestService:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
     def get(self, scope_id: str) -> dict[str, Any] | None:
-        with self._lock:
-            cached = self._mem_cache.get(scope_id)
-            if cached is not None:
-                return dict(cached)
         row = self.db.query_one("SELECT * FROM digests WHERE scope_id=?", (scope_id,))
         if not row:
             return None
         d = dict(row)
         d["highlights"] = json.loads(d.pop("highlights_json") or "[]")
-        with self._lock:
-            self._mem_cache[scope_id] = d
-        return dict(d)
+        return d
 
     def get_or_local(self, scope_kind: ScopeKind, scope_id: str = "global") -> dict[str, Any]:
         """O(1) hotpath digest read: returns cached row without rescanning 60 memories on every recall."""
@@ -111,10 +102,6 @@ class DigestService:
         if existing:
             return existing
         return self.refresh(scope_kind, scope_id, use_llm=False)
-
-    def invalidate(self, scope_id: str) -> None:
-        with self._lock:
-            self._mem_cache.pop(scope_id, None)
 
     def list_all(self) -> dict[str, dict[str, Any]]:
         rows = self.db.query("SELECT * FROM digests")
@@ -152,6 +139,11 @@ class DigestService:
 
         now = utcnow()
         with self.db.tx() as c:
+            # Do not publish a slow model response after a concurrent correction or removal.
+            _, current_ids, current_label = self._scope_meta(scope_kind, scope_id)
+            latest = self._active_memories(current_ids)
+            if label != current_label or src_hash != self._source_hash(latest):
+                return self.refresh(scope_kind, scope_id, use_llm=False, force=True)
             c.execute(
                 "INSERT INTO digests(scope_id, scope_kind, summary, highlights_json, memory_count,"
                 " source_hash, generated_by, updated_at) VALUES (?,?,?,?,?,?,?,?)"
@@ -162,8 +154,7 @@ class DigestService:
                 (cid, scope_kind, summary, json.dumps(highlights, ensure_ascii=False),
                  len(mems), src_hash, gen, now),
             )
-        self.invalidate(cid)
-        return self.get(cid) or {}
+            return self.get(cid) or {}
 
     def refresh_for_namespace(self, namespace_id: str, *, use_llm: bool = True) -> dict[str, Any] | None:
         if namespace_id == self.global_namespace_id:
@@ -207,12 +198,12 @@ def _local_digest(label: str, mems: list[dict[str, Any]]) -> tuple[str, list[str
     plans = [m["content"] for m in mems if m["temporal"] in ("planned", "ongoing")]
     top = [m["content"] for m in mems[:4]]
     highlights = list(dict.fromkeys([*pinned[:2], *plans[:2], *top]))[:4]
-    parts = [f"当前共沉淀 {len(mems)} 条有效记忆"]
+    parts = [f"记着 {len(mems)} 件事"]
     if pinned:
-        parts.append(f"其中 {len(pinned)} 条为常驻核心")
+        parts.append(f"{len(pinned)} 件一直放在心上")
     if plans:
-        parts.append(f"{len(plans)} 条进行中或计划中")
+        parts.append(f"{len(plans)} 件正在进行或打算做")
     lead = "，".join(parts) + "。"
     if highlights:
-        lead += " 重点包括：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
+        lead += "比如：" + "；".join(h.rstrip("。.") for h in highlights[:2]) + "。"
     return lead, highlights

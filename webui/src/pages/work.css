@@ -1,0 +1,228 @@
+/* Projects: the task card, its next step and the stage track. */
+.task-panel { display: grid; gap: 20px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 10px; }
+.task-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.task-head h3 {
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.task-head p,
+.task-date time {
+  display: block;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+.task-date {
+  text-align: right;
+  flex-shrink: 0;
+}
+.task-date strong { font-size: 18px; }
+.next-action {
+  background: var(--wash);
+  border-radius: 6px;
+  padding: 13px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+}
+.next-action strong,
+.next-action strong span {
+  color: var(--primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.next-action strong span {
+  display: inline-block;
+  margin-left: 11px;
+}
+.next-action strong span.text-destructive {
+  color: var(--destructive);
+}
+.next-action p {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.next-action button {
+  height: 38px;
+  flex: none;
+  border-radius: 6px;
+}
+.quiet-empty { display: grid; justify-items: start; gap: 12px; color: var(--muted-foreground); font-size: 14px; }
+.quiet-empty h3 { font-size: 17px; font-weight: 600; color: var(--foreground); }
+.stage-container {
+  container-type: inline-size;
+  width: 100%;
+}
+.stage-track {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-direction: row;
+}
+.stage-track li {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.stage-track li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--input);
+}
+.stage-track .passed:not(:last-child)::before {
+  background: var(--primary);
+}
+.stage-track button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: center;
+}
+.stage-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 20px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.stage-track .here .stage-mark {
+  color: var(--primary);
+  font-weight: 650;
+}
+.stage-track .node {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: var(--card);
+  border-radius: 50%;
+  border: 1.5px solid var(--input);
+  margin: 5px 0;
+  box-shadow: 0 0 0 3px var(--card);
+  flex-shrink: 0;
+}
+.stage-track .node svg {
+  width: 13px;
+  height: 13px;
+}
+.stage-track .passed .node {
+  background: var(--fill);
+  color: var(--fill-foreground);
+  border-color: var(--primary);
+}
+.stage-track .here .node {
+  margin: 2px 0;
+  width: 30px;
+  height: 30px;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--wash), 0 0 0 6px var(--card);
+}
+.stage-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-inline: 2px;
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.stage-track .here .stage-name {
+  color: var(--primary);
+  font-weight: 700;
+}
+.stage-track time {
+  order: 2;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container (width < 455px) {
+  .stage-track button {
+    font-size: 12px;
+  }
+  .stage-track time, .stage-mark {
+    font-size: 11px;
+  }
+  .stage-name {
+    padding-inline: 1px;
+  }
+}
+.stage-long {
+  flex-direction: column;
+}
+.stage-long li:not(:last-child)::before {
+  top: 50%;
+  left: 14px;
+  width: 2px;
+  height: 100%;
+}
+.stage-long button {
+  flex-direction: row;
+  gap: 8px;
+  text-align: left;
+}
+.stage-long .stage-mark {
+  order: 1;
+}
+.stage-long .stage-mark:empty {
+  display: none;
+}
+.stage-long .node {
+  margin: 0 3px;
+}
+.stage-long time {
+  margin-left: auto;
+}
+.task-detail-head {
+  flex-wrap: wrap;
+}
+.task-detail-head > div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+@media (max-width: 640px) {
+  .task-detail-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .task-detail-head > div:first-child {
+    flex-basis: auto;
+  }
+  .task-detail-head .task-date {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    text-align: left;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 860px) {
+  .task-panel { padding: 16px; gap: 18px; }
+  .task-head h3, .task-date strong { font-size: 17px; }
+  .next-action { flex-direction: column; align-items: stretch; gap: 9px; }
+}

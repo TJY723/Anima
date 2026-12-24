@@ -20,6 +20,8 @@ samples/private/
 !.env.example
 *.key
 .secrets.json
+.secrets-*.tmp
+.secrets.tmp
 
 # Python
 __pycache__/

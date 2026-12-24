@@ -1,141 +1,120 @@
 <div align="center">
 
-<img src="webui/public/anima.svg" width="68" alt="">
+<img src="webui/public/anima.svg" width="68" alt="Anima 的银蓝火焰">
 
 # Anima
 
 **容器会换，灵魂不散。**
 
-在自己的电脑上保存记忆，让不同的 AI 在你允许的范围内接着聊。
+把记忆留在自己的电脑或服务器里。换一个 AI，接着上次的事往下做。
 
-<a href="https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe"><img src="docs/design/download-windows.svg" width="300" alt="下载 Anima 安装包 · Windows x64"></a>
+<a href="https://github.com/TJY723/Anima/releases"><img src="docs/design/download-windows.svg" width="300" alt="从发行页选择 Windows x64 安装或试用版"></a>
 
-[所有版本和校验文件](https://github.com/TJY723/Anima/releases/latest) · [首次使用指南](docs/product/quick-start.md) · [macOS / Linux 与源码运行](#from-source)
+[接入 DeepSeek Harness](docs/adapters/dsh.md) · [首次使用](docs/product/quick-start.md) · [自托管](docs/product/server.md) · [从源码运行](#from-source) · [English](README.en.md)
 
-Windows 10 / 11 x64 · 无需管理员权限 · 已内置运行环境 · 手动记忆不需要 API 密钥
+Windows 10 / 11 x64 · 无需管理员权限 · 内置运行环境 · 手动记忆无需模型密钥
 
 </div>
 
-## 用一条偏好试试
+> **1.3.0 公开测试版**　功能可以日常使用，仍可能有问题。安装包没有签名，Windows 会提示来源未知，运行前请核对同名的 `.sha256`。升级前先[备份旧库](docs/product/quick-start.md#upgrade)。遇到问题请[告诉我们](https://github.com/TJY723/Anima/issues)，不要附上真实聊天内容或密钥。
 
-1. **安装并打开**　运行 [Anima-Setup-x64.exe](https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe)。浏览器会自动打开本机页面。安装包尚未签名，下载前请核对发布来源和 [SHA-256](https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe.sha256)。
-2. **给灵魂命名**　保留默认名字也可以。选「喜欢举例」或写一句自己的偏好，点「存入『关于我』并继续」。
-3. **选一个应用**　打开过 Codex 或 Claude Code 的电脑可直接检测配置。点「连接并共享」，重新打开应用。如果用的是网页聊天，点「在 ChatGPT 等网页使用」预览后手动粘贴。
-4. **确认读到了什么**　在新会话里发送最后一页的验证问题。页面会分别显示配置、连通和读到记忆的状态。暂时只在本机使用也可以。
-
-<div align="center">
-<img src="docs/design/first-run.png" width="880" alt="Anima 新手引导，依次唤醒灵魂、带入记忆、连接应用和确认结果">
-</div>
-
-### 已经有聊天记录？
-
-在「带入记忆」拖入 ChatGPT 导出包、酒馆 JSONL、JSON 或 TXT，核对谁是你，再确认导入。原文先保存在本机。没配模型时，可以从近期导入的本人原话中挑一句偏好，也可以直接填写。
-
-批量提取需要在「更多 → 模型与备份设置」选择整理模型。「自动整理」会显示已读消息、长期记忆、偏好和待确认项。使用云端模型会将整理内容发给相应服务商，可能产生费用。详见[导入、权限和排错](docs/product/quick-start.md)。
-
-### 记忆由谁读取？
-
-| 保存位置 | 用途 |
+| 想从哪里开始 | 选择这个入口 |
 | --- | --- |
-| 关于我 | 只给已获授权的角色和应用读取，例如沟通偏好和学习方式 |
-| 当前灵魂的专属空间 | 保留和这个角色的共同经历、关系与约定 |
-| 项目 | 任务、阶段和下一步交接。外部应用仍需要项目授权和专属令牌 |
+| 不动日常库，先看它能记住什么 | 双击 `Anima-Preview-x64.exe`，保存偏好并[对照私聊和群聊](docs/product/quick-start.md#preview) |
+| 登录后自动连接本地记忆 | Windows 常用版点左下角「系统设置 → 常规与外观」，开启[登录自启与静默运行](docs/product/quick-start.md#startup)。默认关闭 |
+| 已经用 DeepSeek Harness | 在 DSH 的「添加插件」粘贴 `dsh-anima-memory-1.3.0.tgz` 的完整路径。[只用工作区小笔记，或接上一个角色](docs/adapters/dsh.md) |
+| 从普通私聊中学习用语和偏好 | 在「角色与记忆」下允许更新，首页「我们的默契」可以查看、暂停和纠正。[了解范围](docs/adapters/dsh.md#工作区和默契) |
+| 看灵魂此刻的态度，试一句话 | 首页查看此刻的心情，右侧「TA 眼中的你」有态度和印象，点「试一句话」预览回应与处理办法。[了解判断和纠正](docs/product/quick-start.md#decisions) |
+| 在手机上让电脑助手接手项目 | 在常用版「连接应用 → 聊天与网页端 → 手机发任务」检查项目权限。使用自己的远程助手和 MCP。[接入说明](docs/product/quick-start.md#mobile) |
+| 让不同助手接着上次的事往下做 | 双击 `Anima-Setup-x64.exe`。[连接 DSH、Codex 或 Claude Code](docs/product/quick-start.md)，安装版已经带有 DSH 插件 |
+| 关机后仍需要记忆服务 | [单人服务器部署](docs/product/server.md)，选 Linux x86-64 离线包或源码包。桌面库与服务器库各自独立 |
+| 让 AstrBot 认出本人和朋友 | [安装私聊插件](docs/adapters/astrbot.md)。需运行普通版或服务器版，逐个确认 QQ 或微信账号，默认只读 |
 
-## 个人首页
+## 先让它记住一句话
 
-打开 Anima，在左上角创建或切换灵魂。首页、共同记忆和我的项目共用同一套本地服务。新库从空白开始，默认没有角色形象、个人档案样本或示例对话。
+1. **安装并打开。** 核对安装程序与随包的 `.sha256`。安装包尚未签名。运行 `Anima-Setup-x64.exe`，浏览器会自动打开。
+2. **接上模型，保存一条偏好。** 给灵魂取名，或保留默认名字。选一家模型服务，贴上密钥，Anima 会当场试一下能不能用，也可以「以后再接」。然后选择「喜欢举例」，点「存入『关于我』并继续」。
+3. **在常用应用里试试。** 保持 Anima 运行，按下面任选一个入口。
 
-- **灵魂**展示当前伙伴对本人的印象、私聊依据和回应倾向。可以忽略单条依据、修正某个字段或恢复自动观察。
-- **共同记忆**按当前灵魂筛选，点「记一件事」默认保存到对应空间。按 Ctrl / Cmd + K 查找记忆、项目和工具。
-- **我的项目**区分项目阶段、任务进度和日历时间。火焰标明当前阶段，点其他节点可查看日期。支持归档、重开、交接预览和授权 MCP 协作。
-- **更多**保留灵魂工作台、人物与友人档案、全部记忆管理、角色档案、资料库、连接应用、自动整理、导入、对话时间线、召回对比、模型和备份。
+**DeepSeek Harness**　展开「DeepSeek Harness」，复制插件路径，在 DSH 的「插件 → 添加插件」粘贴并启用。已有其他灵魂插件时可选「只补记忆」。要带入熟悉的说话方式，选「角色与记忆」。如果上一步存入了「关于我」，单独允许读取。把一次性连接码粘贴到插件面板，确认后新开对话问「我喜欢怎样学新知识？」。[查看图解](docs/adapters/dsh.md)
 
-详见[人物、记忆与项目说明](docs/product/people-and-projects.md)。
+**Codex、Claude Code 或 Antigravity**　在检测到的应用旁点「带 TA 过去」。伙伴会带着性格和你们的记忆去那里，换到哪个应用都是同一个 TA。重新打开应用，新建对话，发出下面这句验证问题。
 
-## 现在能用什么（如实）
+> 请调用 Anima 的 recall_memory，查找我的沟通和学习偏好。只说你实际找到的内容。
 
-**活跃开发阶段。** Windows 安装和接入测试见[首次使用验证记录](docs/development/verification/2026-12-15-first-run.md)。参阅[个人首页验证记录](docs/development/verification/2026-12-15-personal-ui.md)。详见[人物与项目验证记录](docs/development/verification/2026-12-14-people-and-projects.md)及尚待验证的客户端范围。
+回到「查看连接结果」核对实际读取情况。使用网页聊天可选「在 ChatGPT 等网页使用」，逐条勾选、预览并复制。也可以只保存在本机。
 
-| 能力 | 状态 |
-|---|---|
-| 人物与关系 | 确认 QQ、微信账号归属，按角色与场合设置称呼。从保存的私聊逐步归纳沟通习惯和相处方式，可追溯、纠正、暂停和恢复 |
-| 项目与任务 | 自定义带日期的线性阶段计划，标出当前与下一站，支持版本恢复。按授权交接任务内容和进度，独立展示实际完成度与日历倒计时 |
-| 不可关闭的安全与主权底座（审计 · 隐私隔离 · 数据主权） | ✅ 权限边界、`audience × visibility` 场景隔离门（Audience Gate）、`egress_log`/`access_log` 审计与全量备份恢复属于核心基础设施，不依赖任何可选人格模块 |
-| 模块化灵魂预设与独立**意志（Will）**引擎（迁移 0007 + `core/modules.py`） | ✅ 5 套开箱预设（`memory_only` / `pro_assistant` / `creative_lore` / `full_soul` / `app_backend`）+ 8 个可独立启停的依赖闭环模块（记忆/遗忘/知识库/人格侧面/情感/价值自叙事/意志/模式切换），支持长期目标、主动意图与 3 档自主度（`passive` / `suggest` / `proactive`） |
-| 记忆作用域与场合 | 群聊只召回可分享和公开的记忆，公开场合只召回公开记忆。这两类场合均跳过混合摘要、未分场合的印象、目标和对话原文。接入端须如实传递受众，知识库另按集合授权 |
-| 内置轻量灵魂交互体验台与决策透视台（`POST /api/souls/{sid}/simulate`） | ✅ 无需外部宿主即可在 Anima 内模拟「私聊 DM / 群聊 Group / 公开」与「自动 / 节能 / 深度」对话，实时透视编译上下文与 `blocked_private_count` / 自动升级 / 唤醒 / 活跃意志决策 |
-| 全量灾难恢复与 `.anima` 开放灵魂归档（`anima.core.services.archive`） | ✅ SQLite 在线一致性热备份（`anima backup` / `anima restore`，SHA-256 校验 + 完整性检查），以及单灵魂 `.anima` 归档导入导出（完整私密备份 `private_full` 与脱敏分享包 `share_sanitized`，内置可读 `readable/SOUL.md`） |
-| 国内模型生态接入与成本守卫（`anima.core.services.gateway`） | ✅ 内置 DeepSeek / 阿里云百炼 / SiliconFlow / 智谱 BigModel / 火山方舟 / Moonshot Kimi / MiniMax / OpenAI / OpenRouter / Ollama / LM Studio 预设、30 天 RMB 费用估算看板、夜间错峰开关与超预算自动降级节能模式（Eco） |
-| 独立多灵魂工作台（渐进披露 UI，无装饰星图） | ✅ `memory_only` 助手呈现极简干净的记忆界面；`full_soul` / `pro_assistant` 灵魂工作台分为「记忆与状态 / 交互体验台 / 模块与迁移」三页签，集成跨群渠道、情感演化、意志目标、Ebbinghaus 遗忘唤醒、4 层作用域徽标与 `.anima` 导入导出 |
-| 容器感应、一键安全注入与灵魂胶囊（`anima.core.services.vessels`） | ✅ 自动探测本机 Codex / Claude Code / Antigravity / Cursor / AstrBot / SillyTavern / Cherry Studio；注入前自动备份 `.anima.bak`；为网页端 AI 一键生成可粘贴「灵魂胶囊」 |
-| 记忆核心、知识库、向量重排与跨平台导入 | ✅ 统一知识库（SHA-256 去重 + 分块 + Embedding + `/rerank`）、Streamable HTTP `/mcp` + `anima mcp` Stdio 桥接、`--allow-remote` 远程服务、SillyTavern V1/V2/V3 角色卡与世界书、ChatGPT/ST/TXT/JSON 聊天导入 |
-| 待推进阶段（M2～M3） | ⏳ AstrBot / SillyTavern 原生实时插件包、混合认知规则+语义提取深度评测、WebUI 角色卡/世界书可视化编排、Docker 镜像 |
+[查看引导](docs/design/first-run.png) · [带入 ChatGPT、酒馆或文本记录](docs/product/quick-start.md#import) · [从酒馆角色卡带一个伙伴来](docs/product/quick-start.md#card) · [连接排错与撤销](docs/product/quick-start.md#access)
 
-### 实测性能基线（`benchmarks/bench_core.py`，单机本地实测）
+## 从你和它的相处开始
 
-可通过 `uv run python benchmarks/bench_core.py --json` 随时复现：
+![伙伴首页：此刻的心情、想先开口的一句话、一起经历的时光、铭刻的事和重要日期，内容为虚构示例](docs/design/personal-home.png)
 
-| 评测项 | 实测结果 | 说明 |
-|---|---|---|
-| 写入 1,000 条记忆（含 FTS5 trigram 索引） | **615.6 ms**（库体积 2132 KB / ~2.1 MB） | 纯本地 SQLite WAL |
-| 1,000 条规模 · 节能模式（Eco）检索与上下文编译 | **5.06 ms**（输出 159 tokens） | O(1) 摘要缓存 + FTS5 命中快路径 |
-| 5,000 条规模 · 节能模式（Eco）检索与上下文编译 | **13.06 ms**（库体积 8.52 MB） | 纯本地毫秒级响应 |
-| 1024 维 `float32` 内存向量余弦扫描（2,000 / 10,000 向量） | **41.95 ms** / **281.38 ms** | 零外部向量库依赖（标准库 `array` + `math.sumprod`） |
-| 5,000 条库全量在线备份 / SHA-256 校验恢复 | **188.1 ms** / **115.3 ms** | SQLite 在线 `backup()` API + 完整性检查 |
+**「先让我把话说完」和「我想听听你的反对意见」，适合不同的回应。** 每个灵魂分别观察自己和每个人的私聊。你可以看到它根据哪几句话形成了印象，忽略误会，修改态度，或暂停观察。语气、主动程度和口头禅会随当前话题调整。最终用词取决于接入的模型。
 
-路线见 [ROADMAP.md](ROADMAP.md)。
+- **相处记录**把一段经历和它的影响连起来。对方说「最近失眠」，下次见面可以轻声问候。说「已经好多了」，挂念会缓和。一次道歉不会自动消除分歧。点[查看相处记录](docs/design/1.1/journal.png)可追溯来源、修正或忽略，再用「试一句话」核对变化。模拟状态有误读的可能。
+- **灵魂**首页分开显示此刻心情和长期关系。左侧切换伙伴，手机上点左上角名字。首页从上到下是心情、你们的时光和铭刻的事，可以直接记事或对话，或在「性格」「设置」两页调整原则、目标和功能。「说话」页分成语气、声音和画图、细调三部分，可以调整口头禅和 AI 腔，并[试说一句](docs/product/people-and-projects.md#调整默契与说话方式)，试说不会存进对话。
+- **共同记忆**打开当前灵魂的[专属档案](docs/product/quick-start.md#personal-archive)。「长篇回忆」在本地按主题串起允许学习的私聊与本人手记。也可以[预览发送内容，让当前灵魂用自己的口吻写回忆](docs/product/quick-start.md#story-writer)，逐篇选择一次写作或自动续写。可以连读，逐段查原话、纠正理解，也能单独翻阅默契、约定和经历。左侧「记忆库」可以批量合并、锁定、标为过期或移入回收站。
+- **我的项目**把起点、当前位置和终点放在同一条线上。按实际完成度更新任务，按日期看倒计时。交接给另一个已授权的助手时，它能读到要求、最新改动和下一步。
+- **连接应用**管理各应用的接入与授权。导入、聊天记录和自动整理都在「记忆库」里，备份在「系统设置」。按 `Ctrl / Cmd + K` 可搜索项目、记忆和工具。
 
-## 核心理念
+[查看项目界面](docs/design/project-handoff.png) · [人物、称呼与跨应用交接](docs/product/people-and-projects.md)
 
-- **一个灵魂，任意容器**：所有对话、长期记忆、角色设定与知识文档只有一个权威实例，换工具、换模型、换平台都不必从零开始自我介绍。
-- **克制、静谧的灵魂交互**：默认开启免打扰自动整理与全局灵息摘要，减少人工逐条审批；只在真正出现记忆冲突时才轻声询问你。
-- **边界清晰的隔离与主权**：角色与容器默认各自独立，只有你授权的容器才可感知「关于我」或对应知识文集；每次自动改动均可查看明细并整批退回。
-- **双模召回，兼顾速度与深度**：快速模式纯本地毫秒级检索且零外发；深度模式叠加 Embedding 语义向量与 `/rerank` 重排序，串联摘要、记忆、知识库与跨对话历史原文。
+截图使用虚构的「城市声音地图」项目。新安装的记忆库从空白开始。
+
+## 记忆会交给谁
+
+| 你做的选择 | 影响 |
+| --- | --- |
+| 记录在当前灵魂的专属空间 | 留在这段关系中。其他角色不会因共享「关于我」而读到它 |
+| 带伙伴去一个应用 | 应用以这个伙伴的身份读写 TA 的专属记忆，内容会经过该应用使用的模型。勾选「也能读『关于我』」后，这个伙伴在所有地方都能读到。项目与资料库分别授权 |
+| 不带伙伴，只用记忆 | 应用用自己的一份记忆。以后带伙伴过去时，它记过的内容可以一并交给 TA |
+| 绑定两个平台的账号 | 经你确认后，把来自接入端的两个稳定 ID 对应到同一人。不会登录平台或读取通讯录 |
+| 连接 DSH | 每个工作区单独配对。只读时短文本用于查找。允许写入的「角色与记忆」会记录完成回合的用户短消息。连接同一角色的工作区共享该角色的记忆 |
+| 连接 AstrBot 私聊插件 | 只为已选账号读取，友人仅有对应角色的相处提示和关于这个人的单独笔记。启用记录后保存符合条件的私聊文字与模型回复。先征得对方同意 |
+| 让外部应用查询、复制文字到网页 | 返回或粘贴的内容交给该应用处理。撤销授权能阻止后续读取，已经发出的内容需要在对方处管理 |
+| 开启云端整理、对话、声音、图片、向量或重排 | 相应服务商会收到处理所需的内容，可能收费。可在设置中查看用量和外发记录 |
+| 下载整库备份 | 包含私人记录和附件，ZIP 未加密。只保存在可信位置。公开分享角色请另用经预览的公开模板 |
+
+Anima 专注于保存、整理和按权限提供记忆。它不会自动读取其他软件的全部聊天，也不会自行上网收集资料。导入、接入和模型调用的边界见[隐私说明](docs/security/principles.md)。
 
 <a id="from-source"></a>
 
-## 从源码运行（Windows / macOS / Linux）
+## 从源码运行
 
-先准备 [uv](https://docs.astral.sh/uv/)、Python 3.11 或以上和 [Node.js](https://nodejs.org/) 24。Windows 用户可以直接使用顶部的安装包。
+需要 Python 3.11 或以上、[uv](https://docs.astral.sh/uv/) 和 [Node.js](https://nodejs.org/) 24。Windows 可双击 `start.bat`，macOS / Linux 可运行 `./start.sh`。启动脚本默认使用当前用户的正常数据目录。
 
-已有数据请先备份。仅供试用的 `start-preview.bat` 使用独立数据库和端口 18731，与正式数据分开。
+只想试用本分支时，Windows 可双击 `start-preview.bat`。也可以从仓库根目录运行以下命令，在独立目录打开界面。
 
-双击 `start.bat`。第一次会自动构建 WebUI（需要 [Node.js](https://nodejs.org/)），并在浏览器打开 `http://127.0.0.1:8730/`。
-数据默认保存在 `%LOCALAPPDATA%\Anima`，可用 `start.bat --data-dir <目录>` 指定。
-macOS / Linux 运行 `./start.sh`（行为与参数同 `start.bat`）。
-
-### 服务器部署（HTTPS + 令牌鉴权）
-
-```bash
-anima serve --host 0.0.0.0 --port 8730 --allow-remote --owner-token "<你的主人令牌>"
+```sh
+uv sync --locked --extra server
+cd webui
+npm ci
+npm run build
+cd ..
+uv run --locked --extra server anima serve --open --preview --port 18731 --data-dir ./data/preview
 ```
 
-置于 Caddy / Nginx / Cloudflare Tunnel 的 HTTPS 反代后，在 WebUI「容器」页为每个远程工具签发独立的 `anm_...` 令牌即可跨设备安全同步。
+加上 `--preview` 后使用独立数据目录，关闭客户端检测和自动配置，模型密钥只在本次服务运行期间有效。单独指定 `--data-dir` 只隔离记忆库。要做无副作用的接入检查，请使用[隔离安装测试](scripts/windows/README.md)。本机管理页锁定时，在启动窗口按回车重新打开。
 
-## 开发
+## 复现与开发
 
-```bash
-uv sync --extra server
-uv run pytest
-node --test webui/tests/personal.test.mjs   # 界面逻辑测试使用 Node.js 24
-uv run anima serve --data-dir ./data          # 启动服务（API + MCP + WebUI）
-uv run anima mcp --url http://127.0.0.1:8730  # Stdio MCP 桥接
-cd webui && npm install && npm run dev        # WebUI 开发模式（http://localhost:5173）
-uv run python scripts/make_st_demo.py out/    # 生成虚构演示角色卡与世界书
+```sh
+uv run --locked --extra server ruff check src tests scripts adapters deploy benchmarks
+uv run --locked --extra server pytest -q
+node --test webui/tests/*.mjs
+npm --prefix webui run typecheck
+uv run --locked --extra server python benchmarks/recall_quality.py --size 10000 --repeat 3
+uv run --locked --extra server python benchmarks/chat_quality.py
+uv run --locked --extra server python benchmarks/relationship_journey.py
 ```
 
-需要 Python ≥ 3.11 与 [uv](https://docs.astral.sh/uv/)；WebUI 推荐 Node.js 24。核心库 `anima.core` 仅依赖 `pydantic` 与 `httpx`（见 [ADR-0007](docs/decisions/ADR-0007-core-as-library.md)）。
+内置基准使用虚构样本，默认不调用付费模型。1 万条记录的本地关键词检索在 32 道自编题中首条命中 30 道。没有共同词的两道改写题未命中。对话基准默认回放标注答案，用于验证出处、纠错和重启后的连续性。见[1.1.0 验收范围与模型对照](docs/development/verification/1.1.0.md)、[RC2 验收记录](docs/development/verification/1.0-rc2.md)与[原始基准](docs/development/verification/1.0-rc1.md)。
 
-第三方组件与参考来源见 [NOTICE.md](NOTICE.md)。
+核心库仅依赖 `pydantic` 与 `httpx`。服务层提供本地管理界面、REST 和 MCP。参阅[当前架构和接口](docs/architecture/current.md)、[Windows 构建](scripts/windows/README.md)、[路线图](ROADMAP.md)、[更新日志](CHANGELOG.md)及[完整文档](docs/README.md)。
 
-[Windows 安装包构建与验证](scripts/windows/README.md)
-
-## 文档
-
-[灵魂视觉语言](docs/design/soul-visual-language.md) · [统一需求](docs/product/requirements.md) · [架构](docs/architecture/overview.md) · [决策记录](docs/decisions/README.md) · [开发日志](docs/development/progress-log.md)
+想参与请看[贡献说明](CONTRIBUTING.md)。发现安全问题请[私下报告](SECURITY.md)。
 
 ## 许可证
 
-Anima 的原创代码、文档和图标采用 [Apache License 2.0](LICENSE)。允许商用、修改和再分发。分发时请附上许可证，保留适用的声明，并在改动过的文件中标明修改。第三方组件和字体沿用各自的许可，详见 [NOTICE.md](NOTICE.md)。
-
-该许可不授予对用户私有记忆、聊天记录、角色档案或导入资料的使用权。
+原创代码、文档和图标采用 [Apache License 2.0](LICENSE)。第三方组件和字体沿用各自的许可，见 [NOTICE.md](NOTICE.md)。该许可不授予对用户私有记忆、对话、角色或导入资料的使用权。

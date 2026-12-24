@@ -1,6 +1,6 @@
 [project]
 name = "anima"
-version = "0.1.1"
+version = "1.3.0"
 description = "Anima - a local-first, cross-vessel AI memory and soul core: your memories, personas and knowledge live in one place you own and are shared, within the boundaries you grant, by every AI app you use."
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,8 +28,29 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/anima"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"adapters/dsh/icon.png" = "anima/server/dsh_sources/icon.png"
+"adapters/dsh/locale/en.json" = "anima/server/dsh_sources/locale/en.json"
+"adapters/dsh/locale/zh.json" = "anima/server/dsh_sources/locale/zh.json"
+"adapters/dsh/package.json" = "anima/server/dsh_sources/package.json"
+"adapters/dsh/index.js" = "anima/server/dsh_sources/index.js"
+"adapters/dsh/bridge.js" = "anima/server/dsh_sources/bridge.js"
+"adapters/dsh/client.js" = "anima/server/dsh_sources/client.js"
+"adapters/dsh/cordis.patch.yml" = "anima/server/dsh_sources/cordis.patch.yml"
+"adapters/dsh/LICENSE" = "anima/server/dsh_sources/LICENSE"
+"adapters/dsh/README.md" = "anima/server/dsh_sources/README.md"
+"adapters/astrbot/astrbot_plugin_anima/main.py" = "anima/server/astrbot_sources/main.py"
+"adapters/astrbot/astrbot_plugin_anima/bridge.py" = "anima/server/astrbot_sources/bridge.py"
+"adapters/astrbot/astrbot_plugin_anima/metadata.yaml" = "anima/server/astrbot_sources/metadata.yaml"
+"adapters/astrbot/astrbot_plugin_anima/_conf_schema.json" = "anima/server/astrbot_sources/_conf_schema.json"
+"adapters/astrbot/astrbot_plugin_anima/logo.png" = "anima/server/astrbot_sources/logo.png"
+"adapters/astrbot/astrbot_plugin_anima/README.md" = "anima/server/astrbot_sources/README.md"
+"adapters/astrbot/astrbot_plugin_anima/LICENSE" = "anima/server/astrbot_sources/LICENSE"
+"adapters/astrbot/astrbot_plugin_anima/NOTICE.md" = "anima/server/astrbot_sources/NOTICE.md"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["adapters/astrbot"]
 
 [tool.ruff]
 line-length = 120

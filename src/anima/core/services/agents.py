@@ -15,7 +15,7 @@ import secrets
 from typing import Any, Literal
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.permissions import PermissionService
 
@@ -57,7 +57,7 @@ class AgentService:
 
     def create(self, name: str, *, slug: str | None = None, platform: str = "mcp",
                category: AgentCategory = "agent", description: str = "",
-               share_global: bool = True, auto_created: bool = False) -> dict[str, Any]:
+               share_global: bool = False, auto_created: bool = False) -> dict[str, Any]:
         clean_name = name.strip()
         if not clean_name:
             raise PolicyViolation("名称不能为空")
@@ -66,9 +66,13 @@ class AgentService:
         clean_slug = normalize_slug(slug or clean_name)
         clean_plat = normalize_platform(platform)
 
-        existing = self.db.query_one("SELECT id FROM agents WHERE slug=?", (clean_slug,))
+        existing = self.db.query_one(
+            "SELECT p.archived_at FROM agents a JOIN principals p ON a.id=p.id WHERE a.slug=?", (clean_slug,)
+        )
         if existing:
-            raise PolicyViolation(f"已存在标识为 {clean_slug} 的工具或插件")
+            if existing["archived_at"]:
+                raise PolicyViolation("该应用已停用。请先在「连接应用」中重新启用，再选择共享范围。")
+            raise PolicyViolation(f"已经有叫「{clean_slug}」的伙伴或应用，换个名字试试")
 
         principal_kind = "app" if category == "app" else "agent"
         aid = new_id(principal_kind)
@@ -96,7 +100,7 @@ class AgentService:
 
     def ensure(self, slug: str, *, name: str | None = None, platform: str = "mcp",
                category: AgentCategory = "agent", description: str = "",
-               share_global: bool = True) -> dict[str, Any]:
+               share_global: bool = False) -> dict[str, Any]:
         """Idempotently register or touch an agent/plugin when it connects via MCP or REST."""
         clean_slug = normalize_slug(slug)
         row = self.db.query_one(
@@ -171,8 +175,10 @@ class AgentService:
     def update(self, agent_id: str, *, name: str | None = None, description: str | None = None,
                platform: str | None = None, category: AgentCategory | None = None,
                share_global: bool | None = None, can_write_global: bool | None = None) -> dict[str, Any]:
-        cur = self.get(agent_id)
         with self.db.tx() as c:
+            cur = self.get(agent_id)
+            if cur["archived"]:
+                raise PolicyViolation("该应用已停用，请先重新启用。")
             if name is not None:
                 clean = name.strip()
                 if not clean:
@@ -187,36 +193,60 @@ class AgentService:
                 if category not in ("agent", "plugin", "app"):
                     raise PolicyViolation(f"未知类型：{category}")
                 c.execute("UPDATE agents SET category=? WHERE id=?", (category, agent_id))
-        if share_global is not None or can_write_global is not None:
-            want_read = cur["share_global"] if share_global is None else share_global
-            want_write = cur["can_write_global"] if can_write_global is None else can_write_global
-            if want_read or want_write:
-                self.permissions.grant(agent_id, self.global_namespace_id, read=True, propose=True, write=want_write)
-            else:
-                self.permissions.revoke(agent_id, self.global_namespace_id)
-        return self.get(agent_id)
+            if share_global is not None or can_write_global is not None:
+                want_read = cur["share_global"] if share_global is None else share_global
+                want_write = cur["can_write_global"] if can_write_global is None else can_write_global
+                if share_global is False:
+                    want_write = False
+                if want_read or want_write:
+                    self.permissions.grant(agent_id, self.global_namespace_id, read=True, propose=True, write=want_write)
+                else:
+                    self.permissions.revoke(agent_id, self.global_namespace_id)
+            return self.get(agent_id)
 
-    def archive(self, agent_id: str) -> None:
-        self.get(agent_id)
+    def _revoke_access(self, agent_id: str) -> None:
         now = utcnow()
         with self.db.tx() as c:
-            c.execute("UPDATE principals SET archived_at=? WHERE id=?", (now, agent_id))
             c.execute("UPDATE app_tokens SET revoked_at=? WHERE principal_id=? AND revoked_at IS NULL",
                       (now, agent_id))
+            c.execute("UPDATE grants SET revoked_at=? WHERE principal_id=? AND revoked_at IS NULL",
+                      (now, agent_id))
+
+    def archive(self, agent_id: str) -> None:
+        with self.db.tx() as c:
+            self.get(agent_id)
+            self._revoke_access(agent_id)
+            c.execute("UPDATE principals SET archived_at=? WHERE id=?", (utcnow(), agent_id))
+
+    def reactivate(self, agent_id: str) -> dict[str, Any]:
+        """Only recover the same identity and its own memories, never a previous authorization."""
+        with self.db.tx() as c:
+            prior = self.get(agent_id)
+            if not prior["archived"]:
+                raise Conflict("此应用已启用，请刷新连接页面。")
+            # Pre-1.0 archives can have outstanding project and collection grants.
+            self._revoke_access(agent_id)
+            c.execute("UPDATE principals SET archived_at=NULL WHERE id=?", (agent_id,))
+            self.permissions.grant(agent_id, prior["namespace_id"], read=True, propose=True, write=True)
+            return self.get(agent_id)
 
     # ------------------------------------------------------------------ revocable Bearer tokens (local + remote server)
 
-    def issue_token(self, principal_id: str, *, label: str = "") -> dict[str, Any]:
-        row = self.db.query_one("SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL"
-                                " AND kind IN ('agent','app','character')",
-                                (principal_id,))
-        if not row:
-            raise NotFound(principal_id)
-        raw = f"anm_{secrets.token_urlsafe(24)}"
-        tid = new_id("token")
-        now = utcnow()
-        prefix = raw[:10] + "…"
+    def issue_token(self, principal_id: str, *, label: str = "", purpose: Literal["app", "astrbot", "pair", "dsh_pair"] = "app") -> dict[str, Any]:
         with self.db.tx() as c:
+            row = c.execute(
+                "SELECT id, display_name FROM principals WHERE id=? AND archived_at IS NULL"
+                " AND kind IN ('agent','app','character')", (principal_id,),
+            ).fetchone()
+            if not row:
+                raise NotFound(principal_id)
+            # The prefix participates in the hash. No general API or direct MCP
+            # verifier accepts a bridge credential, even after revocation or restore.
+            prefix = {"app": "anm_", "astrbot": "anb_", "pair": "abp_", "dsh_pair": "adp_"}[purpose]
+            raw = prefix + secrets.token_urlsafe(24)
+            tid = new_id("token")
+            now = utcnow()
+            prefix = raw[:10] + "…"
             c.execute(
                 "INSERT INTO app_tokens(id, principal_id, token_hash, token_prefix, label, created_at)"
                 " VALUES (?,?,?,?,?,?)",
@@ -245,22 +275,23 @@ class AgentService:
         )
         return [dict(r) for r in rows]
 
-    def verify_token(self, raw_token: str) -> dict[str, Any] | None:
+    def verify_token(self, raw_token: str, *, astrbot: bool = False, dsh: bool = False) -> dict[str, Any] | None:
         token = raw_token.strip()
-        if not token.startswith("anm_"):
+        prefix = "adh_" if dsh else "anb_" if astrbot else "anm_"
+        if (dsh and astrbot) or not token.startswith(prefix):
             return None
-        row = self.db.query_one(
-            "SELECT t.id, t.principal_id, p.display_name, p.kind, a.slug, a.platform, a.namespace_id"
-            " FROM app_tokens t JOIN principals p ON p.id=t.principal_id"
-            " LEFT JOIN agents a ON a.id=p.id"
-            " WHERE t.token_hash=? AND t.revoked_at IS NULL AND p.archived_at IS NULL"
-            " AND p.kind IN ('agent','app','character')",
-            (_hash_token(token),),
-        )
-        if not row:
-            return None
-        now = utcnow()
         with self.db.tx() as c:
+            row = c.execute(
+                "SELECT t.id, t.principal_id, p.display_name, p.kind, a.slug, a.platform, a.namespace_id"
+                " FROM app_tokens t JOIN principals p ON p.id=t.principal_id"
+                " LEFT JOIN agents a ON a.id=p.id"
+                " WHERE t.token_hash=? AND t.revoked_at IS NULL AND p.archived_at IS NULL"
+                " AND p.kind IN ('agent','app','character')",
+                (_hash_token(token),),
+            ).fetchone()
+            if not row:
+                return None
+            now = utcnow()
             c.execute("UPDATE app_tokens SET last_used_at=? WHERE id=?", (now, row["id"]))
             if row["slug"]:
                 c.execute("UPDATE agents SET last_seen_at=? WHERE id=?", (now, row["principal_id"]))

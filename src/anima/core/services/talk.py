@@ -1,0 +1,215 @@
+"""The built-in chat: one saved thread per companion and occasion, and what each reply was based on.
+
+A turn is one line from the owner and its answer. Both carry the same turn key, so sending a turn
+again after a failure never stores the owner's words twice, and the outbound log can be traced back
+to the reply it produced.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from anima.core.db import Database, utcnow
+from anima.core.errors import NotFound, PolicyViolation
+from anima.core.services.events import EventService
+from anima.core.services.pictures import PictureService
+from anima.core.services.tiers import tier_of
+
+PLATFORM = "playground"
+PURPOSE = "soul_playground"
+THREAD_CHARS = 12_000
+TURN_KEY = r"^[0-9A-Za-z_-]{8,64}$"
+_OLD_TITLE = "交互体验台（%"
+_WEEK = "一二三四五六日"
+
+
+def session_key(soul: str, audience: str) -> str:
+    return f"pg:{soul}:{audience}"
+
+
+def line_key(soul: str, turn: str, who: str) -> str:
+    return f"{soul}:{turn}:{who}"
+
+
+def title_for(name: str, audience: str) -> str:
+    return f"和{name}的对话" if audience == "dm" else f"{name} · {'群聊' if audience == 'group' else '公开场合'}预演"
+
+
+def thread(history: Iterable[dict[str, str]]) -> list[dict[str, str]]:
+    """The newest lines that fit, starting with something the user said."""
+    kept: list[dict[str, str]] = []
+    room = THREAD_CHARS
+    for line in reversed(list(history)):
+        room -= len(line["content"])
+        if room < 0:
+            break
+        kept.insert(0, {"role": line["role"], "content": line["content"]})
+    while kept and kept[0]["role"] != "user":
+        kept.pop(0)
+    # A companion that spoke first may have two lines in a row, which some models refuse.
+    for i in range(len(kept) - 1, 0, -1):
+        if kept[i]["role"] == kept[i - 1]["role"] == "assistant":
+            kept[i - 1]["content"] += "\n" + kept.pop(i)["content"]
+    return kept
+
+
+def spoke_first(history: Iterable[dict[str, str]] | None) -> str:
+    """A conversation the companion began. Most models only accept a thread that starts with the user."""
+    lines = list(history or [])
+    if not lines or any(line["role"] == "user" for line in lines):
+        return ""
+    return f"刚才是你先开口的，你说：「{lines[-1]['content'][:400]}」对方现在回你了。"
+
+
+def imagined(scene: str) -> str:
+    return f"你们正在一起想象这个场景：「{scene}」。顺着它说话，但它不是真的发生过。" if scene else ""
+
+
+def retry(old: str | None) -> str:
+    return "对方想听另一种回答。" + (f"上一次你说的是「{old[:300]}」。换个角度重新说，不要只改几个字。" if old else "换个角度说。")
+
+
+def clock(offset: int | None, last: str | None, now: datetime | None = None) -> str:
+    """What time it is for the owner, and how long the two have not spoken."""
+    now = now or datetime.now(timezone.utc)
+    here = now.astimezone() if offset is None else now + timedelta(minutes=offset)
+    text = f"现在是{here.year}年{here.month}月{here.day}日，星期{_WEEK[here.weekday()]}，{here:%H:%M}。"
+    if last:
+        gap = (now - datetime.fromisoformat(last)).total_seconds()
+        if gap >= 86_400:
+            text += f"距离你们上一次在这里说话已经过了 {int(gap // 86_400)} 天。"
+        elif gap >= 3 * 3600:
+            text += f"距离你们上一次在这里说话已经过了 {int(gap // 3600)} 小时。"
+    return text
+
+
+def sent_refs(compiled: dict[str, Any]) -> list[str]:
+    """Only what really stands in the context, not everything the search found."""
+    return [ref for section in compiled["sections"] for ref in section.get("refs", ())]
+
+
+class Talk:
+    def __init__(self, db: Database, events: EventService, pictures: PictureService) -> None:
+        self.db = db
+        self.pictures = pictures
+        self.events = events
+
+    def page(self, soul: str, audience: str, *, limit: int = 40, skip: int = 0) -> dict[str, Any]:
+        """The latest saved lines in reading order. ``skip`` counts lines back from the end."""
+        row = self.db.query_one("SELECT id FROM sessions WHERE platform=? AND external_session_id=?",
+                                (PLATFORM, session_key(soul, audience)))
+        if not row:
+            return {"session_id": None, "lines": [], "more": False}
+        rows = self.db.query(
+            "SELECT id, role, content, occurred_at, external_event_id AS key FROM raw_events"
+            " WHERE session_id=? AND role IN ('user','assistant')"
+            " ORDER BY occurred_at DESC, seq DESC, rowid DESC LIMIT ? OFFSET ?", (row["id"], limit + 1, skip))
+        lines = [dict(r) for r in reversed(rows[:limit])]
+        for line in lines:
+            parts = (line.pop("key") or "").split(":")
+            line["turn"] = parts[1] if len(parts) == 3 else None
+        turns = {line["turn"] for line in lines if line["turn"]}
+        receipts = self._receipts(turns, lines[0]["occurred_at"], lines[-1]["occurred_at"]) if turns else {}
+        pictures = self.pictures.of_events([line["id"] for line in lines])
+        for line in lines:
+            line["pictures"] = pictures.get(line["id"], [])
+            line["receipt"] = receipts.get(line["turn"]) if line["role"] == "assistant" and line["turn"] else None
+        return {"session_id": row["id"], "more": len(rows) > limit, "lines": lines}
+
+    def before(self, soul: str, audience: str, count: int, turn: str | None) -> tuple[frozenset[str], str | None]:
+        """Lines the model gets anyway, so searching old chats must not bring them up again, and the last time."""
+        key = line_key(soul, turn, "me") if turn else ""
+        rows = self.db.query(
+            "SELECT e.id, e.occurred_at, e.external_event_id AS key FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+            " WHERE s.platform=? AND s.external_session_id=? ORDER BY e.occurred_at DESC, e.rowid DESC LIMIT ?",
+            (PLATFORM, session_key(soul, audience), count + 1))
+        own = [r for r in rows if key and r["key"] == key]
+        rest = [r for r in rows if r not in own]
+        return frozenset(r["id"] for r in own + rest[:count]), rest[0]["occurred_at"] if rest else None
+
+    def answered(self, soul: str, turn: str) -> str | None:
+        row = self.db.query_one("SELECT content FROM raw_events WHERE platform=? AND external_event_id=?",
+                                (PLATFORM, line_key(soul, turn, "ta")))
+        return row["content"] if row else None
+
+    def newest(self, soul: str, audience: str, turn: str) -> bool:
+        lines = self.page(soul, audience, limit=1)["lines"]
+        return bool(lines) and lines[0]["turn"] == turn
+
+    def saved(self, soul: str, turn: str) -> dict[str, Any]:
+        keys = {who: line_key(soul, turn, who) for who in ("me", "ta")}
+        rows = {r["key"]: r for r in self.db.query(
+            "SELECT id, session_id, external_event_id AS key FROM raw_events WHERE platform=? AND external_event_id IN (?,?)",
+            (PLATFORM, *keys.values()))}
+        mine, answer = rows.get(keys["me"]), rows.get(keys["ta"])
+        return {"session_id": mine["session_id"] if mine else None, "mine": mine["id"] if mine else None,
+                "answer": answer["id"] if answer else None}
+
+    def rename_old(self, soul: str, audience: str, title: str) -> None:
+        """Chats begun in earlier versions were filed under the name of a test bench."""
+        with self.db.tx() as c:
+            c.execute("UPDATE sessions SET title=? WHERE platform=? AND external_session_id=? AND title LIKE ?",
+                      (title, PLATFORM, session_key(soul, audience), _OLD_TITLE))
+
+    def withdraw(self, soul: str, ids: list[str]) -> dict[str, int]:
+        """Take back lines said on the companion's own page, with everything learned from them alone."""
+        wanted = list(dict.fromkeys(ids))
+        marks = ",".join("?" * len(wanted))
+        with self.db.tx() as c:
+            found = c.execute(
+                f"SELECT COUNT(*) FROM raw_events e JOIN sessions s ON s.id=e.session_id WHERE e.id IN ({marks})"
+                " AND s.platform=? AND s.external_session_id IN (?,?,?)",
+                (*wanted, PLATFORM, *(session_key(soul, a) for a in ("dm", "group", "public")))).fetchone()[0]
+            if not wanted or found != len(wanted):
+                raise NotFound("找不到这些话，可能已经收回了。")
+            # A suggestion that rests on nothing else would still show the words in the review list.
+            for r in c.execute("SELECT id, source_event_ids_json FROM memory_candidates WHERE status='pending'").fetchall():
+                sources = json.loads(r["source_event_ids_json"] or "[]")
+                if sources and set(sources) <= set(wanted):
+                    c.execute("UPDATE memory_candidates SET status='reverted', resolved_at=? WHERE id=?", (utcnow(), r["id"]))
+            shown = [p["id"] for found in self.pictures.of_events(wanted).values() for p in found]
+            result = self.events.drop(c, f"id IN ({marks})", tuple(wanted))
+        self.pictures.sweep(only=shown)
+        return result
+
+    def receipt(self, turn: str, since: str) -> dict[str, Any] | None:
+        return self._receipts({turn}, since, utcnow()).get(turn)
+
+    def _receipts(self, turns: set[str], first: str, last: str) -> dict[str, dict[str, Any]]:
+        """What the outbound log says about these answers. A memory deleted since then is only counted."""
+        if not turns:
+            return {}
+        since = datetime.fromisoformat(first) - timedelta(minutes=10)
+        until = datetime.fromisoformat(last) + timedelta(minutes=10)
+        found: dict[str, dict[str, Any]] = {}
+        for r in self.db.query(
+            "SELECT provider, model, tokens_in, tokens_out, duration_ms, item_refs_json FROM egress_log"
+            " WHERE purpose=? AND status='ok' AND at BETWEEN ? AND ? ORDER BY at",
+            (PURPOSE, since.isoformat(timespec="milliseconds"), until.isoformat(timespec="milliseconds"))):
+            call = dict(r)
+            refs = json.loads(call.pop("item_refs_json") or "[]")
+            turn = next((ref[5:] for ref in refs if ref.startswith("turn:")), None)
+            if turn in turns:
+                found[turn] = {**call, "refs": [ref for ref in refs if ref.startswith("mem_")]}
+        wanted = {ref for call in found.values() for ref in call["refs"]}
+        known: dict[str, dict[str, Any]] = {}
+        if wanted:
+            marks = ",".join("?" * len(wanted))
+            known = {r["id"]: {"id": r["id"], "content": r["content"], "level": tier_of(r)} for r in self.db.query(
+                "SELECT id,content,kind,pinned,tier,epistemic,emotion_intensity FROM memories"
+                f" WHERE deleted_at IS NULL AND id IN ({marks})", tuple(wanted))}
+        for call in found.values():
+            refs = call.pop("refs")
+            call["memories"] = [known[ref] for ref in refs if ref in known]
+            call["gone"] = sum(ref not in known for ref in refs)
+        return found
+
+
+def check_turn(turn: str | None) -> str | None:
+    if turn is not None and not re.fullmatch(TURN_KEY, turn):
+        raise PolicyViolation("这一轮对话的编号不正确。")
+    return turn

@@ -12,7 +12,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
+
+from anima.core.errors import PolicyViolation
 
 
 def utcnow() -> str:
@@ -29,49 +31,61 @@ def _migrations() -> list[tuple[int, str]]:
 
 
 class Database:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, before_upgrade: Callable[[Database], None] | None = None) -> None:
         self.path = Path(path)
         self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA foreign_keys=ON")
-        self._conn.execute("PRAGMA synchronous=NORMAL")
-        self._migrate()
+        try:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._migrate(before_upgrade)
+        except BaseException:
+            self._conn.close()
+            raise
 
-    def _migrate(self) -> None:
+    def _migrate(self, before_upgrade: Callable[[Database], None] | None) -> None:
         with self._lock:
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
             )
-            applied = {r[0] for r in self._conn.execute("SELECT version FROM schema_migrations")}
-            for version, sql in _migrations():
-                if version in applied:
-                    continue
-                self._conn.execute("BEGIN IMMEDIATE")
-                try:
+            applied = [r[0] for r in self._conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
+            migrations = _migrations()
+            if applied != [v for v, _ in migrations[:len(applied)]]:
+                raise PolicyViolation("数据库来自更新版本或迁移记录不完整。请使用匹配的版本或从备份恢复")
+            pending = migrations[len(applied):]
+            if not pending:
+                return
+            if applied and before_upgrade and self._conn.execute(
+                    "SELECT 1 FROM instance_meta WHERE key='owner_id'").fetchone():
+                before_upgrade(self)
+            # Apply all outstanding steps together. Older installations must remain
+            # usable even when a later step fails (including a full disk).
+            with self.tx() as conn:
+                for version, sql in pending:
                     for statement in _split_sql(sql):
-                        self._conn.execute(statement)
-                    self._conn.execute(
+                        conn.execute(statement)
+                    conn.execute(
                         "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", (version, utcnow())
                     )
-                    self._conn.execute("COMMIT")
-                except Exception:
-                    self._conn.execute("ROLLBACK")
-                    raise
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
-        """Serialized write transaction."""
+        """Serialize writes. Inner service calls participate in the caller's atomic batch."""
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+            nested = self._conn.in_transaction
+            self._conn.execute("SAVEPOINT service_call" if nested else "BEGIN IMMEDIATE")
             try:
                 yield self._conn
+                self._conn.execute("RELEASE service_call" if nested else "COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                if nested and self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK TO service_call")
+                    self._conn.execute("RELEASE service_call")
+                elif self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
-            else:
-                self._conn.execute("COMMIT")
 
     def query(self, sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
         with self._lock:

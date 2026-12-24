@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = ROOT / "dist"
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]["version"]
+DISPLAY_VERSION = VERSION.replace("rc", "-rc.")
+NUMERIC_VERSION = VERSION.split("rc")[0]
 # https://www.python.org/downloads/release/python-31317/
 EMBED = "python-3.13.17-embed-amd64.zip"
 SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
@@ -29,12 +32,20 @@ def run(*args, cwd=ROOT):
     subprocess.run([str(a) for a in args], cwd=cwd, check=True)
 
 
-def compile_host(target: Path, archive: Path | None = None):
+def compile_host(target: Path, archive: Path | None = None, *, preview: bool = False):
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    options = ["/define:SETUP", f"/resource:{archive},Anima.zip"] if archive else []
+    options = []
+    if archive:
+        manifest = archive.with_suffix(".sha256")
+        with zipfile.ZipFile(archive) as z, manifest.open("w", encoding="utf8", newline="\n") as dest:
+            dest.write(hashlib.sha256(archive.read_bytes()).hexdigest() + "\n")
+            for name in z.namelist():
+                dest.write(f"{hashlib.sha256(z.read(name)).hexdigest()}\t{name}\n")
+        defines = "/define:SETUP,PREVIEW" if preview else "/define:SETUP"
+        options = [defines, f"/resource:{archive},Anima.zip", f"/resource:{manifest},Anima.sha256"]
     run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001",
         "/reference:System.IO.Compression.dll", "/reference:Microsoft.CSharp.dll",
-        f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs")
+        f"/win32icon:{HERE / 'anima.ico'}", f"/out:{target}", *options, HERE / "Anima.cs", HERE / "LoginShortcut.cs")
 
 
 def prepare(tmp: Path) -> tuple[Path, Path]:
@@ -92,6 +103,11 @@ def pack(tmp: Path, zip_path: Path):
             if file.name in {"direct_url.json", "RECORD", "uv_cache.json"}:
                 continue
             z.write(file, "runtime/packages/" + rel.as_posix())
+        adapter = runpy.run_path(str(ROOT / "src/anima/server/dsh_package.py"))
+        z.writestr("runtime/anima/server/" + adapter["FILENAME"], adapter["build"](ROOT / "adapters/dsh"))
+        plugin = runpy.run_path(str(ROOT / "src/anima/server/astrbot_package.py"))
+        name, data = plugin["build"](ROOT / "adapters/astrbot" / plugin["NAME"])
+        z.writestr("runtime/anima/server/" + name, data)
         # Ship only selected code and freshly built assets, never a checkout or the user's data.
         files = (list((ROOT / "src/anima").rglob("*.py")) + list((ROOT / "src/anima/core/schema").glob("*.sql"))
                  + list(UI.rglob("*")))
@@ -104,8 +120,11 @@ def verify(zpath: Path):
     home = str(Path.home())
     markers = [home, home.replace("\\", "/"), home.replace("\\", "\\\\")]
     with zipfile.ZipFile(zpath) as z:
-        for entry in z.namelist():
-            if (entry.startswith("/") or ".." in Path(entry).parts or
+        names = z.namelist()
+        if len({n.casefold() for n in names}) != len(names):
+            raise RuntimeError("Duplicate payload entry")
+        for entry in names:
+            if (re.search(r"[:\\\x00-\x1f]", entry) or entry.startswith("/") or ".." in Path(entry).parts or
                     re.search(r"(?i)(\.db|\.log|\.anima|\.pem\.key|\.env|\.bak|\.pyc)$", entry)):
                 raise RuntimeError("Unexpected payload entry " + entry)
             data = z.read(entry).lower()
@@ -116,8 +135,13 @@ def verify(zpath: Path):
 def main():
     if sys.platform != "win32":
         raise SystemExit("Build on 64-bit Windows with Python 3.11+, Node, uv and .NET Framework 4.8.")
-    if f'AssemblyVersion("{VERSION}.0")' not in (HERE / "Anima.cs").read_text("utf8"):
-        raise SystemExit("Update the Windows assembly version before packaging.")
+    host = (HERE / "Anima.cs").read_text("utf8")
+    if (f'AssemblyVersion("{NUMERIC_VERSION}.0")' not in host or
+            f'AssemblyFileVersion("{NUMERIC_VERSION}.0")' not in host or
+            f'AssemblyInformationalVersion("{DISPLAY_VERSION}")' not in host or
+            json.loads((ROOT / "webui/package.json").read_bytes())["version"] != DISPLAY_VERSION or
+            f'__version__ = "{VERSION}"' not in (ROOT / "src/anima/__init__.py").read_text("utf8")):
+        raise SystemExit("Update the app, WebUI and Windows assembly versions before packaging.")
     OUT.mkdir(exist_ok=True)
     npm = shutil.which("npm.cmd")
     if not npm:
@@ -129,11 +153,14 @@ def main():
         archive = tmp / "Anima.zip"
         pack(tmp, archive)
         verify(archive)
-        setup = OUT / "Anima-Setup-x64.exe"
-        compile_host(setup, archive)
-        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
-        setup.with_suffix(".exe.sha256").write_text(f"{digest}  {setup.name}\n", encoding="ascii")
-        print(VERSION, setup.name, setup.stat().st_size, digest)
+        version_dir = OUT / DISPLAY_VERSION
+        version_dir.mkdir(exist_ok=True)
+        for kind in ("Setup", "Preview"):
+            setup = version_dir / f"Anima-{kind}-x64.exe"
+            compile_host(setup, archive, preview=kind == "Preview")
+            digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+            setup.with_suffix(".exe.sha256").write_text(f"{digest}  {setup.name}\n", encoding="ascii")
+            print(VERSION, setup.name, setup.stat().st_size, digest)
 
 
 if __name__ == "__main__":

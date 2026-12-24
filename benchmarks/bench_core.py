@@ -8,15 +8,21 @@ Run:
 from __future__ import annotations
 
 import argparse
-from array import array
 import json
-import math
-from pathlib import Path
 import random
 import tempfile
 import time
+from array import array
+from pathlib import Path
 
 from anima.core.instance import Anima
+from anima.core.secrets import MemorySecretStore
+from anima.core.services.vectors import dot, pack_unit_vector, unpack_vector
+
+
+def _database_bytes(core: Anima) -> int:
+    # File size alone omits committed pages still in the WAL.
+    return core.db.query_one("PRAGMA page_count")[0] * core.db.query_one("PRAGMA page_size")[0]
 
 
 def run_benchmarks() -> dict[str, object]:
@@ -26,7 +32,7 @@ def run_benchmarks() -> dict[str, object]:
         backup_zip = root / "full_backup.zip"
         restore_dir = root / "restored"
 
-        with Anima.open(data_dir) as core:
+        with Anima.open(data_dir, secret_store=MemorySecretStore()) as core:
             sid = core.characters.create("BenchSoul", share_global=False)
             ns = core.characters.get(sid)["character_namespace_id"]
             topics = [
@@ -46,7 +52,7 @@ def run_benchmarks() -> dict[str, object]:
                     importance=0.5 + (i % 5) * 0.1,
                 )
             insert_1k_ms = round((time.perf_counter() - t0) * 1000, 1)
-            db_1k_kb = round((data_dir / "anima.db").stat().st_size / 1024, 1)
+            db_1k_kb = round(_database_bytes(core) / 1024, 1)
 
             # Warm + measure Eco recall at 1,000 memories
             core.recall.recall(sid, "服务器部署 Caddy", mode="eco")
@@ -62,7 +68,7 @@ def run_benchmarks() -> dict[str, object]:
                     f"记忆样本#{i}：{topics[i % len(topics)]}，补充说明第{i}条。",
                     importance=0.5 + (i % 5) * 0.1,
                 )
-            db_5k_mb = round((data_dir / "anima.db").stat().st_size / (1024 * 1024), 2)
+            db_5k_mb = round(_database_bytes(core) / (1024 * 1024), 2)
 
             # Warm + measure Eco recall at 5,000 memories
             core.recall.recall(sid, "服务器部署 Caddy", mode="eco")
@@ -71,28 +77,30 @@ def run_benchmarks() -> dict[str, object]:
                 core.recall.recall(sid, "服务器部署 Caddy", mode="eco", include_knowledge=True, include_history=True)
             eco_5k_ms = round(((time.perf_counter() - t2) * 1000) / 20, 2)
 
-            # Pure-Python 1024-dim float32 cosine scan timing
-            q = array("f", [random.random() for _ in range(1024)])
-            vecs_2k = [array("f", [random.random() for _ in range(1024)]) for _ in range(2000)]
+            # Use production cosine scoring on normalized, independently generated rows.
+            rng = random.Random(42)
+
+            def sample() -> array:
+                return unpack_vector(pack_unit_vector([rng.uniform(-1, 1) for _ in range(1024)]))
+
+            q = sample()
+            vecs_2k = [sample() for _ in range(2000)]
             t3 = time.perf_counter()
-            _ = [math.sumprod(q, v) for v in vecs_2k]
+            _ = [dot(q, v) for v in vecs_2k]
             vec_2k_1024d_ms = round((time.perf_counter() - t3) * 1000, 2)
 
-            vecs_10k = vecs_2k * 5
+            vecs_10k = vecs_2k + [sample() for _ in range(8000)]
             t4 = time.perf_counter()
-            _ = [math.sumprod(q, v) for v in vecs_10k]
+            _ = [dot(q, v) for v in vecs_10k]
             vec_10k_1024d_ms = round((time.perf_counter() - t4) * 1000, 2)
 
-            backup_ms = None
-            restore_ms = None
-            if hasattr(core, "archive"):
-                tb0 = time.perf_counter()
-                core.archive.export_full_backup(backup_zip)
-                backup_ms = round((time.perf_counter() - tb0) * 1000, 1)
+            tb0 = time.perf_counter()
+            core.archive.export_full_backup(backup_zip)
+            backup_ms = round((time.perf_counter() - tb0) * 1000, 1)
 
-                tr0 = time.perf_counter()
-                core.archive.restore_full_backup(backup_zip, restore_dir)
-                restore_ms = round((time.perf_counter() - tr0) * 1000, 1)
+            tr0 = time.perf_counter()
+            core.archive.restore_full_backup(backup_zip, restore_dir)
+            restore_ms = round((time.perf_counter() - tr0) * 1000, 1)
 
             return {
                 "insert_1k_ms": insert_1k_ms,

@@ -1,5 +1,12 @@
 // Thin client for the Anima REST API. Every write carries X-Anima-Client (see server/security.py).
 
+import { lineReader } from "./lib/live";
+import type { Shot } from "./lib/pictures";
+import { forgetSession, ownerHeaders } from "./access";
+import type { Appearance } from "./lib/look";
+import type { Receipt } from "./lib/talk";
+import type { Level } from "./lib/time";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -7,7 +14,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers = ownerHeaders();
   if (method !== "GET") headers["X-Anima-Client"] = "webui";
   let payload: BodyInit | undefined;
   if (raw) {
@@ -19,7 +26,8 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
   }
   let res: Response;
   try {
-    res = await fetch("/api" + path, { method, headers, body: payload });
+    res = await fetch("/api" + path, { method, headers, body: payload, redirect: "error" });
+    if (res.status === 401) forgetSession();
   } catch {
     throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行");
   }
@@ -35,7 +43,76 @@ const q = (params: Record<string, string | number | undefined | null>) => {
   return str ? "?" + str : "";
 };
 
+async function download(path: string, filename: string) {
+  const res = await fetch("/api" + path, { headers: ownerHeaders(), redirect: "error" });
+  if (res.status === 401) forgetSession();
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.message ?? "无法下载文件，请检查服务和磁盘空间。");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+async function picture(path: string): Promise<Blob> {
+  const res = await fetch("/api" + path, { headers: ownerHeaders(), redirect: "error" });
+  if (res.status === 401) forgetSession();
+  if (!res.ok) throw new ApiError(res.status, "图片暂时打不开");
+  return res.blob();
+}
+
+/* Sound comes back as it is. It is never kept anywhere but in this window. */
+async function sound(path: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch("/api" + path, { method: "POST", signal, redirect: "error", body: JSON.stringify(body),
+      headers: { ...ownerHeaders(), "X-Anima-Client": "webui", "Content-Type": "application/json" } });
+  } catch { throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行"); }
+  if (res.status === 401) forgetSession();
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.message ?? "声音暂时出不来，请稍后再试");
+  return res.blob();
+}
+
+/* An answer that comes as lines of JSON. ``each`` gets them one by one, the last one is the whole result. */
+async function lines<T>(path: string, body: unknown, each: (line: Record<string, unknown>) => void, signal: AbortSignal): Promise<T> {
+  const lost = () => new ApiError(0, "和 Anima 的连接断开了，再试一次就能接上");
+  let res: Response;
+  try {
+    res = await fetch("/api" + path, { method: "POST", signal, redirect: "error", body: JSON.stringify(body),
+      headers: { ...ownerHeaders(), "X-Anima-Client": "webui", "Content-Type": "application/json" } });
+  } catch { throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行"); }
+  if (res.status === 401) forgetSession();
+  if (!res.ok || !res.body) throw new ApiError(res.status, (await res.json().catch(() => null))?.message ?? `请求失败（${res.status}）`);
+  let result: T | undefined, problem: string | undefined;
+  const take = lineReader(line => {
+    if (line.done) result = line.done as T;
+    else if (!line.stopped && !line.error) each(line);
+    else problem = line.stopped ? "已经停下" : String(line.message ?? "这句话没能处理完，请再试一次");
+  });
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      take(decoder.decode(value, { stream: true }));
+    }
+  } catch { throw lost(); }
+  if (problem) throw new ApiError(422, problem);
+  if (!result) throw lost();
+  return result;
+}
+
+/* A turn whose answer can be read while it is being written. ``say`` gets each new piece. */
+const live = <T>(path: string, body: unknown, say: (piece: string) => void, signal: AbortSignal) =>
+  lines<T>(path, body, line => { if (typeof line.say === "string") say(line.say); }, signal);
+
 export const api = {
+  download, picture, sound, live, lines,
+  sendBytes: <T>(path: string, bytes: Blob) => request<T>("POST", path, undefined, bytes),
   get: <T>(path: string, params: Record<string, string | number | undefined | null> = {}) =>
     request<T>("GET", path + q(params)),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
@@ -145,6 +222,10 @@ export interface Agent {
 
 export interface Memory {
   id: string;
+  revision: number;
+  can_unmerge?: boolean;
+  deleted_at?: string | null;
+  recent_access?: { name: string; at: string; action: string }[];
   namespace_id: string;
   namespace_title?: string;
   namespace_kind?: string;
@@ -170,6 +251,9 @@ export interface Memory {
   woken_from_dormant?: boolean;
   visibility?: "private" | "shareable" | "public";
   pinned: number;
+  /* What the owner chose, if anything, and the level that follows. */
+  tier?: "milestone" | "habit" | "daily" | null;
+  level?: Level;
   locked: number;
   occurred_at: string | null;
   created_at: string;
@@ -253,6 +337,8 @@ export interface CompiledContextSection {
   count: number;
   tokens: number;
   text: string;
+  /* What really stands in this part, by id. */
+  refs?: string[];
 }
 
 export interface CompiledContext {
@@ -334,6 +420,14 @@ export interface SimulateResult {
   runtime_mode: "eco" | "deep";
   generated_by: "llm" | "dry_run";
   reply: string;
+  /* The words as they are kept, with what the pictures show. */
+  said: string;
+  pictures: Shot[];
+  /* The owner asked to see something, and the companion may draw it. */
+  draw: boolean;
+  turn: string;
+  saved: { session_id: string | null; mine: string | null; answer: string | null } | null;
+  receipt: Receipt | null;
   decision: {
     runtime_mode: "eco" | "deep";
     auto_escalated: boolean;
@@ -449,6 +543,9 @@ export interface SoulProfile {
   platform: string;
   category: string;
   description: string;
+  /* There is something this companion would like to say first. */
+  waiting?: boolean;
+  appearance?: Appearance;
   preset: string;
   modules: Record<string, boolean>;
   default_mode: "eco" | "deep";
@@ -483,6 +580,7 @@ export interface SoulProfile {
 
 export interface Overview {
   remote_mode: boolean;
+  preview_mode: boolean;
   stats: Record<string, number>;
   owner_id: string;
   global_namespace_id: string;
@@ -525,6 +623,7 @@ export interface ImportPreview {
 
 export interface ImportResult {
   import_batch_id: string;
+  preference_suggestions?: string[];
   format: string;
   session_ids?: string[];
   conversations: number;
@@ -560,6 +659,8 @@ export interface ModelPreset {
   kind: ProviderKind;
   base_url: string;
   suggested_model: string;
+  key_url: string;
+  note: string;
 }
 
 export interface ModelProvider {
@@ -569,6 +670,7 @@ export interface ModelProvider {
   base_url: string;
   key_hint: string;
   has_api_key: boolean;
+  credential_error?: string;
   created_at: string;
   updated_at: string;
 }
@@ -602,6 +704,8 @@ export interface TodayUsage {
 }
 
 export interface ModelsConfig {
+  secret_backend: "windows" | "keyring" | "file" | "memory" | "custom";
+  legacy_secret_file: boolean;
   presets: ModelPreset[];
   providers: ModelProvider[];
   roles: {
@@ -609,6 +713,10 @@ export interface ModelsConfig {
     chat: RoleBinding | null;
     embedding: RoleBinding | null;
     rerank: RoleBinding | null;
+    speech: RoleBinding | null;
+    hearing: RoleBinding | null;
+    vision: RoleBinding | null;
+    drawing: RoleBinding | null;
   };
   policy: DreamPolicy;
   today_usage: TodayUsage;
@@ -726,8 +834,13 @@ export interface DetectedVessel {
   detected: boolean;
   config_path: string;
   can_infuse: boolean;
+  archived: boolean;
+  connection: "missing" | "legacy" | "custom" | "ready" | "revoked";
   infused: boolean;
   transport: "http_mcp" | "import_export";
+  guide_path: string;
+  guided: boolean;
+  soul: { id: string; name: string } | null;
   agent_id: string | null;
   memory_count: number;
 }
@@ -738,10 +851,20 @@ export interface InfuseResult {
   infused: boolean;
   config_path: string;
   backup_path: string;
-  agent: Agent;
+  guide_note: string;
+  agent: Agent | null;
+}
+
+export interface CapsuleItem {
+  id: string;
+  revision: number;
+  section: string;
+  visibility: "private" | "shareable" | "public";
+  line: string;
 }
 
 export interface SoulCapsule {
+  items: CapsuleItem[];
   generated_at: string;
   memory_count: number;
   text: string;

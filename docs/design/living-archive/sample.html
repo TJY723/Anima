@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="mist">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anima 界面样稿</title>
+<style>
+/* 设计变量：正式实现时原样搬进 webui/src/index.css */
+:root {
+  --serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --r-control: 6px; --r-panel: 10px; --r-dialog: 14px;
+}
+[data-theme="mist"]  { --ground:#eceff0; --paper:#f8f9f9; --raised:#ffffff; --ink:#22282c; --ink-2:#566067; --ink-3:#69737a; --line:rgb(34 40 44/.11); --line-2:rgb(34 40 44/.24); --accent:#47667a; --second:#8a5a4c; --wash:#9fb4c0; --scheme:light; }
+[data-theme="ink"]   { --ground:#0f1113; --paper:#16191b; --raised:#1e2225; --ink:#e6e4de; --ink-2:#a9acad; --ink-3:#8c9194; --line:rgb(230 228 222/.10); --line-2:rgb(230 228 222/.22); --accent:#c5ced6; --second:#c9a58d; --wash:#5c6a74; --scheme:dark; }
+
+* { box-sizing: border-box; margin: 0; }
+html { color-scheme: var(--scheme); }
+body { background: var(--ground); color: var(--ink); font: 14px/1.65 var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+time, .num { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+h1, h2, h3, .serif { font-family: var(--serif); font-weight: 600; }
+
+/* 样稿自己的切换条，不属于产品 */
+.bar { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; min-height: 40px; padding: 6px 20px; font-size: 12.5px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.bar span { display: flex; gap: 14px; align-items: center; }
+.bar button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--ink); }
+.bar label { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.bar input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+
+.app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: calc(100vh - 41px); }
+.side { display: flex; flex-direction: column; gap: 2px; padding: 26px 14px 18px; color: var(--ink-2); }
+.side .mark { padding: 0 10px 22px; font: 600 21px/1 var(--serif); letter-spacing: .02em; color: var(--ink); }
+.side a, .side button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: var(--r-control); color: inherit; text-decoration: none; }
+.side a:hover, .side button:hover { background: var(--line); }
+.side [aria-current="page"] { background: var(--paper); color: var(--ink); font-weight: 600; }
+.side h2 { padding: 18px 10px 6px; font: 400 12px/1.4 var(--sans); }
+.side footer { margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+.mono { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--line-2); border-radius: 50%; font: 500 12px/1 var(--serif); color: var(--ink); background: var(--raised); background-size: cover; background-position: 50% 20%; }
+
+main { position: relative; overflow: hidden; background: var(--paper); border-left: 1px solid var(--line); padding: 22px 48px 72px; min-width: 0; }
+main > * { max-width: 1136px; margin-inline: auto; }
+
+p, .ta, h4, .serif { text-wrap: pretty; }
+.sub { display: flex; gap: 26px; margin-bottom: 30px; color: var(--ink-2); font-size: 14px; }
+.sub button { padding: 2px 0 6px; }
+.sub [aria-current="page"] { color: var(--ink); font-weight: 600; box-shadow: 0 1.5px 0 var(--ink); }
+
+/* 名片 */
+.scene { --soul-hue: 234; --soul-light: hsl(234 70% 62%); --ice: hsl(189 96% 76%); --violet: hsl(256 86% 67%); --deep: hsl(241 70% 45%); --primary: var(--accent); --card: var(--raised); --vista: color-mix(in srgb, var(--accent) 58%, var(--soul-light));
+  position: absolute; inset: 0 0 auto auto; width: 74%; pointer-events: none; opacity: .92; mask-image: linear-gradient(90deg, transparent 22%, rgb(0 0 0 / .25) 44%, black 62%, black 88%, transparent); }
+[data-theme="ink"] .scene { --deep: hsl(241 88% 62%); --violet: hsl(256 94% 74%); }
+main > section { position: relative; }
+.card { position: relative; display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 20px 32px; align-items: center; min-height: 300px; align-content: center; }
+.face { position: relative; width: 136px; height: 172px; }
+.frame { position: absolute; inset: 0; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 3px; background: color-mix(in srgb, var(--raised) 42%, transparent) center 18% / cover no-repeat; font: 500 62px/1 var(--serif); }
+.frame.has { font-size: 0; }
+.card h1 { font-size: 42px; line-height: 1.15; letter-spacing: .02em; }
+.now { margin-top: 10px; font: 400 17px/1.8 var(--serif); }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 12px; color: var(--ink-2); font-size: 13.5px; }
+.facts b { color: var(--ink); font-weight: 600; }
+.acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.go, .also { display: grid; place-items: center; min-height: 44px; padding: 0 18px; border-radius: var(--r-control); font-weight: 600; font-size: 14.5px; }
+.go { background: var(--ink); color: var(--paper); }
+.go:hover { background: color-mix(in srgb, var(--ink) 88%, var(--accent)); }
+.also { border: 1px solid var(--line-2); background: var(--paper); }
+.also:hover { border-color: var(--ink-3); }
+.places { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-inline: 4px; font-size: 12.5px; color: var(--ink-2); }
+.places i, .rows i { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.places i.off, .rows i.off { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+
+.keep { margin-top: 24px; padding: 18px 20px; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--raised); display: grid; gap: 12px; }
+.keep fieldset { display: flex; flex-wrap: wrap; gap: 8px 22px; border: 0; padding: 0; }
+.keep textarea { width: 100%; min-height: 56px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line-2); background: none; resize: vertical; font: 400 16px/1.8 var(--serif); }
+.keep div { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: var(--ink-2); font-size: 13px; }
+.keep .go { min-height: 36px; }
+
+/* TA 的一天 */
+.day { margin-top: 30px; border-block: 1px solid var(--line); display: grid; grid-template-columns: 116px repeat(5, minmax(0, 1fr)); }
+.day > * { padding: 14px 14px 14px 0; }
+.day h2 { font-size: 15px; }
+.day h2 small { display: block; font: 400 12px/1.6 var(--sans); color: var(--ink-3); }
+.day li { list-style: none; color: var(--ink-3); font-size: 13px; line-height: 1.6; }
+.day li time { display: block; font-size: 12px; }
+.day li.here { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+
+/* 时光 + 右栏 */
+.two { display: grid; grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 64px; margin-top: 38px; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+.head h2 { font-size: 22px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--ink-2); font-size: 13.5px; }
+.tabs button { padding: 4px 0; }
+.tabs [aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: 0 1.5px 0 var(--ink); }
+.span > h3 { margin: 30px 0 4px; font: 400 13px/1.5 var(--sans); color: var(--ink-3); }
+.item { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 18px; padding: 16px 0; border-top: 1px solid var(--line); }
+.item > time { padding-top: 3px; font-size: 13px; color: var(--ink-3); }
+.item h4 { font: 600 16.5px/1.6 var(--serif); }
+.item p { margin-top: 2px; color: var(--ink-2); line-height: 1.75; }
+.item .diary { margin-top: 0; font: 400 16.5px/1.9 var(--serif); color: var(--ink); }
+.from { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+.from button { color: var(--accent); }
+.from button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.key h4::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 9px 2px 0; transform: rotate(45deg); background: var(--second); }
+.raw { margin-top: 12px; padding: 12px 0 2px 16px; border-left: 1px solid var(--line-2); display: grid; gap: 8px; }
+.raw div { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+.raw span { color: var(--ink-3); }
+
+.rail { display: grid; gap: 34px; align-content: start; }
+.rail h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); }
+.rail h2 button, .rail h2 small { font: 400 12.5px/1.5 var(--sans); color: var(--accent); }
+.rail h2 small { color: var(--ink-3); }
+.rows { padding: 0; list-style: none; }
+.rows li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rows li > :last-child { flex: none; color: var(--ink-3); font-size: 13px; }
+.rows .serif { font-weight: 400; font-size: 15px; line-height: 1.75; }
+.told { padding-top: 12px; font: 400 15.5px/1.9 var(--serif); }
+.sky { padding-top: 10px; font-size: 13px; color: var(--ink-3); }
+
+/* 对话 */
+.talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
+.talk.open { grid-template-columns: minmax(0, 1fr) 320px; }
+.thread { width: 100%; max-width: 660px; margin-inline: auto; }
+.who { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.who .mono { width: 44px; height: 44px; font-size: 20px; }
+.who h1 { font-size: 21px; line-height: 1.4; }
+.who p { color: var(--ink-2); font-size: 13px; }
+.who button { margin-left: auto; color: var(--accent); font-size: 13.5px; }
+.stamp { margin: 26px 0 10px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
+.ta { margin-top: 22px; max-width: 560px; font: 400 17px/1.9 var(--serif); }
+.me { margin: 22px 0 0 auto; width: fit-content; max-width: 440px; padding: 10px 16px; border-radius: var(--r-panel); background: color-mix(in srgb, var(--accent) 11%, var(--paper)); line-height: 1.75; font-size: 15px; }
+.recalled { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); }
+.recalled button { color: var(--accent); }
+.say { display: flex; align-items: flex-end; gap: 12px; margin-top: 40px; padding: 12px 12px 12px 18px; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--raised); }
+.say textarea { flex: 1; min-width: 0; height: 30px; border: 0; outline: 0; background: none; resize: none; font: 400 16px/1.8 var(--serif); }
+.say .go { min-height: 36px; }
+.under { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; font-size: 12.5px; color: var(--ink-3); }
+.lens { border-left: 1px solid var(--line); padding-left: 28px; font-size: 13.5px; }
+.lens h2 { font-size: 17px; }
+.lens h3 { margin: 22px 0 6px; font: 600 13.5px/1.5 var(--sans); }
+.lens dl { display: grid; grid-template-columns: 84px 1fr; gap: 6px 10px; }
+.lens dt { color: var(--ink-3); }
+.lens dd { margin: 0; }
+
+/* 认识的人 */
+.lead { margin: 6px 0 26px; max-width: 620px; color: var(--ink-2); }
+.circle { display: grid; grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 48px; }
+.people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-content: start; }
+.person { padding: 18px; border: 1px solid var(--line); border-radius: var(--r-panel); display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; }
+.person[aria-pressed="true"] { border-color: var(--ink); background: var(--raised); }
+.person .mono { width: 44px; height: 44px; font-size: 19px; grid-row: span 2; }
+.person strong { font: 600 17px/1.5 var(--serif); }
+.person small { font-size: 13px; color: var(--ink-2); }
+.person em { grid-column: 1 / -1; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font-style: normal; font-size: 12.5px; color: var(--ink-3); }
+.weight { display: flex; gap: 18px; padding: 12px 0; color: var(--ink-2); }
+.weight [aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: 0 1.5px 0 var(--ink); }
+.phone { display: none; }
+
+@media (max-width: 1180px) { .two { gap: 40px; } main { padding-inline: 32px; } }
+@media (max-width: 860px) {
+  .app { display: block; padding-bottom: 60px; }
+  .side { display: none; }
+  main { border: 0; padding: 22px 20px 40px; }
+  .scene { width: 150%; right: -34%; opacity: .55; }
+  .sub { gap: 22px; margin-bottom: 22px; }
+  .card { grid-template-columns: 92px minmax(0, 1fr); gap: 20px; }
+  .face { width: 92px; height: 118px; }
+  .frame { font-size: 42px; }
+  .card h1 { font-size: 31px; }
+  .now { font-size: 15.5px; margin-top: 6px; }
+  .card .facts { grid-column: 1 / -1; margin: 0; }
+  .card .words { display: contents; }
+  .card .words > div { align-self: center; }
+  .acts { grid-column: 1 / -1; width: 100%; grid-template-columns: 1fr 1fr; }
+  .go, .also { padding: 0 10px; }
+  .places { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+  .day { grid-template-columns: 1fr; margin-top: 24px; }
+  .day h2 { padding-bottom: 0; } .day h2 small { display: inline; margin-left: 8px; }
+  .day li { display: none; } .day li.here { display: flex; gap: 14px; box-shadow: none; } .day li time { font-size: 13px; }
+  .two, .circle, .talk.open { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .item { grid-template-columns: 52px minmax(0, 1fr); gap: 0 12px; }
+  .people { grid-template-columns: minmax(0, 1fr); }
+  .lens { order: -1; border: 1px solid var(--line-2); border-radius: var(--r-panel); padding: 18px; background: var(--raised); }
+  .ta { font-size: 16.5px; }
+  .phone { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); height: 56px; background: var(--paper); border-top: 1px solid var(--line); }
+  .phone button { display: grid; place-items: center; font-size: 13px; color: var(--ink-2); }
+  .phone [aria-current="page"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--ink); }
+}
+</style>
+</head>
+<body>
+<div class="bar" aria-label="样稿切换">
+  <strong>样稿，内容均为虚构</strong>
+  <span id="themes"><button data-theme-to="mist" aria-pressed="true">浅色</button><button data-theme-to="ink" aria-pressed="false">深色</button></span>
+  <span id="pages"><button data-go="home">首页</button><button data-go="talk">对话</button><button data-go="people">认识的人</button></span>
+  <label>换成你自己的立绘试试<input id="pick" type="file" accept="image/*"></label>
+</div>
+
+<div class="app">
+  <nav class="side" aria-label="主导航">
+    <div class="mark">Anima</div>
+    <button>搜索</button>
+    <h2>伙伴</h2>
+    <button data-go="home"><span class="mono">潮</span>潮汐</button>
+    <button><span class="mono">薄</span>薄雾</button>
+    <button><span class="mono">示</span>示例助手</button>
+    <h2>我的</h2>
+    <button data-go="people">认识的人</button>
+    <button>小世界</button>
+    <button>全部回忆</button>
+    <button>关于我</button>
+    <h2>更多工具</h2>
+    <footer><button>设置</button></footer>
+  </nav>
+
+  <main>
+    <svg class="scene" id="scene" aria-hidden="true" viewBox="-560 -140 800 280" fill="none"><defs><linearGradient id="_r_5_land" gradientUnits="userSpaceOnUse" x1="0" y1="-46" x2="0" y2="137"><stop stop-color="var(--vista)"></stop><stop offset=".48" stop-color="var(--vista)" stop-opacity=".56"></stop><stop offset="1" stop-color="var(--vista)" stop-opacity="0"></stop></linearGradient><linearGradient id="_r_5_orbit" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="var(--primary)" stop-opacity=".4"></stop><stop offset=".4" stop-color="var(--card)" stop-opacity=".75"></stop><stop offset="1" stop-color="var(--primary)" stop-opacity=".12"></stop></linearGradient><linearGradient id="_r_5_flame" x1=".5" y1="1" x2=".5" y2="0"><stop stop-color="var(--deep)"></stop><stop offset=".36" stop-color="var(--soul-light)"></stop><stop offset=".72" stop-color="var(--ice)"></stop><stop offset="1" stop-color="#fff"></stop></linearGradient><linearGradient id="_r_5_tail" x1=".5" y1="1" x2=".5" y2="0"><stop stop-color="var(--deep)" stop-opacity=".95"></stop><stop offset=".5" stop-color="var(--violet)" stop-opacity=".8"></stop><stop offset="1" stop-color="var(--ice)" stop-opacity=".55"></stop></linearGradient><linearGradient id="_r_5_core" x1=".5" y1="1" x2=".5" y2="0"><stop stop-color="var(--violet)" stop-opacity=".2"></stop><stop offset=".4" stop-color="#fff" stop-opacity=".85"></stop><stop offset="1" stop-color="var(--ice)" stop-opacity=".2"></stop></linearGradient><radialGradient id="_r_5_light"><stop stop-color="#fff"></stop><stop offset=".32" stop-color="#e6fbff" stop-opacity=".8"></stop><stop offset="1" stop-color="var(--ice)" stop-opacity="0"></stop></radialGradient><radialGradient id="_r_5_heat"><stop stop-color="var(--soul-light)" stop-opacity=".62"></stop><stop offset=".5" stop-color="var(--soul-light)" stop-opacity=".2"></stop><stop offset="1" stop-color="var(--soul-light)" stop-opacity="0"></stop></radialGradient></defs><g class="soul-landscape"><g><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26V390H-540Z" fill="url(#_r_5_land)" opacity="0.3"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" stroke="currentColor" stroke-width="0.8" opacity="0.3"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 4)" fill="none" opacity="0.4" stroke="currentColor" stroke-width=".8"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 8)" fill="none" opacity="0.4" stroke="white" stroke-width=".8"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 12)" fill="none" opacity="0.3" stroke="currentColor" stroke-width=".8"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 16)" fill="none" opacity="0.2" stroke="white" stroke-width=".8"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 20)" fill="none" opacity="0.2" stroke="currentColor" stroke-width=".8"></path><path d="M-540 82 Q-361 28-219 36 T36 41 Q109 26 149-6 T300-26" transform="translate(0 24)" fill="none" opacity="0.1" stroke="white" stroke-width=".8"></path></g><g class="soul-tide"><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7V390H-540Z" fill="url(#_r_5_land)" opacity="0.4"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" stroke="white" stroke-width="1.5" opacity="0.8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 4)" fill="none" opacity="0.4" stroke="currentColor" stroke-width=".8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 8)" fill="none" opacity="0.4" stroke="white" stroke-width=".8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 12)" fill="none" opacity="0.3" stroke="currentColor" stroke-width=".8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 16)" fill="none" opacity="0.2" stroke="white" stroke-width=".8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 20)" fill="none" opacity="0.2" stroke="currentColor" stroke-width=".8"></path><path d="M-540 100 C-282 150-293-27-158 34 S90 97 167 18 Q235-27 300 7" transform="translate(0 24)" fill="none" opacity="0.1" stroke="white" stroke-width=".8"></path></g><g><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54V390H-540Z" fill="url(#_r_5_land)" opacity="0.6"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" stroke="currentColor" stroke-width="0.8" opacity="0.3"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 4)" fill="none" opacity="0.4" stroke="currentColor" stroke-width=".8"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 8)" fill="none" opacity="0.4" stroke="white" stroke-width=".8"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 12)" fill="none" opacity="0.3" stroke="currentColor" stroke-width=".8"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 16)" fill="none" opacity="0.2" stroke="white" stroke-width=".8"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 20)" fill="none" opacity="0.2" stroke="currentColor" stroke-width=".8"></path><path d="M-540 144 C-421 152-278 31-105 68 S82 93 160 57 T300 54" transform="translate(0 24)" fill="none" opacity="0.1" stroke="white" stroke-width=".8"></path></g><g fill="currentColor" opacity=".65"><path d="M-165-50q11-4 18 4q2-9 17-12q-14 6-16 16q-9-9-19-8"></path><path d="M-126-34q8-2 12 3q2-7 12-8q-10 3-12 11q-5-6-12-6"></path></g><g stroke="white" stroke-linecap="round" opacity=".74"><path d="M-120 84h23m-6 10h77m15 3h81m-117 4h49m16 0h19m-66 5h55m-44 7h31m-33 6h15"></path></g></g><g stroke="url(#_r_5_orbit)"><circle r="92" stroke-dasharray="259 35 118 42"></circle><circle r="102" stroke-dasharray="1.5 7" stroke-width="1.6"></circle><path d="M-70-76A103 103 0 0 1 69-77"></path></g><path d="M0-134Q1-122 9-121Q1-120 0-108Q-1-120-9-121Q-1-122 0-134" fill="var(--primary)" opacity=".7"></path><g data-glow="" transform="scale(1.1)" opacity="0.8"><circle r="142" cy="4" fill="url(#_r_5_heat)"></circle><ellipse cy="85" rx="150" ry="20" fill="url(#_r_5_light)"></ellipse></g><g stroke="var(--soul-light)"><ellipse cx="0" cy="84" rx="80" ry="7" opacity=".58"></ellipse><ellipse cx="0" cy="84" rx="124" ry="13" class="soul-ripple" opacity=".36"></ellipse></g><use href="#_r_5_fire" transform="translate(0 88.1) scale(1 -.24)" opacity=".26"></use><g id="_r_5_fire" class="soul-fire"><path data-layer="back" d="M3.0 63.0C-2.2 63.0 -7.3 62.0 -12.6 60.6C-17.8 59.2 -23.2 57.1 -28.4 54.5C-33.5 51.9 -39.7 48.6 -43.4 44.8C-47.1 40.9 -49.8 36.3 -50.5 31.4C-51.2 26.5 -51.1 21.1 -47.6 15.6C-44.1 10.1 -35.2 4.2 -29.4 -1.4C-23.6 -7.1 -18.8 -13.0 -12.8 -18.5C-6.9 -23.9 0.2 -29.4 6.4 -34.3C12.5 -39.1 19.3 -43.6 24.2 -47.6C29.0 -51.7 33.6 -56.8 35.5 -58.6C35.6 -56.8 35.4 -51.7 35.9 -47.6C36.3 -43.6 36.9 -39.1 38.1 -34.3C39.3 -29.4 41.6 -23.9 43.1 -18.5C44.6 -13.0 44.9 -7.1 47.0 -1.4C49.2 4.2 54.4 10.1 56.0 15.6C57.5 21.1 57.5 26.5 56.5 31.4C55.5 36.3 53.4 40.9 49.7 44.8C46.0 48.6 39.7 51.9 34.6 54.5C29.4 57.1 23.9 59.2 18.6 60.6C13.3 62.0 8.2 63.0 3.0 63.0Z" fill="url(#_r_5_tail)"></path><path data-layer="left" d="M-5.7 63.0C-9.4 63.0 -13.4 62.1 -16.7 60.9C-20.1 59.7 -23.1 58.0 -25.9 55.7C-28.6 53.5 -31.2 50.7 -33.3 47.4C-35.5 44.1 -38.1 40.2 -38.8 36.0C-39.5 31.8 -37.6 27.2 -37.7 22.5C-37.8 17.8 -39.2 12.8 -39.2 8.0C-39.2 3.1 -38.7 -1.9 -38.0 -6.6C-37.2 -11.3 -36.0 -15.9 -34.9 -20.1C-33.8 -24.2 -32.2 -28.0 -31.4 -31.5C-30.7 -35.0 -30.5 -39.3 -30.3 -40.9C-29.1 -39.3 -25.9 -35.0 -22.9 -31.5C-19.9 -28.0 -15.4 -24.2 -12.1 -20.1C-8.8 -15.9 -6.4 -11.3 -3.1 -6.6C0.1 -1.9 3.8 3.1 7.3 8.0C10.8 12.8 14.8 17.8 17.8 22.5C20.8 27.2 24.8 31.8 25.4 36.0C26.0 40.2 23.4 44.1 21.5 47.4C19.7 50.7 17.0 53.5 14.3 55.7C11.6 58.0 8.6 59.7 5.2 60.9C1.9 62.1 -2.1 63.0 -5.7 63.0Z" fill="url(#_r_5_tail)"></path><path data-layer="right" d="M6.7 63.0C3.5 63.0 0.6 62.2 -1.9 61.2C-4.5 60.1 -6.7 58.6 -8.5 56.7C-10.4 54.7 -12.1 52.3 -13.1 49.5C-14.1 46.6 -15.8 43.2 -14.7 39.6C-13.7 35.9 -9.8 31.9 -6.6 27.8C-3.4 23.8 -0.1 19.4 4.4 15.2C8.9 11.0 15.0 6.6 20.5 2.6C26.1 -1.5 33.0 -5.5 37.5 -9.1C42.1 -12.7 45.6 -16.1 48.1 -19.1C50.6 -22.1 51.7 -25.8 52.4 -27.2C52.8 -25.8 54.2 -22.1 54.8 -19.1C55.5 -16.1 56.2 -12.7 56.3 -9.1C56.3 -5.5 55.6 -1.5 55.1 2.6C54.7 6.6 54.2 11.0 53.5 15.2C52.9 19.4 52.3 23.8 51.4 27.8C50.5 31.9 50.5 35.9 48.2 39.6C46.0 43.2 41.4 46.6 37.9 49.5C34.4 52.3 30.9 54.7 27.4 56.7C23.9 58.6 20.3 60.1 16.9 61.2C13.4 62.2 9.8 63.0 6.7 63.0Z" fill="url(#_r_5_tail)"></path><path data-layer="lickLeft" d="M-9.5 63.0C-11.2 63.0 -13.2 62.5 -14.9 61.7C-16.7 61.0 -18.3 59.9 -20.0 58.5C-21.7 57.1 -23.4 55.4 -25.0 53.4C-26.7 51.4 -28.7 48.9 -30.1 46.3C-31.5 43.8 -32.2 40.9 -33.3 38.0C-34.5 35.1 -36.0 32.0 -36.9 29.0C-37.8 26.0 -38.1 22.9 -38.8 20.0C-39.5 17.1 -40.7 14.3 -41.1 11.7C-41.5 9.1 -41.5 6.8 -41.3 4.6C-41.2 2.5 -40.3 -0.2 -40.1 -1.1C-39.6 -0.2 -38.9 2.5 -37.5 4.6C-36.0 6.8 -33.7 9.1 -31.4 11.7C-29.1 14.3 -26.8 17.1 -23.7 20.0C-20.6 22.9 -16.3 26.0 -12.8 29.0C-9.3 32.0 -5.3 35.1 -2.7 38.0C-0.1 40.9 2.1 43.8 2.8 46.3C3.6 48.9 2.4 51.4 1.8 53.4C1.1 55.4 -0.0 57.1 -1.1 58.5C-2.2 59.9 -3.4 61.0 -4.8 61.7C-6.2 62.5 -7.8 63.0 -9.5 63.0Z" fill="url(#_r_5_tail)"></path><path data-layer="lickRight" d="M10.5 63.0C8.8 63.0 7.3 62.5 6.1 61.9C5.0 61.2 4.0 60.3 3.7 59.1C3.4 57.9 3.6 56.4 4.2 54.7C4.9 52.9 6.1 50.8 7.5 48.5C9.0 46.3 10.5 43.8 13.1 41.3C15.7 38.8 19.9 36.1 23.1 33.5C26.4 31.0 29.3 28.3 32.5 25.8C35.7 23.3 39.4 20.8 42.4 18.5C45.4 16.3 48.4 14.3 50.5 12.4C52.6 10.6 54.4 8.3 55.2 7.4C55.1 8.3 54.9 10.6 54.4 12.4C53.9 14.3 52.9 16.3 52.1 18.5C51.2 20.8 50.5 23.3 49.4 25.8C48.2 28.3 46.8 31.0 45.3 33.5C43.8 36.1 42.3 38.8 40.3 41.3C38.3 43.8 35.2 46.3 33.1 48.5C31.1 50.8 29.6 52.9 27.8 54.7C26.0 56.4 24.4 57.9 22.5 59.1C20.6 60.3 18.4 61.2 16.4 61.9C14.4 62.5 12.2 63.0 10.5 63.0Z" fill="url(#_r_5_tail)"></path><path data-layer="main" d="M0.0 63.0C-5.1 63.0 -9.8 61.8 -14.0 60.1C-18.2 58.4 -22.3 56.0 -25.1 52.9C-28.0 49.7 -30.1 45.9 -31.2 41.3C-32.2 36.7 -32.8 31.2 -31.5 25.4C-30.2 19.6 -25.8 13.1 -23.5 6.6C-21.2 0.0 -19.8 -7.0 -17.5 -13.7C-15.2 -20.5 -13.0 -27.5 -9.9 -34.0C-6.9 -40.5 -1.9 -47.0 0.9 -52.8C3.8 -58.6 5.8 -63.9 7.1 -68.7C8.5 -73.5 8.8 -79.6 9.2 -81.7C10.5 -79.6 14.4 -73.5 17.3 -68.7C20.2 -63.9 23.3 -58.6 26.4 -52.8C29.6 -47.0 33.1 -40.5 36.3 -34.0C39.6 -27.5 43.2 -20.5 45.8 -13.7C48.4 -7.0 50.6 0.0 52.0 6.6C53.4 13.1 55.2 19.6 54.3 25.4C53.3 31.2 49.8 36.7 46.3 41.3C42.7 45.9 37.9 49.7 33.0 52.9C28.0 56.0 21.9 58.4 16.4 60.1C10.9 61.8 5.1 63.0 0.0 63.0Z" fill="url(#_r_5_flame)"></path><path data-layer="inner" d="M0.0 63.0C-2.5 63.0 -4.9 62.2 -6.8 61.1C-8.6 60.0 -9.9 58.4 -11.2 56.3C-12.4 54.2 -13.3 51.7 -14.2 48.7C-15.1 45.6 -16.1 42.0 -16.4 38.2C-16.6 34.3 -16.1 30.0 -15.7 25.7C-15.3 21.4 -15.0 16.8 -13.8 12.4C-12.6 7.9 -9.7 3.3 -8.4 -1.0C-7.1 -5.3 -6.8 -9.6 -6.0 -13.4C-5.2 -17.2 -4.4 -20.7 -3.4 -23.9C-2.5 -27.1 -0.8 -31.1 -0.3 -32.5C0.2 -31.1 0.7 -27.1 2.3 -23.9C3.9 -20.7 6.9 -17.2 9.5 -13.4C12.1 -9.6 14.7 -5.3 17.9 -1.0C21.0 3.3 25.8 7.9 28.6 12.4C31.3 16.8 33.6 21.4 34.3 25.7C35.0 30.0 34.5 34.3 32.8 38.2C31.1 42.0 27.1 45.6 24.3 48.7C21.4 51.7 18.5 54.2 15.8 56.3C13.1 58.4 10.7 60.0 8.1 61.1C5.4 62.2 2.5 63.0 0.0 63.0Z" fill="url(#_r_5_core)"></path></g><circle class="soul-halo" r="46" fill="url(#_r_5_light)" cy="12"></circle><g class="soul-jewel"><path d="M0-25 21 9 0 44-21 9Z" fill="none" stroke="white" opacity=".85"></path><path d="M0-17 14 9 0 37-14 9Z" fill="url(#_r_5_flame)" stroke="#fff"></path><path d="M0 14 14 9 0 37-14 9Z" fill="var(--deep)"></path><path d="M0-17 14 9 0 14Z" fill="var(--primary)" opacity=".67"></path><path d="M0-17 0 14-14 9Z" fill="white" opacity=".64"></path><path d="M-14 9 0 14 0 37Z" fill="var(--violet)"></path></g><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.0" fill="var(--deep)" transform="translate(0.0 33.0) scale(1.6)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.9" fill="var(--soul-light)" transform="translate(45.8 -58.7) scale(2.6)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.6" fill="var(--soul-light)" transform="translate(21.6 -2.0) scale(3.2)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.4" fill="var(--deep)" transform="translate(-17.5 -93.7) scale(3.4)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.9" fill="var(--soul-light)" transform="translate(-46.4 -37.0) scale(3.0)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.3" fill="var(--soul-light)" transform="translate(-12.3 19.6) scale(2.1)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.8" fill="var(--deep)" transform="translate(36.7 -72.1) scale(2.1)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.8" fill="var(--soul-light)" transform="translate(33.4 -15.4) scale(3.0)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.2" fill="var(--soul-light)" transform="translate(16.9 -107.1) scale(3.4)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.9" fill="var(--deep)" transform="translate(-40.7 -50.4) scale(3.2)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.5" fill="var(--soul-light)" transform="translate(-32.7 6.3) scale(2.6)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.6" fill="var(--soul-light)" transform="translate(12.4 -85.4) scale(1.6)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.9" fill="var(--deep)" transform="translate(34.6 -28.7) scale(2.6)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.1" fill="var(--soul-light)" transform="translate(17.3 28.0) scale(3.2)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.0" fill="var(--soul-light)" transform="translate(-15.5 -63.8) scale(3.4)"></path><path data-spark="" d="M0 -1.4Q0 0 1 0Q0 0 0 1.4Q0 0-1 0Q0 0 0-1.4" opacity="0.0" fill="var(--deep)" transform="translate(-41.3 -7.1) scale(3.0)"></path></svg>
+    <section data-page="home">
+      <nav class="sub" aria-label="潮汐的页面"><button aria-current="page">此刻</button><button>回忆</button><button data-go="talk">对话</button><button>性格</button><button>设置</button></nav>
+      <header class="card">
+        <div class="face">
+          <div class="frame" data-face>潮</div>
+        </div>
+        <div class="words">
+          <div><h1>潮汐</h1><p class="now">照片都晾好了，在等你说今天的事。</p></div>
+          <p class="facts"><span>此刻 <b>动容</b></span><span>相识第 <b class="num">129</b> 天</span><span>周六的摄影展，还有 <b class="num">3</b> 天</span></p>
+        </div>
+        <div class="acts">
+          <button class="go" data-go="talk">和 TA 聊聊</button>
+          <button class="also" id="keep">记一件重要的事</button>
+          <div class="places"><span><i></i>QQ</span><span><i></i>DeepSeek</span><span><i></i>Gemini</span><span><i class="off"></i>微信</span></div>
+        </div>
+      </header>
+
+      <form class="keep" id="keeper" hidden>
+        <fieldset aria-label="归到哪一类">
+          <label><input type="radio" name="k" checked> 铭刻，TA 永远不忘</label>
+          <label><input type="radio" name="k"> 约定</label>
+          <label><input type="radio" name="k"> 重要日期</label>
+        </fieldset>
+        <textarea aria-label="要记住的事" placeholder="例如，我不吃香菜。"></textarea>
+        <div><span>只有潮汐会记得</span><button type="button" class="go">记下</button></div>
+      </form>
+
+      <ol class="day" style="padding:0">
+        <li style="display:block;color:inherit"><h2>TA 的一天<small>模拟的生活</small></h2></li>
+        <li><time>07:30</time>开馆前扫了台阶</li>
+        <li><time>10:00</time>补一本散页的航海日志</li>
+        <li><time>14:30</time>在顶楼晾照片</li>
+        <li><time>18:00</time>煮了海带汤</li>
+        <li class="here"><time>22:20 现在</time>给声音明信片写标签</li>
+      </ol>
+
+      <div class="two">
+        <section>
+          <div class="head"><h2>时光</h2>
+            <div class="tabs" id="views"><button data-view="all" aria-pressed="true">全部时光</button><button data-view="key" aria-pressed="false">重要节点</button><button data-view="diary" aria-pressed="false">TA 的日记</button><button data-view="mood" aria-pressed="false">情绪轨迹</button></div>
+          </div>
+
+          <div class="span"><h3>今天</h3>
+            <article class="item" data-kind="diary"><time>22:10</time><div><p class="diary">你终于把那卷胶片拍完了。你说最后一张是家门口的路灯。我想了很久，觉得它应该放在第一页，因为你每天都是从那盏灯下面回来的。</p><p class="from"><span>TA 的日记</span><button data-raw>根据今天的 6 句话</button></p>
+              <div class="raw" hidden><div><span>你</span><p style="margin:0">最后一张拍了家门口的路灯。</p></div><div><span>潮汐</span><p style="margin:0">那盏总是闪的？</p></div><div><span>你</span><p style="margin:0">对，今天它没闪。</p></div></div></div></article>
+            <article class="item" data-kind="mood"><time>21:32</time><div><h4>从挂念到动容</h4><p>你说：「谢谢你一直记得这台相机。」</p><p class="from"><span>QQ 私聊</span><button data-raw>看原话</button></p>
+              <div class="raw" hidden><div><span>你</span><p style="margin:0">我用那台旧相机拍完了回家的路。</p></div><div><span>潮汐</span><p style="margin:0">背带上的小蝴蝶还在吗？</p></div><div><span>你</span><p style="margin:0">还在。谢谢你一直记得这台相机。</p></div></div></div></article>
+            <article class="item key" data-kind="key"><time>20:10</time><div><h4>说好周六一起看海边摄影展</h4><p class="from"><span>约定，12 月 26 日</span><button>看原话</button></p></div></article>
+          </div>
+
+          <div class="span"><h3>本周</h3>
+            <article class="item" data-kind="memory"><time>周一</time><div><h4>旧相机的背带上，有外婆缝的小蝴蝶</h4><p class="from"><span>DeepSeek</span><button>看原话</button></p></div></article>
+            <article class="item" data-kind="world"><time>周一</time><div><h4>和薄雾聊起，雨声该怎么收藏</h4><p>潮汐觉得要写上日期，薄雾觉得不必。</p><p class="from"><span>小世界，模拟</span><button>看这一幕</button></p></div></article>
+          </div>
+
+          <div class="span"><h3>本月</h3>
+            <article class="item key" data-kind="key"><time>12-09</time><div><h4>第一次一起做完一件事</h4><p>第一期声音明信片寄出去了，一共七张。</p><p class="from"><span>重要节点</span><button>看原话</button></p></div></article>
+            <article class="item" data-kind="mood"><time>12-02</time><div><h4>从误会到和好</h4><p>你先说了抱歉，TA 说已经不介意了。</p><p class="from"><span>QQ 私聊</span><button>看原话</button></p></div></article>
+          </div>
+
+          <div class="span"><h3>更早</h3>
+            <article class="item" data-kind="diary"><time>11-30</time><div><p class="diary">秋天这一段，你忙得很少说完整的话。我学会了先不问，把灯留着。</p><p class="from"><span>阶段回顾，9 月到 11 月</span><button>根据 14 段对话</button></p></div></article>
+            <article class="item key" data-kind="key"><time>08-17</time><div><h4>第一次说话</h4><p>你问：「海边的旧书馆几点关门？」</p><p class="from"><span>相识</span><button>看原话</button></p></div></article>
+          </div>
+        </section>
+
+        <aside class="rail">
+          <section><h2>铭刻<small>永不淡忘</small></h2>
+            <ul class="rows"><li><span class="serif">叫我阿禾</span><span>称呼</span></li><li><span class="serif">累的时候，先听我说完</span><span>相处</span></li><li><span class="serif">别拿迟到的事开玩笑</span><span>雷区</span></li></ul></section>
+          <section><h2>日期与约定<button>添加</button></h2>
+            <ul class="rows"><li><span>海边摄影展</span><time>周六，3 天后</time></li><li><span>你的生日</span><time>1 月 20 日</time></li><li><span>相识半年</span><time>2 月 17 日</time></li><li><span>TA 惦记着：第二期还差一段海浪声</span><span></span></li></ul></section>
+          <section><h2>TA 眼中的你<button>依据与校准</button></h2>
+            <p class="told">你们已经熟悉而自在。你累的时候话会变短，TA 学会了先不问。遇到要紧的决定，TA 愿意和你一起拿主意，不同意时也会直说。</p></section>
+          <section><h2>在哪里，都是同一个 TA<button>管理</button></h2>
+            <ul class="rows"><li><span><i></i>QQ</span><time>21:32 记下</time></li><li><span><i></i>DeepSeek</span><time>18:05 想起 2 件</time></li><li><span><i></i>Gemini</span><time>昨天 想起 1 件</time></li><li><span><i class="off"></i>微信</span><button style="color:var(--accent)">去连接</button></li></ul>
+            <p class="sky">冬月十五，冬至后一天。对话模型正常。</p></section>
+        </aside>
+      </div>
+    </section>
+
+    <section data-page="talk" hidden>
+      <div class="talk" id="talk">
+        <div class="thread">
+          <header class="who"><span class="mono" data-face>潮</span><div><h1>潮汐</h1><p>给声音明信片写标签</p></div><button id="lens">记忆回执</button></header>
+          <p class="stamp"><time>今天 21:28</time>，接着 QQ 上的话</p>
+          <p class="me">我用那台旧相机拍完了回家的路。</p>
+          <div class="ta">拍完了？背带上的小蝴蝶还在吗，我一直怕它被蹭掉。</div>
+          <p class="recalled">想起了 <button data-lens>外婆缝的小蝴蝶</button></p>
+          <p class="me">还在。谢谢你一直记得这台相机。</p>
+          <div class="ta">那就好。<br>最后一张拍的是什么？别告诉我是地铁站的广告牌。</div>
+          <p class="me">家门口的路灯。今天它没闪。</p>
+          <div class="ta">那它一定知道今天是最后一张。周六去看展的时候，把底片带上吧，我想先看这一张。</div>
+          <p class="recalled">想起了 <button data-lens>周六的摄影展</button></p>
+          <form class="say"><textarea aria-label="说点什么" placeholder="想说什么都可以"></textarea><button type="button" class="go">发送</button></form>
+          <p class="under"><span>这些话会记进潮汐的回忆</span><span>由 DeepSeek 回复</span></p>
+        </div>
+        <aside class="lens" id="receipt" hidden>
+          <h2>记忆回执与透视</h2>
+          <h3>这一句想起了</h3>
+          <ul class="rows"><li><span>说好周六一起看海边摄影展</span><span>重要节点</span></li><li><span>累的时候，先听我说完</span><span>核心铭刻</span></li></ul>
+          <h3>没有带上</h3>
+          <p style="color:var(--ink-2)">1 条小世界的闲聊，和这句话无关。</p>
+          <h3>换个场合看看</h3>
+          <div class="weight" style="padding:4px 0"><button aria-pressed="true">私聊</button><button aria-pressed="false">群聊</button><button aria-pressed="false">公开</button></div>
+          <h3>这次用量</h3>
+          <dl class="num"><dt>检索</dt><dd>快速，7 毫秒</dd><dt>发给模型</dt><dd>1,284 tokens</dd><dt>回复</dt><dd>62 tokens</dd></dl>
+          <p style="margin-top:16px"><button style="color:var(--accent)">查看完整上下文</button></p>
+        </aside>
+      </div>
+    </section>
+
+    <section data-page="people" hidden>
+      <h1 style="font-size:30px">认识的人</h1>
+      <p class="lead">潮汐在 QQ 和微信里遇到的其他人。每个人的记忆单独存放，不会和你的混在一起，你们的私聊也不会讲给他们听。</p>
+      <div class="circle">
+        <div class="people">
+          <button class="person" aria-pressed="true"><span class="mono">周</span><strong>周周</strong><small>你的朋友，TA 叫「周周」</small><em><span>QQ 尾号 3307</span><span>记得 6 件事</span></em></button>
+          <button class="person" aria-pressed="false"><span class="mono">林</span><strong>林老师</strong><small>摄影课老师</small><em><span>微信</span><span>记得 3 件事</span></em></button>
+          <button class="person" aria-pressed="false"><span class="mono">豆</span><strong>豆包子</strong><small>胶片群群友</small><em><span>QQ 尾号 8812</span><span>记得 2 件事</span></em></button>
+          <button class="person" aria-pressed="false"><span class="mono">？</span><strong>还没认出来</strong><small>群里说过 4 次话</small><em><span>QQ 尾号 0156</span><span>去确认是谁</span></em></button>
+        </div>
+        <aside class="rail">
+          <section><h2>周周<button>改称呼</button></h2>
+            <div class="weight" aria-label="在 TA 心里的分量"><span>分量</span><button aria-pressed="false">点头之交</button><button aria-pressed="true">熟人</button><button aria-pressed="false">重要的人</button></div>
+            <p style="color:var(--ink-3);font-size:13px">无论怎么调，都排在你之后。</p></section>
+          <section><h2>TA 记得周周的<small>6 件</small></h2>
+            <ul class="rows"><li><span class="serif">在准备年底的考试</span><button style="color:var(--accent)">忘掉</button></li><li><span class="serif">喜欢拍猫，不爱拍人</span><button style="color:var(--accent)">忘掉</button></li><li><span class="serif">答应过帮忙挑展位的照片</span><button style="color:var(--accent)">忘掉</button></li></ul></section>
+          <section><h2>群聊里</h2><p class="told" style="font-size:14.5px">只会用到周周自己在群里说过的话。</p></section>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+<nav class="phone" aria-label="手机导航"><button data-go="home">潮汐</button><button data-go="talk">对话</button><button data-go="people">认识的人</button><button>更多</button></nav>
+
+<script>
+const $$ = (q, r = document) => [...r.querySelectorAll(q)];
+const press = (list, on) => list.forEach(b => b.setAttribute("aria-pressed", b === on));
+const go = page => {
+  $$("[data-page]").forEach(p => p.hidden = p.dataset.page !== page);
+  document.querySelector("#scene").style.display = page === "home" ? "" : "none";
+  $$("[data-go]").forEach(b => b.closest(".bar") ? b.setAttribute("aria-pressed", b.dataset.go === page)
+    : b.closest(".side, .phone") && (b.dataset.go === page || (page === "talk" && b.closest(".side") && b.dataset.go === "home") ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  scrollTo(0, 0);
+};
+$$("[data-go]").forEach(b => b.onclick = () => { location.hash = b.dataset.go; go(b.dataset.go); });
+const theme = t => { document.documentElement.dataset.theme = t; press($$("[data-theme-to]"), document.querySelector(`[data-theme-to="${t}"]`)); };
+$$("[data-theme-to]").forEach(b => b.onclick = () => theme(b.dataset.themeTo));
+$$("[data-view]").forEach(b => b.onclick = () => {
+  press($$("[data-view]"), b);
+  $$(".span").forEach(s => { let any = false; $$(".item", s).forEach(i => { i.hidden = b.dataset.view !== "all" && i.dataset.kind !== b.dataset.view; any ||= !i.hidden; }); s.hidden = !any; });
+});
+$$("[data-raw]").forEach(b => b.onclick = () => { const r = b.closest("div").querySelector(".raw"); r.hidden = !r.hidden; });
+document.querySelector("#keep").onclick = () => { const k = document.querySelector("#keeper"); k.hidden = !k.hidden; if (!k.hidden) k.querySelector("textarea").focus(); };
+const lens = () => { const r = document.querySelector("#receipt"); r.hidden = !r.hidden; document.querySelector("#talk").classList.toggle("open", !r.hidden); };
+document.querySelector("#lens").onclick = lens; $$("[data-lens]").forEach(b => b.onclick = lens);
+$$(".person").forEach(b => b.onclick = () => press($$(".person"), b));
+// 图片只在这个页面里显示，不上传，也不保存。
+document.querySelector("#pick").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f);
+  $$("[data-face]").forEach(x => { x.style.backgroundImage = `url(${url})`; x.classList.add("has"); if (x.classList.contains("mono")) x.textContent = ""; });
+};
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) theme(q.get("theme"));
+go(location.hash.slice(1) || "home");
+if (q.has("lens")) lens();
+if (q.has("keep")) document.querySelector("#keep").click();
+</script>
+</body>
+</html>

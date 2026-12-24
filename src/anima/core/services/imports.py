@@ -8,6 +8,8 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import PolicyViolation
 from anima.core.services.characters import CharacterService
 from anima.core.services.events import EventIn, EventService
+from anima.core.services.relationship_signals import preference_candidate
+from anima.core.services.relationships import observe
 from anima.importers import ParsedFile, parse
 
 SPEAKER_ACTIONS = ("user", "assistant", "system", "skip", "merge")
@@ -63,41 +65,78 @@ class ImportService:
         }
 
     def run(self, data: bytes, filename: str = "", *, fmt: str | None = None, character_id: str | None = None,
-            speaker_roles: dict[str, str] | None = None) -> dict[str, Any]:
+            speaker_roles: dict[str, str] | None = None, learn_relationship: bool = False,
+            on_progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
         pf = parse(data, filename, fmt)
-        roles = {name: suggest_role(name, info["role_hint"]) for name, info in pf.speakers().items()}
+        speakers = pf.speakers()
+        roles = {name: suggest_role(name, info["role_hint"]) for name, info in speakers.items()}
         for name, action in (speaker_roles or {}).items():
             if action not in SPEAKER_ACTIONS:
                 raise PolicyViolation(f"未知的说话人处理方式：{action}")
             roles[name] = action
         if character_id:
             self.characters.get(character_id)  # raises NotFound
-        batch_id = self.events.create_batch(pf.format, filename)
+        if learn_relationship:
+            if (not character_id or len(speakers) != 2 or {roles[name] for name in speakers} != {"user", "assistant"}
+                    or not speaker_roles or not all(name in speaker_roles for name in speakers)):
+                raise PolicyViolation("学习相处习惯前，请指定角色并确认只有你和 TA 两位说话人。")
+        total = sum(info["count"] for name, info in speakers.items() if roles[name] not in ("skip", "merge"))
+        if not total:
+            raise PolicyViolation("请保留至少一条消息，再确认导入。")
+        if on_progress:
+            on_progress(0, total)
         inserted = duplicates = 0
-        sessions = []
-        now = utcnow()
-        for conv in self._apply_roles(pf, roles):
-            events = []
-            for seq, (role, m) in enumerate(conv):
-                sender = self.owner_id if role == "user" else character_id if role == "assistant" else None
-                events.append(EventIn(role=role, content=m.content, occurred_at=m.occurred_at or now,
-                                      external_event_id=m.external_id, sender_principal_id=sender,
-                                      time_estimated=m.occurred_at is None, seq=seq))
-            if not events:
-                continue
-            r = self.events.ingest(f"import:{pf.format}", conv.key, events, character_id=character_id,
-                                   import_batch_id=batch_id, title=conv.title)
-            inserted += r.inserted
-            duplicates += r.duplicates
-            sessions.append(r.session_id)
-        skipped = sum(1 for c in pf.conversations for m in c.messages if roles.get(m.speaker) == "skip")
-        stats = {"conversations": len(sessions), "inserted": inserted, "duplicates": duplicates,
-                 "skipped": skipped, "character_id": character_id, "speaker_roles": roles}
-        self.events.set_batch_stats(batch_id, stats)
+
+        def report(count: int) -> None:
+            if on_progress:
+                on_progress(inserted + duplicates + count, total)
+
+        with self.db.tx() as conn:
+            batch_id = self.events.create_batch(pf.format, filename)
+            sessions = []
+            now = utcnow()
+            for conv in self._apply_roles(pf, roles):
+                events = []
+                for seq, (role, m) in enumerate(conv):
+                    sender = self.owner_id if role == "user" else character_id if role == "assistant" else None
+                    events.append(EventIn(role=role, content=m.content, occurred_at=m.occurred_at or now,
+                                          external_event_id=m.external_id, sender_principal_id=sender,
+                                          time_estimated=m.occurred_at is None, seq=seq))
+                if not events:
+                    continue
+                r = self.events.ingest(f"import:{pf.format}", conv.key, events, character_id=character_id,
+                                       import_batch_id=batch_id, title=conv.title,
+                                       on_progress=report if on_progress else None)
+                inserted += r.inserted
+                duplicates += r.duplicates
+                sessions.append(r.session_id)
+            if learn_relationship and character_id and inserted:
+                # Existing duplicate rows retain their original import id and are never learned again.
+                observe(conn, self.owner_id, character_id, batch_id, batch=True)
+            skipped = sum(info["count"] for name, info in speakers.items() if roles[name] == "skip")
+            stats = {"conversations": len(sessions), "inserted": inserted, "duplicates": duplicates,
+                     "skipped": skipped, "character_id": character_id, "speaker_roles": roles,
+                     "learn_relationship": learn_relationship}
+            self.events.set_batch_stats(batch_id, stats)
+            # Select across every new session, excluding duplicates, ignored speakers and earlier batches.
+            # Keep these owner-only options out of batch history, logs and automatic memory writes.
+            choices: list[str] = []
+            if inserted:
+                rows = conn.execute(
+                    "SELECT content FROM raw_events WHERE import_batch_id=? AND role='user' "
+                    "AND sender_principal_id=? AND length(content) BETWEEN 3 AND 120 "
+                    "ORDER BY occurred_at DESC, rowid DESC", (batch_id, self.owner_id))
+                for row in rows:
+                    text = row[0].strip()
+                    if text not in choices and preference_candidate(text):
+                        choices.append(text)
+                        if len(choices) == 3:
+                            break
+                rows.close()
         if inserted > 0 and sessions and self._on_ingested:
             self._on_ingested(sessions)
         return {"import_batch_id": batch_id, "format": pf.format, "session_ids": sessions,
-                "warnings": pf.warnings, **stats}
+                "warnings": pf.warnings, "preference_suggestions": choices, **stats}
 
     @staticmethod
     def _apply_roles(pf: ParsedFile, roles: dict[str, str]):

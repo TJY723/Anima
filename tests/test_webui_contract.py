@@ -3,9 +3,9 @@
 import re
 from pathlib import Path
 
-from fastapi.testclient import TestClient
 from starlette.routing import Match
 
+from access_helpers import owner_client
 from anima import Anima
 from anima.server.app import AgentCreate, create_app
 
@@ -33,9 +33,9 @@ def test_webui_endpoints_exist(tmp_path):
         assert not missing
 
 
-def test_workbench_agent_categories():
-    workbench = (WEB / "pages" / "Home.tsx").read_text(encoding="utf-8")
-    branch = re.search(r'category:\s*newSoulPreset\s*===\s*"app_backend"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"', workbench)
+def test_new_companion_agent_categories():
+    form = (WEB / "companion" / "NewCompanion.tsx").read_text(encoding="utf-8")
+    branch = re.search(r'category:\s*preset\s*===\s*"app_backend"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"', form)
     assert branch
     for category in branch.groups():
         AgentCreate(name="Example", platform="manual", category=category)
@@ -44,7 +44,7 @@ def test_workbench_agent_categories():
 def test_personal_home_after_restart(tmp_path):
     db = tmp_path / "sample"
     options = {"base_url": "http://127.0.0.1:8730", "headers": {"X-Anima-Client": "webui"}}
-    with Anima.open(db) as a, TestClient(create_app(a), **options) as c:
+    with Anima.open(db) as a, owner_client(a, **options) as c:
         assert c.get("/api/souls").json() == []
         created = c.post("/api/agents", json={"name": "学习助手", "category": "agent", "platform": "manual"}).json()
         sid = created["id"]
@@ -58,7 +58,7 @@ def test_personal_home_after_restart(tmp_path):
         task = c.post(f"/api/projects/{pid}/tasks", json={"title": "期末考试", "progress": 45}).json()
         pair = f"/api/people/{a.owner_id}/relationships/{sid}"
         assert c.patch(pair, json={"revision": 0, "attitude": "先听完。"}).status_code == 200
-    with Anima.open(db) as a, TestClient(create_app(a), **options) as c:
+    with Anima.open(db) as a, owner_client(a, **options) as c:
         assert c.get("/api/overview").json()["owner_id"] == a.owner_id
         profile = c.get("/api/souls").json()[0]
         assert profile["id"] == sid and profile["default_mode"] == "deep" and not profile["share_global"]

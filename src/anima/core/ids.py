@@ -44,6 +44,11 @@ PREFIXES = {
     "agent": "agt",
     "namespace": "nsp",
     "grant": "grt",
+    "story": "sty",
+    "scene": "scn",
+    "world_memory": "wmm",
+    "table": "tbl",
+    "table_line": "tln",
     "persona_version": "psv",
     "session": "ses",
     "event": "evt",
@@ -56,6 +61,7 @@ PREFIXES = {
     "access": "acc",
     "egress": "egr",
     "file": "fil",
+    "picture": "pic",
     "document": "doc",
     "document_version": "dcv",
     "collection": "col",
@@ -68,6 +74,10 @@ PREFIXES = {
     "affect": "aff",
     "goal": "gol",
     "task": "tsk",
+    "date": "dat",
+    "journal": "jrn",
+    "care": "car",
+    "person_note": "pnt",
 }
 
 

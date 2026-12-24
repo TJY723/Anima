@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, CircleDot, Clock, Eye, FileText, Hash, History, Layers, Lock, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
+import { Check, CircleDot, Clock, Eye, FileText, Gem, Hash, History, Layers, Lock, RotateCcw, Send, ShieldCheck, Sparkles, Star, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Memory } from "../api";
+import { LevelPick, levelWords } from "../companion/LevelPick";
+import { levelOf } from "../lib/time";
+import { applyBatch, offerUndo } from "./MemoryTools";
 import { useApp } from "../store";
 import { Callout, ErrorNote, Loading, NsTag, Tag, useAction } from "../bits";
 import { EPISTEMIC, EPISTEMIC_DESC, IMP_NAMES, KIND, NS_DESC, NS_KIND, TEMPORAL, TEMPORAL_DESC, fmtTime, fromDots, kindLabel, platformLabel, realmLabel, toDots } from "../labels";
@@ -62,7 +65,8 @@ export function MemoryPeek() {
 }
 
 function PeekBody({ id }: { id: string }) {
-  const { reload, setPeek, go } = useApp();
+  const { reload, setPeek, go, namespaces, overview, readersOf } = useApp();
+  const [dest, setDest] = useState("");
   const [m, setM] = useState<Memory | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -78,16 +82,24 @@ function PeekBody({ id }: { id: string }) {
   if (loadErr) return <div className="px-8 pt-14"><ErrorNote error={loadErr} /></div>;
   if (!m) return <div className="px-8 pt-14"><Loading /></div>;
 
+  const inProject = m.namespace_kind === "project" && m.namespace_owner_id === overview.owner_id;
+  const targets = namespaces.filter(n => n.id !== m.namespace_id && ((n.kind === "project" && n.owner_principal_id === overview.owner_id) || (inProject && ["character", "project"].includes(n.kind))));
   const patch = async (changes: Record<string, unknown>, reason: string, done?: string) => {
-    const next = await act.run(() => api.patch<Memory>(`/memories/${m.id}`, { changes, reason }));
+    const next = await act.run(() => api.patch<Memory>(`/memories/${m.id}`, { changes, reason, revision: m.revision }));
     if (next) { setM(next); setText(next.content); void reload(); if (done) toast(done); }
   };
   const lock = async (locked: boolean) => {
-    const next = await act.run(() => api.put<Memory>(`/memories/${m.id}/lock`, { locked }));
+    const next = await act.run(() => api.put<Memory>(`/memories/${m.id}/lock`, { locked, revision: m.revision }));
     if (next) { setM(next); void reload(); }
   };
   const remove = async () => {
-    if (await act.run(() => api.del(`/memories/${m.id}`))) { setPeek(null); void reload(); toast("已删除这条记忆"); }
+    const result = await act.run(() => applyBatch("trash", [m]));
+    if (result) { setPeek(null); void reload(); offerUndo("trash", result, reload); }
+  };
+  const unmerge = async () => {
+    if (await act.run(() => applyBatch("unmerge", [m]))) {
+      await fetchOne(); void reload(); toast("已恢复合并前的记忆");
+    }
   };
   const saveText = () => { const t = text.trim(); if (t && t !== m.content) void patch({ content: t }, "你修改了内容", `已保存为 v${m.current_version + 1}，旧内容留在版本历史里`); else setText(m.content); };
   const guess = GUESS.has(m.epistemic);
@@ -97,20 +109,39 @@ function PeekBody({ id }: { id: string }) {
     <div className="px-6 pb-16 pt-12 sm:px-10">
       {guess && (
         <Callout tone="yellow" className="mb-5" icon={<Sparkles className="size-4" />}>
-          这条是{EPISTEMIC[m.epistemic]}，还没经你确认。确认前不能设为常驻。
+          这条是{EPISTEMIC[m.epistemic]}，还没经你确认。确认前不能铭刻。
           <div className="mt-2"><Button size="sm" disabled={act.busy} onClick={() => void patch({ epistemic: "user_confirmed" }, "你确认属实", "已确认")}><Check />确认属实</Button></div>
         </Callout>
       )}
       <div className="text-[13px] text-muted-foreground">{fmtTime(m.occurred_at ?? m.created_at, false)} · {kindLabel(m.kind)} · v{m.current_version}</div>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.max(2, Math.ceil(text.length / 22))}
-        className="mt-1 w-full resize-none bg-transparent text-[24px] font-light leading-[1.5] outline-none" aria-label="记忆内容（点击即可编辑）" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.min(18, Math.max(3, text.split("\n").length, Math.ceil(text.length / 27)))}
+        className={cn("mt-1 max-h-[56dvh] w-full resize-y bg-transparent leading-[1.75] outline-none", text.length > 100 ? "text-base" : "text-[22px] font-light")} aria-label="记忆内容（点击即可编辑）" />
       <p className="mb-5 text-[12.5px] text-faint">点击文字即可修改，离开输入框时保存为新版本。</p>
+      {m.can_unmerge && <Callout className="mb-3">这条记忆由多条内容合并而来。再次编辑前可以一并恢复。
+        <Button size="sm" variant="outline" className="ml-2" disabled={act.busy} onClick={() => void unmerge()}><RotateCcw />撤销合并</Button>
+      </Callout>}
       <ErrorNote error={act.error} />
+      {act.error && <Button size="sm" variant="outline" onClick={() => { act.setError(null); void fetchOne(); }}>重新载入已保存的版本</Button>}
 
       <div className="border-y py-3">
         <Prop icon={<Layers />} label="空间">
           <span className="flex flex-wrap items-center gap-2"><NsTag kind={m.namespace_kind ?? ""} title={m.namespace_title ?? NS_KIND[m.namespace_kind ?? ""]} />
-            <span className="text-[12.5px] text-faint">{NS_DESC[m.namespace_kind ?? ""] ?? ""} 空间建立后不能更改。</span></span>
+            <span className="text-[12.5px] text-faint">{inProject ? "属于项目，换灵魂时保留。" : NS_DESC[m.namespace_kind ?? ""]}</span></span>
+          {!!targets.length && ["character", "project"].includes(m.namespace_kind ?? "") && m.realm === "reality" && !m.locked && m.temporal !== "expired" &&
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer text-primary">转移到其他空间</summary>
+              <select aria-label="转移目标" className="mt-2 block h-9 w-full max-w-full rounded-lg border bg-card px-2" value={dest} onChange={e => setDest(e.target.value)}>
+                <option value="">选择目标</option>
+                {targets.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+              </select>
+              {dest && <div className="mt-2 space-y-2">
+                <p className="break-all text-xs leading-5">转入后可读者为你{readersOf(dest).filter(r => r.id !== overview.owner_id).map(r => "、" + r.name).join("")}。仅转入当前内容，原记录标为已过期，历史仍在原空间。</p>
+                <Button size="sm" disabled={act.busy || text !== m.content} onClick={async () => {
+                  const saved = await act.run(() => api.post<Memory>("/memories/" + m.id + "/transfer", { namespace_id: dest, revision: m.revision }));
+                  if (saved) { setDest(""); await reload(); setPeek(saved.id); toast("已转入 " + saved.namespace_title); }
+                }}>确认转移</Button>
+              </div>}
+            </details>}
         </Prop>
         <Prop icon={<Users />} label="谁能读">
           <span>你{m.readers?.filter((r) => r.principal_id).map((r) => "、" + r.principal_name).join("")}</span>
@@ -130,17 +161,19 @@ function PeekBody({ id }: { id: string }) {
             className="h-7 rounded-md border bg-background px-2 text-[13.5px]" />
           {!m.occurred_at && <span className="ml-2 text-[12.5px] text-faint">未填写，按记录时间显示</span>}
         </Prop>
-        <Prop icon={<Pin />} label="常驻">
-          <label className="flex items-center gap-2"><Switch aria-label="常驻" checked={!!m.pinned} disabled={act.busy || (guess && !m.pinned)} onCheckedChange={(v) => void patch({ pinned: v }, v ? "设为常驻" : "取消常驻")} />
-            <span className="text-[12.5px] text-faint">{guess && !m.pinned ? "未经确认的推断不能常驻" : "常驻的记忆每次对话都会带上"}</span></label>
-        </Prop>
+        <Prop icon={<Gem />} label="记在哪一层"><LevelPick memory={m} busy={act.busy} change={tier => void patch({ tier }, levelWords(tier))}/></Prop>
         <Prop icon={<Lock />} label="锁定">
           <label className="flex items-center gap-2"><Switch aria-label="锁定" checked={!!m.locked} disabled={act.busy} onCheckedChange={(v) => void lock(v)} /><span className="text-[12.5px] text-faint">锁定后，自动整理不能修改它；你仍然可以改</span></label>
+        </Prop>
+        <Prop icon={<Eye />} label="分享范围">
+          <Pick label="分享范围" disabled={act.busy} value={m.visibility ?? "private"}
+            options={{ private: "仅私聊", shareable: "可在群聊使用", public: "可公开使用" }}
+            onChange={v => void patch({ visibility: v }, "调整分享范围")} />
         </Prop>
         <Prop icon={<Eye />} label="现实或设定"><span>{realmLabel(m.realm)}</span></Prop>
         <Prop icon={<FileText />} label="来源">
           <span>{platformLabel(m.source_platform)}</span>
-          <span className="text-faint"> · {m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "直接写入" : s.source_kind === "event" ? "对话提取" : s.source_kind)).join("、") : "记录"} · {fmtTime(m.created_at)}</span>
+          <span className="text-faint"> · {m.sources?.length ? m.sources.map((s) => (s.source_kind === "manual" ? "直接写入" : s.source_kind === "event" ? "对话提取" : s.source_kind === "memory" ? "合并记忆" : s.source_kind)).join("、") : "记录"} · {fmtTime(m.created_at)}</span>
         </Prop>
         <Prop icon={<Send />} label="出站记录">
           {m.egress?.length ? (
@@ -158,10 +191,10 @@ function PeekBody({ id }: { id: string }) {
           <div className="mb-1.5 flex items-center justify-between text-[12px] text-faint">
             <span>原始对话片段</span>
             <button
-              onClick={() => { const sid = m.source_events?.[0]?.session_id; setPeek(null); go(sid ? `timeline/${sid}` : "timeline"); }}
+              onClick={() => { const src = m.source_events?.[0]; setPeek(null); go(src ? `timeline/${src.session_id}/${src.id}` : "timeline"); }}
               className="text-primary hover:underline"
             >
-              在时间线展开整段对话 →
+              查看整段对话
             </button>
           </div>
           <ul className="space-y-1.5">
@@ -185,7 +218,7 @@ function PeekBody({ id }: { id: string }) {
                 <span className="text-muted-foreground">{fmtTime(h.created_at)} · {h.author_kind === "automation" ? "自动整理" : "你"}{h.reason ? ` · ${h.reason}` : ""}</span>
                 {h.version === m.current_version ? <span className="ml-auto text-[12px] text-faint">当前</span> : (
                   <Button size="sm" variant="ghost" className="ml-auto h-7" disabled={act.busy}
-                    onClick={() => void patch({ content: h.snapshot.content, kind: h.snapshot.kind, epistemic: h.snapshot.epistemic, temporal: h.snapshot.temporal, importance: h.snapshot.importance, pinned: !!h.snapshot.pinned },
+                    onClick={() => void patch({ content: h.snapshot.content, kind: h.snapshot.kind, epistemic: h.snapshot.epistemic, temporal: h.snapshot.temporal, importance: h.snapshot.importance, pinned: !!h.snapshot.pinned, tier: h.snapshot.pinned ? "core" : h.snapshot.tier ?? null },
                       `恢复到 v${h.version}`, `已把 v${h.version} 的内容存为 v${m.current_version + 1}`)}><RotateCcw />恢复这一版</Button>
                 )}
               </div>
@@ -193,18 +226,23 @@ function PeekBody({ id }: { id: string }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-[12px] text-faint">恢复不会删除任何版本，而是把旧内容另存为新版本。</p>
+        <p className="mt-2 text-[12px] text-faint">恢复会另存为新版本，并保留当前分享范围。</p>
       </section>
 
       <section className="mt-6 text-[13px] text-muted-foreground">
-        召回记录（哪个角色在什么时候想起它）服务端已在记录，但还没有查看接口，这里暂不显示。
-        {m.sources?.some((s) => s.source_kind !== "manual") && <button onClick={() => { setPeek(null); go("timeline"); }} className="ml-1 text-primary hover:underline">去时间线看原始对话 →</button>}
+        <h3 className="mb-2 font-medium text-foreground">最近的访问</h3>
+        {m.recent_access?.length ? <ul className="mb-2 divide-y">
+          {m.recent_access.map((r, i) => <li className="flex justify-between gap-2 py-2" key={i}>
+            <span>{r.name} · {r.action === "recall" ? "召回" : "读取"}</span><span>{fmtTime(r.at)}</span>
+          </li>)}
+        </ul> : <p className="mb-2">还没有其他角色或应用单独访问这条记忆。</p>}
+        {m.sources?.some((s) => s.source_kind !== "manual") && <button onClick={() => { setPeek(null); go("timeline"); }} className="ml-1 text-primary hover:underline">去聊天记录看原话</button>}
       </section>
 
       <div className="mt-10 border-t pt-4">
-        {!confirmDel ? <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />删除这条记忆</Button> : (
-          <Callout tone="red"><b className="font-medium text-foreground">删除这条记忆？</b> 所有角色会立刻读不到它，原始对话不受影响。数据库里会保留一份（软删除），但当前版本还没有在界面里恢复的入口。
-            <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={act.busy} onClick={() => void remove()}>确认删除</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div></Callout>
+        {!confirmDel ? <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />移入回收站</Button> : (
+          <Callout tone="red"><b className="font-medium text-foreground">移除这条记忆？</b> 之后它不会被召回。原始对话保留，可在「全部记忆管理」的回收站恢复。
+            <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={act.busy} onClick={() => void remove()}>确认移除</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div></Callout>
         )}
       </div>
     </div>
@@ -213,18 +251,20 @@ function PeekBody({ id }: { id: string }) {
 
 /* the one place a memory is written by hand */
 export function NewMemory() {
-  const { creating, initialKind, setCreating, namespaces, reload, setPeek, currentSoul, route } = useApp();
+  const { overview, readersOf, creating, initialKind, initialProject, setCreating, namespaces, reload, setPeek, currentSoul, route } = useApp();
   const writable = namespaces.filter((n) => n.kind in NS_KIND);
   const shared = writable.find(n => n.kind === "global")?.id;
   const personal = currentSoul?.character_namespace_id ?? currentSoul?.namespace_id ?? currentSoul?.own_namespace_ids[0];
-  const useGlobal = (route.page === "home" && route.soulId === "owner_card") ||
-    (route.page === "memories" && !route.subject);
-  const first = (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";
+  const useGlobal = route.page === "memories" && !route.subject;
+  const projectId = initialProject ?? (route.page === "projects" ? route.projectId : undefined);
+  const selected = projectId && writable.find(n => n.id === projectId && n.kind === "project" && n.owner_principal_id === overview.owner_id);
+  const first = selected ? selected.id : (!useGlobal && personal && writable.some(n => n.id === personal)) ? personal : shared ?? writable[0]?.id ?? "";
   const blank = { namespace_id: first, content: "", kind: initialKind, realm: "", world: "", epistemic: "user_confirmed", temporal: "timeless", imp: 3, pinned: false, occurred_at: "" };
   const [f, setF] = useState(blank);
   const act = useAction();
   useEffect(() => { if (creating) { setF({ ...blank, namespace_id: first }); act.setError(null); } }, [creating]); // eslint-disable-line react-hooks/exhaustive-deps
   const ns = namespaces.find((n) => n.id === f.namespace_id);
+  const isProject = ns?.kind === "project" && ns.owner_principal_id === overview.owner_id;
   const realms: Record<string, string> = ns?.kind === "global" ? { reality: "现实" } : ns?.kind === "character_self" ? { character_self: "角色设定", fiction: "虚构世界…" } : { reality: "现实", fiction: "虚构世界…" };
   const realm = f.realm in realms ? f.realm : Object.keys(realms)[0];
   const canPin = !GUESS.has(f.epistemic);
@@ -243,15 +283,15 @@ export function NewMemory() {
         <DialogTitle className="text-[20px] font-light">新建记忆</DialogTitle>
         <DialogDescription className="text-[13px]">写下一件值得记住的事。保存后可以随时修改，每次修改都留版本。</DialogDescription>
         <form className="mt-2 flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={3} placeholder="例如：我对芒果过敏。" aria-label="记忆内容"
-            className="w-full resize-none rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] outline-none focus:border-primary/60" />
+          <textarea autoFocus required value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} rows={f.kind === "note" ? 9 : 4} placeholder={f.kind === "note" ? "第一行写标题，换行写下想记住的细节…" : isProject ? "例如，河岸这一段需要重新试听左声道。" : "例如，我喜欢先看例子。"} aria-label="记忆内容"
+            className="max-h-[50dvh] w-full resize-y rounded-xl border bg-transparent px-3.5 py-2.5 text-[16px] leading-relaxed outline-none focus:border-primary/60" />
           <div className={row}><span className={lab}>放在哪里</span>
             <Select value={f.namespace_id} onValueChange={(v) => setF({ ...f, namespace_id: v, realm: "" })}>
               <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{writable.map((n) => <SelectItem key={n.id} value={n.id}>{n.title}<span className="text-faint">· {NS_KIND[n.kind]}</span></SelectItem>)}</SelectContent>
+              <SelectContent>{writable.map((n) => <SelectItem key={n.id} value={n.id}>{n.title}<span className="text-faint">· {n.kind === "project" && n.owner_principal_id === overview.owner_id ? "项目笔记" : NS_KIND[n.kind]}</span></SelectItem>)}</SelectContent>
             </Select>
           </div>
-          {ns && <p className="-mt-2 text-[12px] text-faint sm:pl-[108px]">{NS_DESC[ns.kind]}</p>}
+          {ns && <p className="-mt-2 text-[12px] text-faint sm:pl-[108px]">{isProject ? "项目笔记 · 你" + readersOf(ns.id).filter(r => r.id !== overview.owner_id).map(r => "、" + r.name).join("") + " 可读。切换灵魂后保留。" : NS_DESC[ns.kind]}</p>}
           <div className={row}><span className={lab}>现实或设定</span>
             <div className="flex flex-wrap gap-2">
               <Pick label="现实或设定" value={realm} options={realms} onChange={(v) => setF({ ...f, realm: v })} />
@@ -265,7 +305,7 @@ export function NewMemory() {
           <div className={row}><span className={lab}>发生日期</span>
             <input type="date" value={f.occurred_at} onChange={(e) => setF({ ...f, occurred_at: e.target.value })} aria-label="发生日期（可不填）" className="h-8 w-fit rounded-md border bg-background px-2 text-[13.5px]" />
           </div>
-          <label className={cn("flex items-center gap-2 text-[13.5px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />常驻：每次对话都带上{!canPin && "（未经确认的推断不能常驻）"}</label>
+          <label className={cn("flex items-center gap-2 text-[13.5px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />铭刻：永远不会淡忘，聊天时最先想起{!canPin && "（未经确认的推断不能铭刻）"}</label>
           <ErrorNote error={act.error} />
           <div className="mt-1 flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCreating(false)}>取消</Button>
@@ -283,7 +323,7 @@ export const MemTags = ({ m }: { m: Memory }) => (
     <Tag>{kindLabel(m.kind)}</Tag>
     {GUESS.has(m.epistemic) && <Tag color="yellow">{EPISTEMIC[m.epistemic]}</Tag>}
     {m.temporal === "expired" && <Tag>已过期</Tag>}
-    {!!m.pinned && <Tag color="blue">常驻</Tag>}
+    {levelOf(m) === "core" && <Tag color="brown">铭刻</Tag>}
     {!!m.locked && <Lock className="size-3.5 text-faint" aria-label="已锁定" />}
   </>
 );

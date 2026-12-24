@@ -1,0 +1,107 @@
+/* The left column is one line of time, the right one holds what stays true around it. */
+.home-split { grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 0 64px; }
+.time { margin-bottom: 40px; }
+.time > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+.time h2 { font-size: 26px; letter-spacing: .02em; font-weight: 600; }
+.time h2 small { margin-left: 14px; font: 400 13px var(--font-sans); letter-spacing: 0; color: var(--faint); }
+.time-views { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.time-views button { min-height: 34px; font-size: 14px; color: var(--muted-foreground); }
+.time-views button:hover { color: var(--foreground); }
+.time-views [aria-pressed=true] { position: relative; color: var(--foreground); font-weight: 600; }
+.time-views [aria-pressed=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--foreground); }
+.time h3 { margin: 26px 0 6px; font-size: 13px; font-weight: 400; color: var(--faint); }
+/* A real line of time: one thread, and a bead in the colour of what happened. */
+.time-item { --at: 80px; --bead: color-mix(in oklab, var(--primary) 45%, var(--background)); position: relative; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 0 38px; padding: 13px 14px 14px 0; border-radius: 14px; }
+.time-item::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--at); width: 1.5px; background: color-mix(in srgb, var(--primary) 24%, transparent); }
+.time ol > li:first-child::before { top: 25px; }
+.time ol > li:last-child::before { bottom: calc(100% - 29px); }
+.time-item::after { content: ""; position: absolute; left: var(--at); top: 22px; width: 10px; height: 10px; translate: -4.25px 0; border-radius: 2px; rotate: 45deg; background: var(--bead); box-shadow: 0 0 0 4px var(--background), 0 0 0 5px color-mix(in srgb, var(--bead) 34%, transparent); }
+.time-item[data-mark=key] { --bead: var(--soul-warm); }
+.time-item[data-mark=moment] { --bead: var(--dot); }
+.time-item[data-mark=diary] { --bead: #d86a9b; }
+.time-item[data-mark=scene] { --bead: #8d7ae6; }
+.time-item[data-mark=small]::after { top: 21px; width: 6px; height: 6px; translate: -2.25px 0; border-radius: 1px; box-shadow: 0 0 0 4px var(--background); }
+.time-item > time { padding-top: 3px; font-size: 13px; line-height: 1.65; color: var(--muted-foreground); white-space: nowrap; }
+.time-item > time[data-again] { opacity: 0; }
+.time-item h4 { display: flex; align-items: flex-start; font: 600 17px/1.65 var(--font-serif); text-wrap: balance; overflow-wrap: anywhere; }
+.time-item h4 button { text-align: left; }
+.time-item h4 button:hover { color: var(--primary); }
+.time-item div > p:not(.time-from) { margin-top: 2px; line-height: 1.75; color: var(--muted-foreground); text-wrap: pretty; overflow-wrap: anywhere; }
+.time-item div > .time-said { margin: 0; font: 400 16.5px/1.85 var(--font-serif); color: var(--foreground); }
+.time-from { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 5px; font-size: 13px; color: var(--faint); }
+.time-from :is(button, a) { min-height: 28px; display: inline-flex; align-items: center; color: var(--primary); }
+.time-from :is(button, a):hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Everyday notes take one line, so the days that mattered stand out. */
+.time-item[data-mark=small] { padding: 9px 14px 9px 0; }
+.time-item[data-mark=small] > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 18px; }
+.time-item[data-mark=small] h4 { flex: 1 1 260px; font-size: 16px; font-weight: 400; }
+.time-item[data-mark=small] h4 ~ p:not(.time-from) { order: 1; flex: 1 0 100%; }
+.time-item[data-mark=small] .time-from { margin: 0; }
+.time-item[data-mark=small] .raw { order: 2; flex: 1 0 100%; margin-bottom: 6px; }
+.time > div > button { margin-top: 18px; }
+.time > button { margin-top: 20px; }
+.time > .empty-line { margin-top: 24px; }
+.time .book-link { margin-top: 26px; }
+
+.raw { display: grid; gap: 7px; margin-top: 8px; padding: 4px 0 2px 16px; border-left: 1px solid var(--input); }
+.raw > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; color: var(--muted-foreground); }
+.raw > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.75; color: var(--faint); }
+.raw > div > p { line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+.raw [data-here] p { color: var(--foreground); }
+.raw .text-link { justify-self: start; }
+
+.home-split aside .part > header { margin: 0; padding-bottom: 4px; border-bottom: 0; }
+.home-split aside .part h2 { font-size: 18px; }
+.home-split aside .part > :is(.empty-line, .prose-line) { margin-top: 12px; }
+.rail-rows > li + li { border-top: 1px solid var(--border); }
+.rail-rows li > :is(button, a, p) { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; min-height: 44px; padding: 10px 0; text-align: left; }
+.rail-rows li > :is(button, a):hover > span { color: var(--primary); }
+.rail-rows span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.rail-rows :is(time, small) { flex: none; font-size: 13px; color: var(--muted-foreground); }
+.rail-rows[data-serif] span { font: 400 15.5px/1.7 var(--font-serif); }
+.rail-rows a small { color: var(--primary); }
+.home-split aside .text-link { margin-top: 4px; }
+.home-split aside .text-link + details { margin-top: -2px; }
+.home-split aside header .text-link { margin: 0; font-weight: 400; }
+:is(.soul-facts, .rail-places) [data-live]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 9px 2px 1px; border-radius: 50%; background: #5f9c84; }
+.rail-places li p > span:not([data-live]), .rail-places a > span { padding-left: 16px; color: var(--muted-foreground); }
+
+.day-form { display: grid; gap: 14px; }
+.day-form textarea { width: 100%; min-height: 92px; padding: 10px 12px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font: 400 16.5px/1.8 var(--font-serif); resize: vertical; }
+.day-form textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.day-form footer { display: flex; justify-content: flex-end; gap: 8px; }
+.day-form footer > :first-child:not(:last-child) { margin-right: auto; }
+.day-fields select { height: 36px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font-size: 14px; }
+.day-when { display: grid; grid-template-columns: 92px 92px minmax(0, 1fr); gap: 8px; margin-bottom: 6px; }
+.day-fields small { text-wrap: balance; }
+.day-found p { margin-bottom: 6px; font-size: 13.5px; color: var(--muted-foreground); }
+.day-found ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.day-found button { display: flex; align-items: baseline; gap: 10px; max-width: 100%; min-height: 34px; padding: 5px 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border); text-align: left; }
+.day-found button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-found [aria-pressed=true] { background: var(--secondary); }
+.day-found small { flex: none; font-size: 13px; color: var(--muted-foreground); }
+.remember-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.remember-kinds button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
+.remember-kinds button:hover { border-color: var(--input); }
+.remember-kinds [aria-pressed=true] { border-color: var(--foreground); }
+.remember-kinds svg { width: 16px; height: 16px; color: var(--soul-warm); }
+.remember-kinds strong { font: 600 16px/1.5 var(--font-serif); }
+.remember-kinds span { grid-column: 1 / -1; font-size: 13px; color: var(--muted-foreground); }
+
+@media (max-width: 1080px) { .home-split { gap: 0 40px; } }
+@media (max-width: 860px) {
+  /* In one column the day of today comes first, then the shared time, then what stays. */
+  .home-split { grid-template-columns: minmax(0, 1fr); }
+  .home-split > aside { display: contents; }
+  .home-split > aside > * { order: 2; }
+  .home-split > .time { order: 1; }
+  .home-split > aside > .own-day { order: 0; margin-bottom: 30px; }
+}
+@media (max-width: 560px) {
+  .time-item { --at: 60px; grid-template-columns: 48px minmax(0, 1fr); gap: 0 26px; padding-right: 0; }
+  .raw { padding-left: 12px; }
+  .remember-kinds button { padding: 10px; }
+  .remember-kinds svg { display: none; }
+  .remember-kinds button { grid-template-columns: minmax(0, 1fr); }
+  .day-when { grid-template-columns: 78px 78px minmax(0, 1fr); }
+}

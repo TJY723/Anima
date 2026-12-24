@@ -7,15 +7,16 @@ from typing import Any, Iterable
 
 from anima.core import textsearch
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.permissions import PermissionService
+from anima.core.services.tiers import TIERS, kept, settle, tier_of
 
 EPISTEMIC = ("user_confirmed", "user_stated", "ai_inferred", "speculative")
 TEMPORAL = ("timeless", "planned", "ongoing", "completed", "expired")
 _MUTABLE = ("content", "kind", "realm", "epistemic", "temporal", "valid_from", "valid_to", "occurred_at",
             "importance", "stability", "activation", "pinned", "visibility",
-            "emotion_tag", "emotion_intensity", "source_channel")
+            "emotion_tag", "emotion_intensity", "source_channel", "tier")
 
 VIVID_THRESHOLD = 0.65
 DORMANT_THRESHOLD = 0.25
@@ -35,6 +36,36 @@ def memory_clarity_state(mem: dict[str, Any]) -> str:
 
 def _valid_realm(realm: str) -> bool:
     return realm in ("reality", "character_self") or (realm.startswith("fiction:") and len(realm) > 8)
+
+
+def _validate_changes(values: dict[str, Any]) -> dict[str, Any]:
+    if not values or set(values).difference(_MUTABLE):
+        raise PolicyViolation("请选择可修改的记忆字段")
+    cleaned = dict(values)
+    for key, value in values.items():
+        if key in ("importance", "stability", "activation", "emotion_intensity"):
+            if type(value) not in (float, int) or not 0 <= value <= 1:
+                raise PolicyViolation(f"{key} 应为 0 到 1 之间的数字")
+        elif key == "pinned":
+            if type(value) is not bool:
+                raise PolicyViolation("铭刻开关应为布尔值")
+            cleaned[key] = int(value)
+        elif key == "tier":
+            if value is not None and value not in TIERS:
+                raise PolicyViolation("未知的记忆级别")
+        elif key in ("valid_from", "valid_to", "occurred_at") and value is None:
+            continue
+        elif not isinstance(value, str) or "\0" in value:
+            raise PolicyViolation(f"{key} 应为有效文本")
+        else:
+            cleaned[key] = value.strip()
+            if not cleaned[key] and key not in ("emotion_tag", "source_channel"):
+                raise PolicyViolation("记忆内容和状态不能为空")
+            if key == "visibility" and value not in ("private", "shareable", "public"):
+                raise PolicyViolation("未知的记忆可见范围")
+            if len(value) > (100_000 if key == "content" else 256):
+                raise PolicyViolation(f"{key} 内容过长，请分段保存")
+    return cleaned
 
 
 class MemoryService:
@@ -57,7 +88,7 @@ class MemoryService:
         if ns["kind"] == "character_self" and realm == "reality":
             raise PolicyViolation("角色自我空间保存角色设定内的内容，不接受现实用户事实")
         if pinned and epistemic in ("ai_inferred", "speculative"):
-            raise PolicyViolation("AI 推断或猜测在用户确认前不能设为常驻")
+            raise PolicyViolation("AI 推断或猜测在用户确认前不能铭刻")
 
     def add(self, actor_id: str, namespace_id: str, content: str, *, kind: str = "fact",
             realm: str = "reality", epistemic: str = "user_stated", temporal: str = "timeless",
@@ -68,12 +99,17 @@ class MemoryService:
             reason: str = "", change_set_id: str | None = None,
             source_platform: str = "", source_agent_id: str | None = None,
             emotion_tag: str = "", emotion_intensity: float = 0.0,
-            source_channel: str = "") -> str:
+            source_channel: str = "", tier: str | None = None) -> str:
         self.permissions.require(actor_id, namespace_id, "write")
+        clean = _validate_changes(dict(content=content, kind=kind, realm=realm, epistemic=epistemic,
+                                       temporal=temporal, importance=importance, pinned=pinned,
+                                       visibility=visibility, stability=stability, occurred_at=occurred_at,
+                                       valid_from=valid_from, valid_to=valid_to))
+        if tier:
+            clean.update(settle(_validate_changes({"tier": tier})))
+            pinned = bool(clean["pinned"])
         self._check_policy(namespace_id, realm, epistemic, temporal, pinned)
-        content = content.strip()
-        if not content:
-            raise PolicyViolation("记忆内容不能为空")
+        content, kind = clean["content"], clean["kind"]
         mid, now = new_id("memory"), utcnow()
         act_val = max(0.05, min(1.0, float(activation)))
         emo_int = max(0.0, min(1.0, float(emotion_intensity)))
@@ -85,7 +121,18 @@ class MemoryService:
                    source_platform=source_platform.strip(), source_agent_id=source_agent_id,
                    emotion_tag=emotion_tag.strip()[:24], emotion_intensity=emo_int,
                    source_channel=source_channel.strip()[:96])
+        if clean.get("tier"):
+            row["tier"] = clean["tier"]
+        if kept({"tier": None, **row}):
+            row["activation"] = 1.0
         with self.db.tx() as c:
+            if supersedes_id:
+                old = self._get_raw(supersedes_id)
+                if old["namespace_id"] != namespace_id or old["realm"] != realm:
+                    raise PolicyViolation("只能替代同一空间和世界中的记忆")
+                self.update(actor_id, supersedes_id, {"temporal": "expired"},
+                            automated=actor_id != self.permissions.owner_id,
+                            reason="已由新记忆替代", change_set_id=change_set_id)
             cols = ",".join(row)
             c.execute(f"INSERT INTO memories({cols}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
             c.execute(
@@ -96,23 +143,24 @@ class MemoryService:
             )
             for source_kind, source_id in sources:
                 c.execute("INSERT OR IGNORE INTO memory_sources VALUES (?,?,?)", (mid, source_kind, source_id))
-            if supersedes_id:
-                c.execute("UPDATE memories SET temporal='expired', updated_at=? WHERE id=?", (now, supersedes_id))
         return mid
 
     def update(self, actor_id: str, memory_id: str, changes: dict[str, Any], *, reason: str = "",
-               automated: bool = False, change_set_id: str | None = None) -> int:
-        current = self._get_raw(memory_id)
-        self.permissions.require(actor_id, current["namespace_id"], "write")
-        if automated and current["locked"]:
-            raise PolicyViolation("该记忆已被用户锁定，自动整理不可修改")
-        merged = {**current, **{k: v for k, v in changes.items() if k in _MUTABLE}}
-        self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
-                           bool(merged["pinned"]))
-        version, now = current["current_version"] + 1, utcnow()
-        merged.update(current_version=version, updated_at=now)
-        sets = [k for k in _MUTABLE if k in changes]
+               automated: bool = False, change_set_id: str | None = None,
+               revision: int | None = None) -> int:
+        changes = settle(_validate_changes(changes))
         with self.db.tx() as c:
+            current = self._editable(actor_id, memory_id, revision)
+            if automated and current["locked"]:
+                raise PolicyViolation("该记忆已被用户锁定，自动整理不可修改")
+            merged = {**current, **changes}
+            self._check_policy(merged["namespace_id"], merged["realm"], merged["epistemic"], merged["temporal"],
+                               bool(merged["pinned"]))
+            if kept(merged) and merged["activation"] < 1.0:
+                merged["activation"] = changes["activation"] = 1.0
+            version, now = current["current_version"] + 1, utcnow()
+            merged.update(current_version=version, updated_at=now, revision=current.get("revision", 1) + 1)
+            sets = list(changes)
             c.execute(
                 f"UPDATE memories SET {', '.join(f'{k}=?' for k in sets)}, current_version=?, updated_at=? WHERE id=?",
                 (*[merged[k] for k in sets], version, now, memory_id),
@@ -125,17 +173,23 @@ class MemoryService:
             )
         return version
 
-    def set_locked(self, actor_id: str, memory_id: str, locked: bool) -> None:
+    def _editable(self, actor_id: str, memory_id: str, revision: int | None) -> dict[str, Any]:
         current = self._get_raw(memory_id)
         self.permissions.require(actor_id, current["namespace_id"], "write")
+        if revision is not None and revision != current.get("revision"):
+            raise Conflict("这条记忆已在别处改动，请重新打开后核对")
+        return current
+
+    def set_locked(self, actor_id: str, memory_id: str, locked: bool, *, revision: int | None = None) -> None:
         with self.db.tx() as c:
-            c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
+            current = self._editable(actor_id, memory_id, revision)
+            if bool(current["locked"]) != locked:
+                c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
 
     def delete(self, actor_id: str, memory_id: str) -> None:
         """Soft delete (recycle bin). Hard purge is a separate, explicit operation."""
-        current = self._get_raw(memory_id)
-        self.permissions.require(actor_id, current["namespace_id"], "write")
         with self.db.tx() as c:
+            self._editable(actor_id, memory_id, None)
             c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (utcnow(), utcnow(), memory_id))
 
     # ---------- read ----------
@@ -151,6 +205,7 @@ class MemoryService:
         self.permissions.require(reader_id, row["namespace_id"], "read")
         row["sources"] = [dict(r) for r in self.db.query(
             "SELECT source_kind, source_id FROM memory_sources WHERE memory_id=?", (memory_id,))]
+        row["level"] = tier_of(row)
         self._log_access(reader_id, "read", memory_id)
         return row
 
@@ -179,7 +234,7 @@ class MemoryService:
         Permission and audience visibility filtering happen in SQL before any ranking.
         """
         readable = set(self.permissions.readable_namespaces(reader_id))
-        scope = [n for n in (namespaces or readable) if n in readable]
+        scope = [n for n in (readable if namespaces is None else namespaces) if n in readable]
         if not scope:
             return []
         marks = ",".join("?" * len(scope))
@@ -195,40 +250,46 @@ class MemoryService:
             params.extend(allowed_visibilities)
 
         candidates: dict[str, dict[str, Any]] = {}
-        expr = textsearch.trigram_match_expr(query)
+        # In a short personal question, incidental overlap with “我的” or “记得”
+        # can both bury the answer and expose unrelated notes. Use the same
+        # access-filtered candidate query for the named subject alone.
+        subject = textsearch.personal_subject(query)
+        expr = None if subject else textsearch.trigram_match_expr(query)
         if expr:
             for r in self.db.query(
                 "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
                 " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
                 " FROM memories_fts f JOIN memories m ON m.rowid=f.rowid"
                 " JOIN namespaces n ON n.id=m.namespace_id LEFT JOIN principals p ON p.id=n.owner_principal_id"
-                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} LIMIT 120",
+                f" WHERE memories_fts MATCH ? AND {' AND '.join(where)} ORDER BY f.rank LIMIT 120",
                 [expr, *params],
             ):
                 candidates[r["id"]] = dict(r)
-        # Skip expensive LIKE fallback whenever trigram already yielded a strong candidate pool.
-        if len(candidates) < max(6, limit * 2):
-            like_terms = [t for t in textsearch.terms(query) if len(t) < 3]
-            if len(candidates) < limit:
-                like_terms += sorted(g for g in textsearch.bigrams(query) if len(g) == 2)
-            for term in list(dict.fromkeys(like_terms))[:8]:
-                for r in self.db.query(
-                    "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
-                    " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
-                    " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
-                    f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE m.content LIKE ? AND {' AND '.join(where)}"
-                    " LIMIT 80",
-                    [f"%{term}%", *params],
-                ):
-                    candidates.setdefault(r["id"], dict(r))
+        groups = [(subject.word,)] if subject else textsearch.short_matches(query, candidates, max_terms=8)
+        for words in groups:
+            condition = " AND ".join("instr(lower(m.content),?)>0" if word.isascii() else
+                                     "instr(m.content,?)>0" for word in words)
+            for r in self.db.query(
+                "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
+                " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
+                " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
+                f" LEFT JOIN principals p ON p.id=n.owner_principal_id WHERE {condition} AND {' AND '.join(where)}"
+                " ORDER BY m.rowid DESC LIMIT 80",
+                [*words, *params],
+            ):
+                candidates.setdefault(r["id"], dict(r))
 
         hits = []
         for row in candidates.values():
-            lexical = textsearch.overlap_score(query, row["content"])
+            if subject:
+                lexical = 1.0 if subject.pattern.search(row["content"]) else 0.0
+            else:
+                lexical = textsearch.overlap_score(query, row["content"])
             if lexical <= 0:
                 continue
             score = lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))
             row["score"] = round(score, 4)
+            row["level"] = tier_of(row)
             row["explanation"] = {
                 "namespace": row["namespace_title"],
                 "namespace_kind": row["namespace_kind"],
@@ -238,16 +299,21 @@ class MemoryService:
                 "status": f"{row['realm']} / {row['epistemic']} / {row['temporal']}",
             }
             hits.append(row)
-        hits.sort(key=lambda h: h["score"], reverse=True)
+        hits.sort(key=lambda h: (h["score"], h["updated_at"], h["id"]), reverse=True)
         hits = hits[:limit]
-        if log_access and hits:
+        if log_access:
+            self.log_recall(reader_id, hits)
+        return hits
+
+    def log_recall(self, reader_id: str, hits: list[dict[str, Any]]) -> None:
+        """Record only results actually exposed to the reader, never intermediate candidates."""
+        if hits:
             with self.db.tx() as c:
                 now = utcnow()
                 c.executemany(
                     "INSERT INTO access_log(id, principal_id, action, target_kind, target_id, at) VALUES (?,?,?,?,?,?)",
                     [(new_id("access"), reader_id, "recall", "memory", h["id"], now) for h in hits],
                 )
-        return hits
 
     def _log_access(self, principal_id: str, action: str, memory_id: str) -> None:
         with self.db.tx() as c:

@@ -3,10 +3,9 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
+from access_helpers import owner_client
 from anima import Anima
-from anima.server import create_app
 
 H = {"X-Anima-Client": "test"}
 
@@ -14,7 +13,7 @@ H = {"X-Anima-Client": "test"}
 @pytest.fixture()
 def client(tmp_path):
     with Anima.open(tmp_path / "data") as jr:
-        with TestClient(create_app(jr), base_url="http://127.0.0.1:8730") as c:
+        with owner_client(jr, base_url="http://127.0.0.1:8730") as c:
             yield c
 
 
@@ -54,8 +53,8 @@ def test_characters_persona_versions_and_locks(client):
 def test_memories_policy_and_recall_isolation(client):
     ov = client.get("/api/overview").json()
     g = ov["global_namespace_id"]
-    a = client.post("/api/characters", json={"name": "星舟"}, headers=H).json()
-    b = client.post("/api/characters", json={"name": "学习助手"}, headers=H).json()
+    a = client.post("/api/characters", json={"name": "星舟", "share_global": True}, headers=H).json()
+    b = client.post("/api/characters", json={"name": "学习助手", "share_global": True}, headers=H).json()
 
     m_pub = client.post("/api/memories", json={"namespace_id": g, "content": "用户在读研究生，专业是材料学"},
                         headers=H).json()
@@ -123,8 +122,8 @@ def test_upload_preview_import_and_revert(client):
 
 
 def test_api_persists_across_restart(tmp_path):
-    with Anima.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
+    with Anima.open(tmp_path / "d") as jr, owner_client(jr, base_url="http://127.0.0.1") as c:
         cid = c.post("/api/characters", json={"name": "星舟"}, headers=H).json()["id"]
-    with Anima.open(tmp_path / "d") as jr, TestClient(create_app(jr), base_url="http://127.0.0.1") as c:
+    with Anima.open(tmp_path / "d") as jr, owner_client(jr, base_url="http://127.0.0.1") as c:
         assert [x["id"] for x in c.get("/api/characters").json()] == [cid]
         assert json.loads(json.dumps(c.get("/api/overview").json()))["stats"]["characters"] == 1

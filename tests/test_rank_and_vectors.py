@@ -84,3 +84,35 @@ def test_deep_search_considers_vectors_beyond_first_2000_rows(tmp_path):
         hits = a.recall_grouped(reader["id"], "azure", mode="deep", include_history=False)["memories"]
         assert [h["id"] for h in hits] == [mid]
         assert hits[0]["explanation"]["semantic_similarity"] > 0.95
+
+
+def test_new_memories_join_an_index_the_owner_has_built(tmp_path):
+    sent, broken = [], False
+
+    def provider(request):
+        if broken:
+            return httpx.Response(500, json={"error": {"message": "down"}})
+        inputs = json.loads(request.content)["input"]
+        sent.append(inputs)
+        return httpx.Response(200, json={"data": [{"embedding": [1, 0], "index": i} for i in range(len(inputs))]})
+
+    with Anima.open(tmp_path, secret_store=MemorySecretStore(), transport=httpx.MockTransport(provider)) as a:
+        conf = a.gateway.create_provider("Example", "openai_compatible", "https://mock.invalid")
+        a.gateway.set_role("embedding", conf["id"], "finder")
+        first = a.memories.add(a.owner_id, a.global_namespace_id, "领养了团子")
+        a.vectors.tick()
+        assert not sent, "choosing a model alone sends nothing"
+        a.vectors.reindex_all()
+        a.memories.add(a.owner_id, a.global_namespace_id, "团子怕打雷")
+        a.vectors.tick()
+        a.vectors.tick()
+        assert sent == [["领养了团子"], ["团子怕打雷"]]
+        a.memories.update(a.owner_id, first, {"content": "领养了团子和年糕"})
+        a.vectors.tick()
+        assert sent[-1] == ["领养了团子和年糕"] and a.vectors.stats()["embedded_memories"] == 2
+        broken = True
+        a.memories.add(a.owner_id, a.global_namespace_id, "又添了一件事")
+        a.vectors.tick()
+        broken = False
+        a.vectors.tick()
+        assert len(sent) == 3, "a failing service is left alone for a while"

@@ -48,7 +48,7 @@
 .timeline-summary:hover { background: var(--wash); }
 .timeline-summary small { display: block; color: var(--muted-foreground); font-size: 12px; margin-top: 3px; }
 .timeline-summary time { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
-.timeline-day mark { background: var(--wash); color: var(--primary); border-radius: 3px; font-weight: 650; }
+.timeline-day mark { background: var(--wash); color: var(--primary); border-radius: 3px; font-weight: 500; }
 .timeline-conversation { border-top: 1px solid var(--border); padding: 8px 18px 16px; }
 .timeline-conversation .timeline-meta { gap: 5px; padding-bottom: 9px; }
 .timeline-conversation-body {
@@ -57,7 +57,7 @@
 }
 .timeline-conversation-body > div { max-width: 86%; align-self: flex-start; }
 .timeline-speaker { font-size: 12px; color: var(--muted-foreground); gap: 6px; flex-wrap: wrap; margin: 0 2px 6px; }
-.timeline-speaker span:first-child { font-weight: 600; color: var(--foreground); }
+.timeline-speaker span:first-child { font-weight: 500; color: var(--foreground); }
 .timeline-conversation-body p {
   white-space: pre-wrap; line-height: 1.75; border-radius: 4px 10px 10px;
   background: var(--muted); padding: 10px 15px; width: fit-content; max-width: 100%;

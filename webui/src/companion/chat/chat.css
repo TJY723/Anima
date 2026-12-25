@@ -1,23 +1,23 @@
 /* One quiet column. The companion's words stand on the page itself; only yours sit in a bubble. */
 main > .leaf:has(.chat) { display: flex; flex-direction: column; min-height: 100%; }
 .chat { flex: 1 0 auto; display: flex; flex-direction: column; width: 100%; max-width: calc(720px + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
-.chat-log { flex: 1; display: flex; flex-direction: column; gap: 30px; padding: 28px 0 18px; }
-.chat-log article { display: grid; gap: 16px; }
+.chat-log { flex: 1; display: flex; flex-direction: column; gap: 40px; padding: 40px 0 22px; }
+.chat-log article { display: grid; gap: 22px; }
 .chat-log time { justify-self: center; font-size: 13px; color: var(--faint); }
 .chat-older { align-self: center; }
 .said {
-  justify-self: end; display: grid; gap: 8px; max-width: min(84%, 520px); padding: 10px 17px; border-radius: 18px 18px 5px 18px;
-  background: color-mix(in oklab, var(--cold) 24%, var(--card)); font-size: 15.5px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;
+  justify-self: end; display: grid; gap: 8px; max-width: min(84%, 500px); padding: 10px 18px; border-radius: 16px;
+  background: var(--secondary); font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.told { display: grid; gap: 12px; max-width: 38em; font: 400 18px/1.95 var(--font-serif); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
-.chat-log article > footer { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: -10px; font-size: 13px; color: var(--faint); }
+.told { display: grid; gap: 12px; max-width: 38em; font: 400 17.5px/2 var(--font-serif); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.chat-log article > footer { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: -14px; font-size: 12.5px; color: var(--faint); }
 .chat-log article > footer button { min-height: 30px; text-align: left; }
 .chat-log article > footer button:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 /* What can still be done with the newest answer. */
-.turn-tools { display: flex; flex-wrap: wrap; gap: 0 4px; margin: -8px 0 0 -9px; }
-.turn-tools button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 9px; border-radius: 8px; font-size: 13px; color: var(--muted-foreground); }
+.turn-tools { display: flex; flex-wrap: wrap; gap: 2px; margin: -14px 0 0 -8px; }
+.turn-tools button { display: inline-flex; align-items: center; gap: 6px; justify-content: center; min-width: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--faint); }
 .turn-tools button:hover { background: var(--hover); color: var(--foreground); }
-.turn-tools svg { width: 14px; height: 14px; }
+.turn-tools svg { width: 15px; height: 15px; stroke-width: 1.6; }
 .listen { display: inline-flex; align-items: center; gap: 6px; }
 .listen svg { width: 15px; height: 15px; }
 .listen[data-phase=loading] svg { animation: spin 1s linear infinite; }
@@ -43,9 +43,6 @@ main > .leaf:has(.chat) { display: flex; flex-direction: column; min-height: 100
 .glimpse { display: grid; gap: 6px; padding-left: 16px; border-left: 1px solid var(--input); font: 400 16px/1.8 var(--font-serif); overflow-wrap: anywhere; }
 .glimpse-lead { font: 400 14px/1.7 var(--font-sans); color: var(--muted-foreground); }
 
-.flame-mark { --soul-light: hsl(var(--soul-hue) 70% 62%); }
-.flame-mark svg { display: block; width: 100%; overflow: visible; }
-.dark .flame-mark [data-spark] { fill: var(--ice); }
 .presence { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-left: -14px; font-size: 13.5px; color: var(--muted-foreground); }
 /* Its light fades out at both sides, also where the screen ends. */
 .presence-flame { flex: none; width: 60px; padding-inline: 8px; mask-image: linear-gradient(90deg, transparent, black 24%, black 76%, transparent); }
@@ -61,13 +58,13 @@ main > .leaf:has(.chat) { display: flex; flex-direction: column; min-height: 100
 .chat-dock { position: sticky; bottom: 0; z-index: 10; padding: 6px 0 12px; background: var(--background); }
 .chat-note { padding: 0 4px 8px; font-size: 13.5px; color: var(--muted-foreground); text-wrap: pretty; }
 .chat-note .text-link { min-height: 24px; margin-left: 6px; }
-.chat-field { display: flex; align-items: flex-end; gap: 8px; padding: 7px; border: 1px solid var(--input); border-radius: 18px; background: var(--card); box-shadow: var(--lift); }
-.chat-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px var(--accent), var(--lift-high); }
+.chat-field { display: flex; align-items: flex-end; gap: 8px; padding: 9px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); box-shadow: 0 1px 2px rgb(23 24 26 / 3%), 0 12px 32px -18px rgb(23 24 26 / 22%); }
+.chat-field:focus-within { border-color: var(--input); }
 .chat-field [data-slot=button] { border-radius: 50%; }
 .chat-field .mic-off { color: var(--faint); }
 .chat-field textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 32dvh; padding: 5px 8px; field-sizing: content; resize: none; background: none; font-size: 16px; line-height: 1.65; outline: none; }
 .chat-field textarea::placeholder { color: var(--faint); }
-.chat-terms { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 4px 4px 0; font-size: 13px; color: var(--muted-foreground); }
+.chat-terms { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 4px 4px 0; font-size: 12.5px; color: var(--faint); }
 .chat-terms :is(button, span) { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; }
 .chat-terms button:hover { color: var(--foreground); }
 .chat-terms svg { width: 13px; height: 13px; color: var(--faint); }
@@ -80,10 +77,10 @@ main > .leaf:has(.chat) { display: flex; flex-direction: column; min-height: 100
 .receipt-open svg { width: 16px; height: 16px; }
 .receipt { font-size: 14px; line-height: 1.7; }
 .receipt > header { padding: 24px 26px 4px; }
-.receipt > header h2 { font: 600 21px/1.5 var(--font-serif); }
+.receipt > header h2 { font: 500 21px/1.5 var(--font-serif); }
 .receipt > section { display: grid; gap: 8px; margin: 0 26px; padding: 18px 0; border-top: 1px solid var(--border); }
 .receipt > header + section { border-top: 0; }
-.receipt h3 { font: 600 16px/1.6 var(--font-serif); }
+.receipt h3 { font: 500 16px/1.6 var(--font-serif); }
 .receipt section > p, .receipt-pick p { color: var(--muted-foreground); text-wrap: pretty; }
 .receipt .receipt-turn { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .receipt-turn blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 16px/1.75 var(--font-serif); overflow-wrap: anywhere; }

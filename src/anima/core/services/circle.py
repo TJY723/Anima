@@ -53,6 +53,7 @@ class TieIn(BaseModel):
     revision: int = Field(ge=0)
     weight: Weight | None = None
     intro: str = Field(default="", max_length=60)
+    how: str = Field(default="", max_length=80)  # How to be with this person, in the owner's words.
     listen: bool = False
     model: str = Field(default="", max_length=40)
 
@@ -110,7 +111,7 @@ class CircleService:
 
     def _tie(self, soul: str, person: str) -> dict[str, Any]:
         row = self.db.query_one("SELECT * FROM person_ties WHERE soul_id=? AND person_id=?", (soul, person))
-        return dict(row) if row else {"weight": None, "intro": "", "listen": 0, "target_json": None, "read_upto": 0, "revision": 0}
+        return dict(row) if row else {"weight": None, "intro": "", "how": "", "listen": 0, "target_json": None, "read_upto": 0, "revision": 0}
 
     def _talked(self, soul: str, person: str) -> tuple[int, str | None]:
         """Days with a private word, and the last of them."""
@@ -126,7 +127,7 @@ class CircleService:
 
     def _card(self, soul: str, person: str) -> dict[str, Any]:
         tie, (days, last) = self._tie(soul, person), self._talked(soul, person)
-        return {"weight": tie["weight"] or self._guess(days), "chosen": tie["weight"] is not None, "intro": tie["intro"],
+        return {"weight": tie["weight"] or self._guess(days), "chosen": tie["weight"] is not None, "intro": tie["intro"], "how": tie["how"],
                 "days": days, "last_at": last}
 
     def people(self, soul: str) -> list[dict[str, Any]]:
@@ -157,17 +158,17 @@ class CircleService:
                 "model": target and {"key": self.pen.key(target), "provider_name": target["provider_name"], "model": target["model"]}}
 
     def save(self, soul: str, person: str, body: TieIn) -> dict[str, Any]:
-        intro = _single(body.intro) if body.intro else ""
+        intro, how = _single(body.intro) if body.intro else "", _single(body.how) if body.how else ""
         with self.db.tx() as c:
             self._pair(soul, person)
             if self._tie(soul, person)["revision"] != body.revision:
                 raise Conflict("这张人物卡刚刚在别处改过，请重新打开再修改")
             target = self.pen.approved(body.model) if body.listen else None
             c.execute(
-                "INSERT INTO person_ties(soul_id,person_id,weight,intro,listen,target_json,updated_at) VALUES (?,?,?,?,?,?,?)"
-                " ON CONFLICT(soul_id,person_id) DO UPDATE SET weight=excluded.weight,intro=excluded.intro,listen=excluded.listen,"
+                "INSERT INTO person_ties(soul_id,person_id,weight,intro,how,listen,target_json,updated_at) VALUES (?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(soul_id,person_id) DO UPDATE SET weight=excluded.weight,intro=excluded.intro,how=excluded.how,listen=excluded.listen,"
                 "target_json=excluded.target_json,updated_at=excluded.updated_at,revision=revision+1",
-                (soul, person, body.weight, intro, body.listen, json.dumps(target, ensure_ascii=False) if target else None, utcnow()))
+                (soul, person, body.weight, intro, how, body.listen, json.dumps(target, ensure_ascii=False) if target else None, utcnow()))
         self._retry.pop((soul, person), None)
         return self.read(soul, person)
 
@@ -214,7 +215,8 @@ class CircleService:
         """The caller must ensure a private conversation with exactly this person."""
         if person == self.owner:
             return ""
-        lines = [MANNERS[self._card(soul, person)["weight"]]]
+        card = self._card(soul, person)
+        lines = [f"和对方相处时：{card['how']}" if card["how"] else MANNERS[card["weight"]]]
         notes = [r["content"] for r in self.db.query(
             "SELECT content FROM person_notes WHERE soul_id=? AND person_id=? ORDER BY updated_at DESC,rowid DESC", (soul, person))
             if not private_chat_text(r["content"])]

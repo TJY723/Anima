@@ -32,9 +32,10 @@ from anima.core.services.imports import ImportService
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.life import LifeService
 from anima.core.services.live import Live, Running, without_thoughts
-from anima.core.services.manner import HEAT, TICS, Manner, MannerService, grave
+from anima.core.services.manner import TICS, Manner, MannerService, grave
 from anima.core.services.memoirs import MemoirService
 from anima.core.services.memories import MemoryService
+from anima.core.services.moods import Moods
 from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
 from anima.core.services.pictures import PictureService, seen, unmarked
@@ -103,6 +104,7 @@ class Anima:
         self.dates = DateService(db, self.permissions, self.owner_id, self.global_namespace_id)
         self.life = LifeService(db, self.gateway, self.writer, self.dates, self.owner_id)
         self.circle = CircleService(db, self.life.pen, self.owner_id)
+        self.moods = Moods(db, self.gateway, self.life.pen, self.owner_id)
         self.speech = SpeechService(db, self.gateway, self.owner_id)
         self.chronicle = Chronicle(db, self.owner_id)
         self.archive = ArchiveService(
@@ -409,7 +411,7 @@ class Anima:
                     role=role_used,
                     purpose=PURPOSE,
                     item_refs=[*sent_refs(compiled), f"turn:{turn}"],
-                    temperature=HEAT[manner.heat],
+                    temperature=manner.temperature,
                     heard=live.ear(manner, clean_msg) if live else None,
                 )
                 reply = unmarked(without_thoughts(res.content))

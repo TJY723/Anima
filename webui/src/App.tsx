@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { Frame } from "./bits";
+import { AskHost } from "./components/Ask";
+import { Tips } from "./components/Tips";
+import { Frame, Loading } from "./bits";
 import { setupState } from "./lib/setup";
 import { Mark, Shell } from "./shell/Shell";
 import { LIBRARY, LIBRARY_TOOLS } from "./shell/places";
@@ -159,12 +161,13 @@ export default function App() {
           {/* Swap routes synchronously. An interrupted exit must never restore a stale page. */}
           {!started ? body : <div key={key} className="leaf">
             <PageBoundary>
-              <Suspense fallback={<p role="status" className="late py-16 text-center text-sm text-muted-foreground">正在打开页面…</p>}>{body}</Suspense>
+              <Suspense fallback={<div className="page page-body"><Loading>正在打开页面…</Loading></div>}>{body}</Suspense>
             </PageBoundary>
           </div>}
         </main>
       </Shell>
       {started && !intro && <Overlays/>}
+      <AskHost/><Tips/>
       <Toaster position="top-center" offset={14} closeButton/>
     </TooltipProvider>
   </MotionConfig>;

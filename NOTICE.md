@@ -22,6 +22,7 @@ Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代�
 | cmdk | MIT | Ctrl+K 搜索面板 |
 | sonner | MIT | 操作提示 |
 | Inter（`@fontsource-variable/inter`） | SIL OFL 1.1 | 界面字体，本地打包，不从外部加载 |
+| 思源黑体（`@fontsource-variable/noto-sans-sc`） | SIL OFL 1.1 | 中文界面字体，本地打包，不从外部加载 |
 | 思源宋体（`@fontsource-variable/noto-serif-sc`） | SIL OFL 1.1 | 名字、标题和回忆正文，本地打包，不从外部加载 |
 | JetBrains Mono（`@fontsource/jetbrains-mono`） | SIL OFL 1.1 | 等宽字体，本地打包，不从外部加载 |
 

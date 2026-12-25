@@ -4,50 +4,50 @@
 .levels dt, .bond-rows dt { color: var(--muted-foreground); font-size: 14px; }
 .levels dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
 .levels dd > span:not(.level) { grid-column: 1 / -1; font-size: 13px; color: var(--muted-foreground); }
-.levels b { font-size: 14px; font-weight: 620; color: var(--primary); }
-.level { height: 6px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--primary) 15%, var(--card)); }
-.level i { display: block; height: 100%; border-radius: 6px; background: var(--primary); }
+.levels b { font-size: 14px; font-weight: 500; color: var(--primary); }
+.level { height: 3px; border-radius: 3px; overflow: hidden; background: var(--here); }
+.level i { display: block; height: 100%; border-radius: 3px; background: var(--foreground); }
 .levels > p { font-size: 13px; color: var(--muted-foreground); }
 
-/* The flame has the whole top of the page, together with the name above it. One plain cold blue, from edge to edge.
+/* The flame has the whole top of the page, together with the name above it. The page itself is the ground.
    Whatever is bright in it comes from the flame, and the scenery keeps the companion's own colour. */
 .leaf:has(.now-stage .soul-now) :is(.frame-head, .frame-bar) { background: var(--well); }
 .leaf:has(.now-stage .soul-now) .frame-head { max-width: none; padding-inline: max(var(--gutter), calc(50% - 560px)); }
 .leaf:has(.now-stage .soul-now) .frame-bar { border-color: color-mix(in srgb, var(--foreground) 9%, transparent); }
 .page-body:has(.now-stage .soul-now) { padding-top: 0; }
 .now-stage {
-  position: relative; margin: 0 0 30px;
+  position: relative; margin: 0 0 52px;
   --soul-light: hsl(var(--soul-hue) 70% 62%);
   --soul-ink: hsl(var(--soul-hue) 52% 28%);
 }
 .dark .now-stage { --soul-ink: hsl(var(--soul-hue) 62% 86%); }
-.now-stage .soul-now { min-height: 340px; padding: 18px 0 26px; gap: 36px; background: var(--well); box-shadow: 0 0 0 100vmax var(--well); clip-path: inset(0 -100vmax); color: var(--foreground); --vista: color-mix(in srgb, var(--tone) 70%, var(--well)); }
+.now-stage .soul-now { min-height: 400px; padding: 40px 0 44px; gap: 36px; background: var(--well); box-shadow: 0 0 0 100vmax var(--well); clip-path: inset(0 -100vmax); color: var(--foreground); --vista: color-mix(in srgb, var(--tone) 42%, var(--well)); }
 .dark .now-stage .soul-now { --vista: color-mix(in srgb, var(--night-tone) 58%, var(--soul-light)); }
 .now-stage .soul-now .portrait { width: 176px; }
 .now-stage .soul-now-text { width: auto; flex: 0 1 46%; }
-.now-stage .soul-aura { inset: 0; width: auto; transform: none; display: grid; align-items: end; mask-image: linear-gradient(90deg, transparent 28%, rgb(0 0 0 / .3) 44%, black 58%, black 90%, transparent); }
+.now-stage .soul-aura { inset: 0; width: auto; transform: none; display: grid; align-items: end; mask-image: linear-gradient(90deg, transparent 28%, rgb(0 0 0 / .3) 44%, black 60%, black 78%, transparent); }
 .now-stage .soul-aura svg { width: 90%; margin-left: 12%; }
-.dark .soul-landscape { opacity: .62; }
+.soul-landscape { opacity: .8; }
+.dark .soul-landscape { opacity: .5; }
 .soul-landscape { color: var(--vista); }
-.soul-kicker { font-size: 13px; letter-spacing: .06em; color: var(--muted-foreground); }
-.soul-reading h2 { margin: 0 0 6px; font-size: clamp(44px, 4.5vw, 62px); font-weight: 500; line-height: 1.16; letter-spacing: .08em; color: color-mix(in oklab, var(--soul-ink) 72%, var(--foreground)); }
-.soul-reading p { max-width: 25em; font: 400 17px/1.75 var(--reading); text-wrap: pretty; }
-.soul-reading .soul-other { font-size: 15px; color: var(--muted-foreground); }
-.soul-arc { display: flex; flex-wrap: wrap; align-items: center; margin: 8px 0 0 -7px; }
+.soul-kicker { font-size: 12.5px; letter-spacing: .1em; color: var(--faint); }
+.soul-reading h2 { margin: 8px 0 16px; font-size: clamp(48px, 5vw, 68px); font-weight: 400; line-height: 1.16; letter-spacing: .1em; color: var(--foreground); }
+.soul-reading p { max-width: 23em; font: 400 17px/1.9 var(--reading); text-wrap: pretty; }
+.soul-reading .soul-other { font-size: 14.5px; color: var(--muted-foreground); }
+.soul-arc { display: flex; flex-wrap: wrap; align-items: center; margin: 14px 0 0 -7px; }
 .soul-arc li { display: flex; align-items: center; }
 .soul-arc li + li::before { content: ""; width: 14px; height: 1px; background: var(--input); }
-.soul-arc button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 7px; border-radius: 6px; font-size: 13.5px; color: var(--muted-foreground); }
+.soul-arc button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 7px; border-radius: 6px; font-size: 13px; color: var(--muted-foreground); }
 .soul-arc button:hover { background: var(--hover); }
-.soul-arc button::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--step-hue) 46% 56%); }
-.soul-arc [aria-current] button { font-weight: 600; color: var(--soul-ink); }
-.soul-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.soul-facts { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 12px; font-size: 13.5px; color: var(--muted-foreground); }
+.soul-arc button::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: hsl(var(--step-hue) 46% 56%); }
+.soul-arc [aria-current] button { color: var(--foreground); }
+.soul-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.soul-facts { display: flex; flex-wrap: wrap; gap: 2px 22px; margin-top: 22px; font-size: 12.5px; color: var(--muted-foreground); }
 .plain-greeting { padding-bottom: 20px; border-bottom: 1px solid var(--border); }
 :is(.plain-greeting, .first-steps):has(+ .home-split) { margin-bottom: 30px; }
 .plain-greeting .soul-links { margin-top: 0; }
 .bond-rows > div { display: grid; grid-template-columns: 48px minmax(0, 1fr) 34px; gap: 6px; align-items: baseline; padding: 9px 0; line-height: 1.7; }
 .bond-rows dd { text-wrap: balance; }
-.bond-rows > div + div { border-top: 1px solid var(--border); }
 .bond-rows .quiet-icon { align-self: start; margin-right: -8px; height: 28px; }
 .bond-rows small { margin-left: 8px; font-size: 12.5px; color: var(--muted-foreground); }
 .now-off { padding: 44px 0; }
@@ -58,31 +58,30 @@
 .rehearsal .chips { margin-top: 10px; }
 .rehearsal-reply { align-self: center; }
 .rehearsal-reply > p, .rehearsal-reply:not(:has(*)) { font-size: 14px; color: var(--muted-foreground); }
-.rehearsal-reply strong { font-size: 13.5px; font-weight: 600; color: var(--primary); }
+.rehearsal-reply strong { font-size: 13.5px; font-weight: 500; color: var(--primary); }
 .rehearsal-reply blockquote { margin: 6px 0; font: 500 19px/1.75 var(--font-serif); }
 
-.book-link { display: flex; align-items: center; gap: 14px; padding: 17px 20px; border-radius: 16px; border: 1px solid transparent; background: var(--card); font-weight: 550; }
+.book-link { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); font-weight: 500; }
 .book-link span { flex: 1; }
 .book-link small { display: block; font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
 .book-link svg { width: 18px; height: 18px; color: var(--primary); }
 .insights li { display: flex; align-items: baseline; gap: 16px; padding: 9px 0; }
-.insights li + li { border-top: 1px solid var(--border); }
 .insights small { flex: none; min-width: 32px; font-size: 13px; color: var(--muted-foreground); }
 .insights p { flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.insights b { font-weight: 600; color: var(--primary); margin-right: 6px; }
+.insights b { font-weight: 500; color: var(--primary); margin-right: 6px; }
 .clarity { display: flex; gap: 4px; margin: 4px 0 12px; }
 .clarity > div { flex: 0 1 64px; min-width: 64px; padding-top: 14px; font-size: 13px; color: var(--muted-foreground); background: linear-gradient(var(--primary), var(--primary)) top / 100% 7px no-repeat; border-radius: 4px 4px 0 0; }
-.clarity b { margin-right: 6px; font-size: 17px; font-weight: 640; color: var(--foreground); }
+.clarity b { margin-right: 6px; font-size: 17px; font-weight: 500; color: var(--foreground); }
 .clarity [data-state=vivid] { background-image: linear-gradient(color-mix(in srgb, var(--primary) 62%, var(--card)) 0 0); }
 .clarity [data-state=fading] { background-image: linear-gradient(color-mix(in srgb, var(--primary) 30%, var(--card)) 0 0); }
 .clarity [data-state=dormant] { background-image: linear-gradient(var(--input) 0 0); }
 
 .first-meeting { display: grid; justify-items: center; align-content: center; min-height: 72vh; text-align: center; }
-.first-meeting h1 { margin: 18px 0 8px; font-size: clamp(26px, 3.4vw, 36px); font-weight: 600; }
+.first-meeting h1 { margin: 18px 0 8px; font-size: clamp(26px, 3.4vw, 36px); font-weight: 500; }
 .first-meeting p { max-width: 42ch; font-size: 16px; line-height: 1.8; color: var(--muted-foreground); }
 .first-meeting div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
 .new-companion > div { display: grid; gap: 14px; }
-.new-companion > div > h2 { margin-top: 14px; font-size: 19px; font-weight: 600; }
+.new-companion > div > h2 { margin-top: 14px; font-size: 19px; font-weight: 500; }
 .new-companion > footer { grid-column: 1 / -1; padding-top: 20px; border-top: 1px solid var(--border); }
 .new-companion > footer button { min-width: 200px; }
 .new-companion .look-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -95,7 +94,7 @@
 .new-call input { height: 42px; background: var(--card); }
 .new-more { display: grid; gap: 14px; padding: 8px 0 10px; }
 .new-import { display: flex; flex-wrap: wrap; gap: 8px; }
-.dress-link { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 16px 20px; border-radius: 18px; border: 1px solid transparent; background: var(--card); }
+.dress-link { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); }
 .dress-link span:not(.soul-avatar) { flex: 1; font-weight: 550; }
 .dress-link small { display: block; font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
 .dress-link > svg { width: 16px; height: 16px; color: var(--primary); }

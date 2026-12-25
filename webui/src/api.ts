@@ -402,6 +402,7 @@ export interface SoulGoal {
 export interface WillState {
   enabled: boolean;
   autonomy: "passive" | "suggest" | "proactive";
+  note?: string;
   goals: SoulGoal[];
 }
 
@@ -436,6 +437,7 @@ export interface SimulateResult {
     woken_count: number;
     active_modules: string[];
     will_autonomy?: "passive" | "suggest" | "proactive";
+    will_note?: string;
     active_goals: SoulGoal[];
   };
   compiled_context: CompiledContext;
@@ -692,6 +694,7 @@ export interface DreamPolicy {
   auto_admit_confidence: number;
   nightly_enabled: boolean;
   schedule_hour: number;
+  read_moods?: boolean;
   off_peak_only?: boolean;
   fallback_to_eco_on_budget?: boolean;
 }

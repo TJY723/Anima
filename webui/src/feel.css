@@ -1,15 +1,14 @@
 /* How things answer to a hand. Pressing sinks, what can be opened rises, what is new arrives.
    Everything stays under a third of a second and never moves its neighbours. */
-:root { --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.5, .5, 1); }
+:root { --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.2, .8, .3, 1); }
 
-/* What can be opened rises a little under the pointer, in colour as well as in place. */
+/* What can be opened draws its outline under the pointer. Nothing jumps. */
 @media (hover: hover) {
   .book-link:hover, .dress-link:hover, .look-scenes button:hover:not(:disabled), .spaces > button:hover, .choices button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--primary) 30%, transparent); box-shadow: var(--lift-high);
+    border-color: var(--input);
   }
-  .time-item:hover { background: color-mix(in srgb, var(--bead) 7%, transparent); }
-  .chips button:hover:not([aria-pressed=true]) { background: color-mix(in oklab, var(--cold) 14%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent); }
-  [data-slot=button][data-variant=default]:hover { box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--fill) 70%, transparent); }
+  .time-item:hover { background: none; }
+  .chips button:hover:not([aria-pressed=true]) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--input); }
 }
 
 ::view-transition { pointer-events: none; }
@@ -21,19 +20,17 @@
     transition: color .15s, background-color .15s, border-color .15s, box-shadow .2s, opacity .15s, scale .22s var(--spring), translate .22s var(--ease);
   }
   /* Pressing. Large surfaces sink less than small ones. */
-  button:active:not(:disabled), a[data-slot=button]:active, .frame-face:active { scale: .965; transition-duration: .06s; }
-  :is(.choices, .spaces, .look-scenes, .side-nav, .side-souls, .rail-rows, .lines, .scenes, .remember-kinds) button:active:not(:disabled), .book-link:active, .dress-link:active, .rail-rows a:active { scale: .985; }
+  button:active:not(:disabled), a[data-slot=button]:active, .frame-face:active { scale: .98; transition-duration: .06s; }
+  :is(.choices, .spaces, .look-scenes, .side-nav, .side-souls, .rail-rows, .lines, .scenes, .remember-kinds) button:active:not(:disabled), .book-link:active, .dress-link:active, .rail-rows a:active { scale: .995; }
   @media (hover: hover) {
-    .book-link:hover, .dress-link:hover, .look-scenes button:hover:not(:disabled), .spaces > button:hover, .choices button:hover:not(:disabled) { translate: 0 -2px; }
-    [data-slot=button][data-variant=default]:hover:not(:active) { translate: 0 -1px; }
     .rail-rows li > :is(button, a) > span { transition: translate .2s var(--ease), color .15s; }
-    .rail-rows li > :is(button, a):hover > span { translate: 3px 0; }
+    .rail-rows li > :is(button, a):hover > span { translate: 2px 0; }
     .time-item::after { transition: scale .25s var(--spring); }
-    .time-item:hover::after { scale: 1.35; }
+    .time-item:hover::after { scale: 1.3; }
     .book-link > svg:last-child, .dress-link > svg:last-child { transition: translate .22s var(--ease); }
-    :is(.book-link, .dress-link):hover > svg:last-child { translate: 4px 0; }
+    :is(.book-link, .dress-link):hover > svg:last-child { translate: 3px 0; }
     .soul-avatar { transition: scale .25s var(--spring); }
-    :is(.side-souls button, .frame-face):hover .soul-avatar { scale: 1.07; }
+    :is(.side-souls button, .frame-face):hover .soul-avatar { scale: 1.03; }
   }
   /* A finished task gets its tick with a small spring. */
   .tick svg { scale: .3; transition: scale .3s var(--spring); }
@@ -57,6 +54,6 @@
   .presence[data-busy] > span:last-child { animation: pulse 1.8s ease-in-out infinite; }
   .own-day [data-when=now]::after { animation: pulse 2.8s ease-in-out infinite; }
 }
-@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
-@keyframes said { from { opacity: 0; transform: translate(10px, 8px) scale(.96); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(5px); } }
+@keyframes said { from { opacity: 0; transform: translateY(6px); } }
 @keyframes pulse { 50% { opacity: .45; } }

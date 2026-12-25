@@ -117,6 +117,12 @@ class Manner(BaseModel):
     actions: Literal["auto", "none", "some"] = "auto"
     marks: list[Literal["no_period", "ellipsis", "tilde", "particles", "split", "plain_words"]] = Field(
         default_factory=list, max_length=len(MARKS))
+    # Written by the owner. Each takes the place of the ready-made choice of the same name.
+    length_own: str = Field("", max_length=60)
+    emoji_own: str = Field("", max_length=60)
+    actions_own: str = Field("", max_length=60)
+    heat_own: float | None = Field(None, ge=0, le=1.5)
+    marks_own: list[str] = Field(default_factory=list, max_length=6)
     phrases: list[str] = Field(default_factory=list, max_length=12)
     phrase_rate: Literal["rare", "some", "often"] = "some"
     avoid: list[str] = Field(default_factory=list, max_length=40)
@@ -126,7 +132,7 @@ class Manner(BaseModel):
     in_group: str = Field("", max_length=200)
     prompt: str = Field("", max_length=1200)
 
-    @field_validator("marks", "plain", "phrases", "avoid")
+    @field_validator("marks", "marks_own", "plain", "phrases", "avoid")
     @classmethod
     def once(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(v.strip() for v in value if v.strip()))
@@ -139,7 +145,10 @@ class Manner(BaseModel):
             raise ValueError("口头禅和少说的话每句最多 24 个字，不能换行")
         if {p.casefold() for p in self.phrases} & {p.casefold() for p in self.avoid}:
             raise ValueError("同一句话不能既是口头禅又要少说")
-        texts = [self.self_name, self.in_group, self.prompt, *self.phrases, *self.avoid,
+        own = [self.length_own, self.emoji_own, self.actions_own, *self.marks_own]
+        if any("\n" in t or len(t) > 60 for t in own):
+            raise ValueError("自己写的说明每条最多 60 个字，不能换行")
+        texts = [self.self_name, self.in_group, self.prompt, *own, *self.phrases, *self.avoid,
                  *(t for e in self.examples for t in (e.you, e.ta))]
         if any(private_chat_text(t) for t in texts):
             raise ValueError("内容像是包含密码、密钥、代码块或电脑里的路径。这些文字会发给模型，请先去掉")
@@ -147,19 +156,24 @@ class Manner(BaseModel):
 
     # ------------------------------------------------------------------ what the model is told
 
+    @property
+    def temperature(self) -> float | None:
+        return self.heat_own if self.heat_own is not None else HEAT[self.heat]
+
     def lines(self, message: str, *, audience: Audience = "dm", to_owner: bool = True, recent: list[str] | None = None,
               ) -> list[str]:
         """Most important first, so that a tight place can take the beginning only."""
         close, plainly = audience == "dm" and to_owner, grave(message)
-        out = [LENGTHS[self.length]]
+        out = [self.length_own or LENGTHS[self.length]]
         if self.self_name:
             out.append(f"自称「{self.self_name}」。")
         if self.avoid:
             out.append("不说这些词句：" + "、".join(f"「{p}」" for p in self.avoid) + "。")
         out.append(self._phrase(recent or []) if self.phrases and not plainly else "")
-        out.append(EMOJI["none" if plainly and self.emoji != "auto" else self.emoji])
-        out.append(ACTIONS["none" if plainly and self.actions != "auto" else self.actions])
+        out.append(EMOJI["none"] if plainly and (self.emoji_own or self.emoji != "auto") else self.emoji_own or EMOJI[self.emoji])
+        out.append(ACTIONS["none"] if plainly and (self.actions_own or self.actions != "auto") else self.actions_own or ACTIONS[self.actions])
         out += [MARKS[m] for m in self.marks if not plainly or m in ("no_period", "split", "plain_words")]
+        out += [] if plainly else self.marks_own
         if self.in_group and audience != "dm":
             out.append("在群里：" + self.in_group)
         out += [TICS[key].rule for key in TICS if key in self.plain]

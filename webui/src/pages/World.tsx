@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronRight, Feather, MessagesSquare, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -55,7 +56,7 @@ function Talk({ id, onDelete }: { id: string; onDelete: () => void }) {
   if (!scene) return act.error ? <ErrorNote error={act.error}/> : <Loading/>;
   const name = (soul: string) => scene.cast.find(c => c.id === soul)?.name ?? "";
   const erase = async () => {
-    if (!window.confirm("删除这次聊天？他们各自从中记住的事也会一起忘掉，无法恢复。")) return;
+    if (!await ask({ title: "删除这次聊天？", note: "他们各自从中记住的事也会一起忘掉，无法恢复。", yes: "删除", danger: true })) return;
     if (await act.run(() => api.del("/world/scenes/" + id))) onDelete();
   };
   return <div className="talk">
@@ -113,7 +114,7 @@ function Inside({ id, revision, close }: { id: string; revision: string; close: 
     if (next) setOwn({ ...next, items: [...own.items, ...next.items] });
   };
   const forget = async (memory: string) => {
-    if (!window.confirm("让" + own.name + "忘掉这件事？对话原文会保留。")) return;
+    if (!await ask({ title: "让" + own.name + "忘掉这件事？", note: "对话原文会保留。", yes: "忘掉", danger: true })) return;
     if (await act.run(() => api.del("/world/memories/" + memory))) setOwn({ ...own, items: own.items.filter(m => m.id !== memory) });
   };
   return <Block title={<><SoulAvatar id={own.id} name={own.name} size={26}/>{own.name}心里的小世界</>}

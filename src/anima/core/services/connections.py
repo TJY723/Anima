@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from anima.core.db import utcnow
 from anima.core.services.talk import PLATFORM, session_key
 
 if TYPE_CHECKING:
@@ -92,3 +94,68 @@ def overview(core: "Anima", bots: "AstrBotLinks", harness: Any, *, local: bool) 
         gemini["state"] = "expired"
     out.append(gemini)
     return out
+
+
+_JUST_NOW = timedelta(minutes=6)  # The AstrBot plugin looks in at least every five
+_NEED = {"legacy": "升级后需要重新授权一次", "revoked": "授权已经失效，重新连接就好"}
+
+
+def _app(key: str, name: str, state: str, *, soul: dict[str, Any] | None = None, read: str | None = None,
+         wrote: str | None = None, seen: str | None = None, note: str = "") -> dict[str, Any]:
+    last = max(filter(None, (read, wrote, seen)), default=None)
+    if state == "on":
+        now = datetime.fromisoformat(utcnow())
+        state = "new" if not last else "now" if now - datetime.fromisoformat(last) <= _JUST_NOW else "on"
+    return {"id": key, "name": name, "state": state, "soul": soul, "read_at": read, "wrote_at": wrote, "last_at": last, "note": note}
+
+
+def _model(core: "Anima", *roles: Any) -> dict[str, Any]:
+    """Whether a model answers, told by its last real call. Looking at a page never costs a request."""
+    cfg = next((found for role in roles if (found := core.gateway.get_role(role))), None)
+    if not cfg:
+        return {"state": "missing", "provider": "", "model": "", "at": None, "error": ""}
+    last = core.db.query_one("SELECT status,at,error FROM egress_log WHERE provider=? AND model=? ORDER BY at DESC,rowid DESC LIMIT 1",
+                             (cfg["provider_name"], cfg["model"]))
+    return {"state": "untried" if not last else "ok" if last["status"] == "ok" else "error", "provider": cfg["provider_name"],
+            "model": cfg["model"], "at": last["at"] if last else None, "error": (last["error"] or "") if last and last["status"] != "ok" else ""}
+
+
+def board(core: "Anima", bots: "AstrBotLinks", harness: Any, *, local: bool) -> dict[str, Any]:
+    """Every app and model at one glance, the ones that need a hand first. Only what is known, nothing assumed."""
+    apps = []
+    for key, name, links in (("qq", "QQ", [x for x in bots.list_active() if x["platform"] == "qq"]),
+                             ("wechat", "微信", [x for x in bots.list_active() if x["platform"] == "wechat"]),
+                             ("deepseek", "DeepSeek Harness", harness.list_active())):
+        sum_up = _sum_up(links)
+        state = {"live": "on", "quiet": "on", "pending": "wait", "expired": "fix", "none": "off"}[sum_up["state"]]
+        seen = max((x["last_used_at"] for x in links if x["state"] == "paired" and x["last_used_at"]), default=None)
+        apps.append(_app(key, name, state, soul=sum_up["soul"], read=sum_up["last_read_at"], wrote=sum_up["last_write_at"], seen=seen,
+                         note={"wait": "等你在应用里填配对码", "fix": "连接断开了，重新配对就好"}.get(state, "")))
+    used = {r["id"]: r for r in core.db.query(
+        "SELECT m.client_id AS id,t.last_used_at AS at,p.id AS soul,p.display_name AS name FROM managed_connections m"
+        " JOIN app_tokens t ON t.id=m.token_id JOIN principals p ON p.id=t.principal_id WHERE t.revoked_at IS NULL")}
+    for v in core.vessels.detect() if local else []:
+        # AstrBot carries QQ and WeChat above, and SillyTavern only exchanges files.
+        if v["id"] in ("astrbot", "sillytavern") or not v["detected"]:
+            continue
+        need = _NEED.get(v["connection"], "")
+        state = "fix" if need else "on" if v["infused"] else "own" if v["connection"] == "custom" else "off"
+        link = used.get(v["id"]) if v["infused"] else None
+        apps.append(_app(v["id"], v["name"], state, soul=v["soul"] or (link and {"id": link["soul"], "name": link["name"]}), seen=link and link["at"],
+                         note=need or ("你自己写的连接，Anima 不改动它" if state == "own" else "")))
+    taken = {a["name"] for a in apps}
+    for r in core.db.query("SELECT t.label,t.last_used_at,p.id,p.display_name AS name FROM app_tokens t JOIN principals p ON p.id=t.principal_id"
+                           " WHERE t.revoked_at IS NULL AND p.archived_at IS NULL AND substr(t.token_prefix,1,4)='anm_'"
+                           " AND t.id NOT IN (SELECT token_id FROM managed_connections WHERE token_id IS NOT NULL)"):
+        name = r["label"].split(" · ")[0].removesuffix(" 接入令牌")
+        if name not in taken:
+            apps.append(_app("token:" + name, name, "on", soul={"id": r["id"], "name": r["name"]}, seen=r["last_used_at"]))
+    order = ("fix", "wait", "now", "on", "new", "own", "off")
+    apps.sort(key=lambda a: a["last_at"] or "", reverse=True)
+    apps.sort(key=lambda a: order.index(a["state"]))
+    stats = core.vectors.stats()
+    return {"apps": apps, "models": {
+        "talk": _model(core, "chat", "extraction"),
+        "search": {**_model(core, "embedding"), "done": stats["embedded_memories"] + stats["embedded_chunks"],
+                   "total": stats["total_memories"] + stats["total_chunks"]}},
+        "paused": core.gateway.get_policy()["paused"]}

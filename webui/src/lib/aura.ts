@@ -1,4 +1,4 @@
-import type { Feelings } from "./feelings";
+import type { Feelings, Tint } from "./feelings";
 
 const families = {
   open: ["joy", "thanks", "warm", "repair", "relief", "kept", "boundary", "return"],
@@ -10,12 +10,17 @@ const families = {
 
 const hues = { open: 262, shelter: 198, fold: 235, low: 218, clear: 207, rest: 226, fixed: 240, off: 214, unsure: 215 };
 type Form = keyof typeof hues;
-type Reading = Pick<Feelings, "enabled" | "locked" | "inferred" | "current" | "strength">;
+type Reading = Pick<Feelings, "enabled" | "locked" | "inferred" | "current" | "strength" | "felt">;
+const tints: Record<Tint, { form: keyof typeof families; hue: number }> = {
+  warm: { form: "open", hue: 16 }, bright: { form: "open", hue: 36 }, soft: { form: "shelter", hue: 330 },
+  still: { form: "clear", hue: 178 }, cool: { form: "clear", hue: 208 }, low: { form: "low", hue: 249 }, fierce: { form: "fold", hue: 6 },
+};
 
 function formFor(f: Reading): Form {
   if (!f.enabled) return "off";
   if (f.locked) return "fixed";
   if (f.inferred) return "unsure";
+  if (f.felt) return tints[f.felt.tint]?.form ?? "clear";
   for (const form of Object.keys(families) as (keyof typeof families)[]) {
     if (families[form].includes(f.current)) return form;
   }
@@ -46,8 +51,8 @@ const moodHues: Record<string, number> = {
   挂念: 196, 心疼: 326, 动容: 234, 感慨: 288, 在意: 222,
   生气: 8, 烦躁: 8, 不满: 8, 平静: 178, 克制: 208, 体谅: 169,
 };
-export function moodHue(mood: string, fallback = 216) {
-  return Object.hasOwn(moodHues, mood) ? moodHues[mood] : fallback;
+export function moodHue(mood: string, fallback = 216, tint?: Tint) {
+  return Object.hasOwn(moodHues, mood) ? moodHues[mood] : tint && tints[tint]?.hue || fallback;
 }
 
 // Fire gets lighter toward the tip. Warm moods go from red to gold; cool ones
@@ -60,7 +65,7 @@ export function flameHues(hue: number) {
 /* Everything one flame needs, wherever it burns. */
 export function flameOf(f: Reading & Pick<Feelings, "mood" | "disposition">) {
   const aura = auraFor(f), gesture = gestureFor(f.disposition, aura);
-  const hue = f.enabled && !f.locked && !f.inferred ? moodHue(f.mood, aura.hue) : aura.hue;
+  const hue = f.enabled && !f.locked && !f.inferred ? moodHue(f.mood, aura.hue, f.felt?.tint) : aura.hue;
   const shift = flameHues(hue);
   return { aura, gesture, hue, colors: {
     "--soul-hue": hue, "--strength": aura.level, "--cycle": gesture.seconds + "s",

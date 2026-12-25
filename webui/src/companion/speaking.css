@@ -12,7 +12,7 @@
 .say-style textarea, .say-names input, .say .pair :is(input, textarea), .say .words input, .say-group input, .say .part > textarea, .trial input, .model-note textarea { background: var(--card); }
 .say-style { margin-bottom: 14px; }
 .say-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 10px; }
-.say-sub { margin: 20px 0 8px; font-size: 14.5px; font-weight: 600; }
+.say-sub { margin: 20px 0 8px; font-size: 14.5px; font-weight: 500; }
 .say-group { margin-top: 18px; }
 .say-scope { margin: 0; }
 
@@ -34,7 +34,7 @@
   display: grid; gap: 1px; padding: 10px 14px; text-align: left; border-radius: 12px; border: 1px dashed var(--input); color: var(--muted-foreground);
 }
 .tics button:hover { border-color: var(--primary); }
-.tics strong { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+.tics strong { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 500; }
 .tics strong b { min-width: 22px; padding: 0 6px; border-radius: 9px; font-size: 12px; line-height: 20px; text-align: center; background: var(--tag-orange); color: var(--tag-orange-fg); }
 .tics button > span { font: 400 13.5px/1.6 var(--font-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tics [aria-pressed=true] { border: 1px solid color-mix(in srgb, var(--primary) 34%, transparent); background: var(--card); color: var(--foreground); }
@@ -53,7 +53,7 @@
 .trial-lines button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .trial-talk { display: grid; gap: 12px; padding: 14px 0 4px; border-top: 1px solid var(--border); transition: opacity .2s; }
 .trial-talk[data-waiting-reply] { opacity: .5; }
-.trial-talk .said { justify-self: end; max-width: 88%; padding: 7px 14px; border-radius: 15px 15px 4px 15px; background: color-mix(in oklab, var(--cold) 24%, var(--card)); }
+.trial-talk .said { justify-self: end; max-width: 88%; padding: 7px 14px; border-radius: 14px; background: var(--secondary); }
 .trial-talk .told { font: 400 16.5px/1.85 var(--font-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 .trial-talk small { font-size: 12.5px; color: var(--faint); }
 .trial-do { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -64,7 +64,7 @@
 .model-note + .more { margin-top: 6px; }
 .more .model-note { padding: 10px 0; }
 .model-note label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: baseline; }
-.model-note strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.model-note strong { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .model-note small { font-size: 12.5px; color: var(--muted-foreground); }
 .model-note textarea { grid-column: 1 / -1; font-weight: 400; }
 .model-note > div:not([role]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -97,3 +97,11 @@
 .say .looks textarea { background: var(--card); }
 .say .chips + .inline-form { margin-top: 10px; }
 .say .chips + small { margin-top: 8px; }
+
+.say-own { margin-top: 9px; background: var(--card); }
+.say-heat { display: flex; align-items: center; gap: 12px; margin-top: 11px; font-size: 13px; color: var(--muted-foreground); }
+.say-heat input { flex: 1; max-width: 300px; }
+.say-heat b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--foreground); }
+.own-lines { margin-top: 10px; }
+.own-lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.own-lines ul + .inline-form { margin-top: 10px; }

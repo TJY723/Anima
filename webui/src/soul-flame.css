@@ -101,3 +101,14 @@
 @media (max-width: 360px) {
   .soul-now { padding-inline: 13px; }
     }
+/* The small flame, away from its landscape. */
+.flame-mark { --soul-light: hsl(var(--soul-hue) 70% 62%); }
+.flame-mark svg { display: block; width: 100%; overflow: visible; }
+.dark .flame-mark [data-spark] { fill: var(--ice); }
+
+.mood-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 6px; }
+.mood-fix > button:not([data-slot]) { min-height: 30px; font-size: 13px; color: var(--muted-foreground); }
+.mood-fix > button:not([data-slot]):hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+form.mood-fix { gap: 8px; margin-top: 12px; max-width: 560px; }
+form.mood-fix input { flex: 1 1 200px; background: var(--card); }
+form.mood-fix input:first-child { flex: 0 1 150px; }

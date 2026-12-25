@@ -226,6 +226,7 @@ class SoulIdentityPatch(BaseModel):
     core_values: list[Any] | None = None
     self_narrative: str | None = None
     will_autonomy: Literal["passive", "suggest", "proactive"] | None = None
+    will_note: str | None = Field(None, max_length=120)
 
 
 class SoulGoalCreate(BaseModel):
@@ -924,6 +925,10 @@ def create_app(
     def all_connections():
         return connections.overview(jr, bridge, harness, local=not (allow_remote or preview))
 
+    @app.get("/api/board")
+    def status_board():
+        return connections.board(jr, bridge, harness, local=not (allow_remote or preview))
+
     @app.patch("/api/astrbot/links/{token_id}")
     def change_astrbot(token_id: str, body: DeliverIn):
         if preview:
@@ -1529,6 +1534,11 @@ def create_app(
             reason=body.reason,
         )
 
+    @app.delete("/api/souls/{sid}/moods/{event}")
+    def forget_soul_mood(sid: str, event: str):
+        jr.moods.forget(sid, event)
+        return {"forgotten": event}
+
     @app.post("/api/souls/{sid}/affect/{hid}/revert")
     def revert_soul_affect(sid: str, hid: str):
         return jr.souls.revert_affect(sid, hid)
@@ -1793,6 +1803,7 @@ def create_app(
             core_values=body.core_values,
             self_narrative=body.self_narrative,
             will_autonomy=body.will_autonomy,
+            will_note=body.will_note,
         )
 
     @app.get("/api/souls/{sid}/goals")
@@ -1819,7 +1830,10 @@ def create_app(
 
     @app.post("/api/souls/{sid}/simulate")
     async def simulate_soul(sid: str, body: SoulSimulateRequest):
-        return await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+        said = await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+        if worker and said["saved"]:
+            worker.wake()
+        return said
 
     @app.post("/api/souls/{sid}/simulate/stream")
     async def simulate_soul_live(sid: str, body: SoulSimulateRequest):
@@ -1832,7 +1846,10 @@ def create_app(
             if body.turn:
                 jr.running.begin(sid, body.turn, live)
             try:
-                return jr.simulate_soul_turn(sid, **_turn(body), live=live)
+                said = jr.simulate_soul_turn(sid, **_turn(body), live=live)
+                if worker and said["saved"]:
+                    worker.wake()
+                return said
             finally:
                 if body.turn:
                     jr.running.end(sid, body.turn, live)

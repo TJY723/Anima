@@ -83,15 +83,24 @@ function Identity({ soul, path, busy, change }: Companion) {
 function Goals({ soul, path, busy, change }: Companion) {
   const [draft, edit] = useState<{ kind: SoulGoal["kind"]; title: string; detail: string }>();
   const goals = soul.will.goals;
-  const style = soul.will.autonomy ?? "suggest";
+  const style = soul.will.autonomy ?? "suggest", note = soul.will.note ?? "";
+  const [own, write] = useState<string>();
+  const writing = own !== undefined || !!note;
   return <Block title="目标与主动习惯" action={!draft &&
     <Button size="sm" variant="ghost" onClick={() => edit({ kind: "goal", title: "", detail: "" })}><Plus/>新目标</Button>}>
     <div className="choices thirds" role="group" aria-label="主动程度">
-      {(Object.keys(autonomy) as (keyof typeof autonomy)[]).map(k => <button key={k} aria-pressed={style === k} disabled={busy}
-        onClick={() => void change(() => api.patch<SoulProfile>(path + "/identity", { will_autonomy: k }), "已更新主动习惯")}>
+      {(Object.keys(autonomy) as (keyof typeof autonomy)[]).map(k => <button key={k} aria-pressed={!writing && style === k} disabled={busy}
+        onClick={() => { write(undefined); void change(() => api.patch<SoulProfile>(path + "/identity", { will_autonomy: k, will_note: "" }), "已更新主动习惯"); }}>
         <strong>{autonomy[k][0]}</strong><span>{autonomy[k][1]}</span>
       </button>)}
     </div>
+    {writing ? <form className="inline-form own-words" onSubmit={async e => {
+      e.preventDefault();
+      if (await change(() => api.patch<SoulProfile>(path + "/identity", { will_note: (own ?? note).trim() }), "已更新主动习惯")) write(undefined);
+    }}>
+      <Input autoFocus={own !== undefined} aria-label="什么时候主动提起" maxLength={120} value={own ?? note} placeholder="例如，我连着两天没提毕设，就问一句" onChange={e => write(e.target.value)}/>
+      {own !== undefined && own.trim() !== note && <Button disabled={busy}>保存</Button>}
+    </form> : <button type="button" className="text-link" onClick={() => write("")}>都不合适，自己写</button>}
     {draft && <form className="panel-form" onSubmit={async e => {
       e.preventDefault();
       if (await change(() => api.post<SoulGoal>(path + "/goals", { ...draft, title: draft.title.trim(), detail: draft.detail.trim() }), "已添加")) edit(undefined);
@@ -151,10 +160,8 @@ function Feelings({ soul, path, busy, change, open }: Companion & { open: boolea
       }), "已更新「" + soul.name + "」的心情")) edit(false);
     }}>
       <label className="field">心情
-        <Select value={form.mood} onValueChange={mood => setForm({ ...form, mood })}>
-          <SelectTrigger className="w-full bg-card"><SelectValue/></SelectTrigger>
-          <SelectContent>{[...new Set([form.mood, ...MOOD_PRESETS])].map(m => <SelectItem key={m} value={m}>{moodLabel(m)}</SelectItem>)}</SelectContent>
-        </Select>
+        <Input className="bg-card" required maxLength={24} list="mood-words" value={form.mood} placeholder="用你自己的词，例如 哭笑不得" onChange={e => setForm({ ...form, mood: e.target.value })}/>
+        <datalist id="mood-words">{MOOD_PRESETS.map(m => <option key={m} value={m}/>)}</datalist>
       </label>
       {levels.map(([key, label]) => <label className="field" key={key}><span>{label}<b>{form[key]}%</b></span>
         <input type="range" min={0} max={100} value={form[key]} onChange={e => setForm({ ...form, [key]: +e.target.value })}/>

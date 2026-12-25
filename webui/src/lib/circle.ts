@@ -1,5 +1,5 @@
 export type Weight = "nod" | "known" | "dear";
-export type CirclePerson = { id: string; name: string; weight: Weight; chosen: boolean; intro: string; days: number; last_at: string | null; notes: number; latest: string };
+export type CirclePerson = { id: string; name: string; weight: Weight; chosen: boolean; intro: string; how: string; days: number; last_at: string | null; notes: number; latest: string };
 export type PersonNote = { id: string; text: string; origin: "you" | "heard"; updated_at: string; source: { event_id: string; session_id: string } | null };
 export type CircleCard = Omit<CirclePerson, "notes" | "latest"> & {
   revision: number; listen: boolean; stale: boolean; unread: number; notes: PersonNote[];

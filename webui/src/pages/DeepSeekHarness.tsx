@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, Copy, Download, Eye, EyeOff, LockKeyhole, Plug, RefreshCw, Unplug } from "lucide-react";
 import { toast } from "sonner";
@@ -160,7 +161,7 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
     void refresh();
   }
   async function revoke(link: DshLink) {
-    if (!window.confirm("撤销「" + link.label + "」对「" + link.soul_name + "」的授权？已有记忆会保留。")) return;
+    if (!await ask({ title: "撤销「" + link.label + "」对「" + link.soul_name + "」的授权？", note: "已有记忆会保留。", yes: "撤销", danger: true })) return;
     if (await act.run(async () => { await api.del("/tokens/" + link.token_id); return true; })) {
       if (focus === link.token_id) { setFocus(""); setPair(undefined); }
       await refresh();

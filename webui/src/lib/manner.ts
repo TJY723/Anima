@@ -6,6 +6,7 @@ export type Manner = {
   emoji: "auto" | "none" | "some" | "many"; actions: "auto" | "none" | "some"; marks: Mark[];
   phrases: string[]; phrase_rate: "rare" | "some" | "often"; avoid: string[]; plain: string[]; mend: "off" | "local" | "model";
   examples: Example[]; in_group: string; prompt: string;
+  length_own: string; emoji_own: string; actions_own: string; heat_own: number | null; marks_own: string[];
 };
 export type Tone = "auto" | "gentle" | "frank" | "calm" | "playful";
 export type Initiative = "auto" | "listen" | "idea" | "opinion";
@@ -19,7 +20,7 @@ export type Heard = { replies: number; tics: { key: string; count: number }[]; o
 export type Spoken = { tidied: boolean; rewritten: boolean; left: string[] };
 
 /* Everything this page edits, wherever it is stored. */
-export type Draft = { manner: Manner; address: string; style: string; tone: Tone; initiative: Initiative };
+export type Draft = { manner: Manner; address: string; style: string; tone: Tone; initiative: Initiative; tone_own: string; initiative_own: string };
 
 type Choices<K extends string> = [K, string][];
 export const TONES: Choices<Tone> = [["auto", "随情境"], ["gentle", "温和"], ["frank", "坦率"], ["calm", "沉静"], ["playful", "轻松"]];
@@ -38,7 +39,7 @@ export const MENDS: [Manner["mend"], string, string][] = [
 ];
 
 export const PHRASE_MAX = 24;
-export const LIMITS = { phrases: 12, avoid: 40, examples: 6 } as const;
+export const LIMITS = { phrases: 12, avoid: 40, examples: 6, marks: 6 } as const;
 
 /* Several can be written at once. What is already there, too long or over the limit is left out. */
 export function addWords(have: string[], text: string, max: number, other: string[] = []): { next: string[]; note: string } {
@@ -58,8 +59,8 @@ export const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify
 export const toggled = <T,>(list: T[], item: T) => list.includes(item) ? list.filter(x => x !== item) : [...list, item];
 
 /* One line for the home page and the card of a companion. */
-export function mannerLine(m: Pick<Manner, "length" | "self_name" | "phrases" | "avoid">): string {
-  const length = { auto: "", short: "话不多，一两句", medium: "三五句说清楚", long: "愿意多说一些" }[m.length];
+export function mannerLine(m: Pick<Manner, "length" | "self_name" | "phrases" | "avoid"> & { length_own?: string }): string {
+  const length = m.length_own || { auto: "", short: "话不多，一两句", medium: "三五句说清楚", long: "愿意多说一些" }[m.length];
   return [length, m.self_name && "自称「" + m.self_name + "」", m.phrases.length > 0 && "常说" + m.phrases.slice(0, 3).map(p => "「" + p + "」").join("")]
     .filter(Boolean).join("，");
 }

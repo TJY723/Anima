@@ -21,7 +21,7 @@
 .memoirs .archive-reader > article { padding: 32px clamp(24px, 4vw, 52px) 44px; font-size: 16px; }
 .memoirs article > * { max-width: 62ch; margin-inline: auto; }
 .writer-heading { padding-bottom: 22px; }
-.writer-heading h2 { margin: 0 0 8px; font: 640 clamp(23px, 2vw, 28px)/1.4 var(--font-sans); }
+.writer-heading h2 { margin: 0 0 8px; font: 500 clamp(23px, 2vw, 28px)/1.4 var(--font-sans); }
 .writer-meta, .writer-meta span, .writer-row, .writer-switch, .writer-credit {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
 }
@@ -41,7 +41,7 @@
 .writer-row button { min-height: 34px; border-radius: 6px; padding: 4px 9px; }
 .writer-row button:hover, .writer-row button[aria-pressed=true] { background: var(--wash); color: var(--primary); }
 .writer-switch { gap: 2px; margin-right: auto; }
-.writer-switch button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
+.writer-switch button[aria-pressed=true] { background: var(--selection); font-weight: 500; }
 .writer-open { border: 1px solid var(--border); }
 .writer-row .writer-open[data-primary=true] {
   margin-left: auto; background: var(--fill); color: var(--fill-foreground); padding-inline: 13px;
@@ -66,7 +66,7 @@
 .memoirs article[data-flow=true] :is(.memoir-passage, .writer-paragraph) button { display: none; }
 .writer-credit { margin-top: 5px; font-size: 12px; }
 .writer-meanings { padding: 15px 18px; background: var(--paper); border-radius: 6px; margin-block: 22px; }
-.writer-meanings h3 { margin: 0 0 6px; font-weight: 600; }
+.writer-meanings h3 { margin: 0 0 6px; font-weight: 500; }
 .writer-meanings button { width: 100%; justify-content: space-between; font-size: 14px; line-height: 1.8; text-align: left; min-height: 40px; }
 .writer-meanings button span:last-child { flex: none; color: var(--primary); font-size: 12px; }
 
@@ -90,7 +90,7 @@
 }
 .memoir-original blockquote { font-size: 15px; margin-top: 4px; }
 .memoir-edit { display: grid; gap: 12px; }
-.memoir-edit h3 { font-weight: 600; margin-top: 3px; }
+.memoir-edit h3 { font-weight: 500; margin-top: 3px; }
 .memoir-edit label, .writer-target { display: grid; gap: 6px; font-size: 13px; color: var(--muted-foreground); }
 .memoir-edit :is(input, textarea), .writer-target [data-slot=select-trigger] {
   color: var(--foreground); border: 1px solid var(--input); background: var(--card);
@@ -113,7 +113,7 @@
   scrollbar-color: var(--input) transparent;
 }
 .writer-preview section + section { margin-top: 17px; }
-.writer-preview h4 { margin-bottom: 8px; font-weight: 600; }
+.writer-preview h4 { margin-bottom: 8px; font-weight: 500; }
 .writer-voice, .writer-term { padding: 12px 14px; background: var(--background); border-radius: 6px; }
 .writer-voice > div { display: grid; grid-template-columns: 4.5em 1fr; gap: 12px; }
 .writer-voice > div + div, .writer-term + .writer-term { margin-top: 9px; }
@@ -123,7 +123,7 @@
 .writer-tags span, .writer-term strong { color: var(--primary); background: var(--accent); padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 560; }
 .writer-term p, .writer-record p { margin-top: 5px; }
 .writer-record + .writer-record { margin-top: 14px; }
-.writer-record small span { color: var(--primary); font-weight: 600; }
+.writer-record small span { color: var(--primary); font-weight: 500; }
 @media (max-width: 760px) {
   .memoirs .archive-reader > article { padding: 10px 19px 28px; }
   .writer-heading { padding-bottom: 19px; }

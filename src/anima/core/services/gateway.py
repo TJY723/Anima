@@ -75,10 +75,12 @@ PROVIDER_PRESETS: list[dict[str, str]] = [
 ]
 _NOT_FOR_TALK = re.compile(r"embed|bge|rerank|tts|asr|speech|voice|audio|whisper|image|draw|video|ocr|moderation|cogview|cosy|imagen|veo|lyria",
                            re.I)
+_FOR_SEARCH = re.compile(r"embed|bge-(?!rerank)", re.I)
 _LIGHT = re.compile(r"flash|lite|mini|small|luna|turbo|air", re.I)
 
 DEFAULT_DREAMING_POLICY: dict[str, Any] = {
     "auto_extract": True,
+    "read_moods": True,              # let a companion read the last lines and say how it feels
     "quiet_mode": True,              # auto-admit reasonable memories quietly; only ask user on conflicts
     "paused": False,
     "daily_token_budget": 200_000,   # 0 means unlimited
@@ -493,6 +495,8 @@ class ModelGateway:
         cur = self.get_policy()
         if "auto_extract" in changes:
             cur["auto_extract"] = bool(changes["auto_extract"])
+        if "read_moods" in changes:
+            cur["read_moods"] = bool(changes["read_moods"])
         if "quiet_mode" in changes:
             cur["quiet_mode"] = bool(changes["quiet_mode"])
         if "paused" in changes:
@@ -664,10 +668,17 @@ class ModelGateway:
         key, wanted = api_key.strip(), model.strip()
         _check_destination(base, key)
         t0 = time.perf_counter()
+        search = bool(_FOR_SEARCH.search(wanted))
         try:
             with self._client() as client:
                 listed = self._listed(client, kind, base, key)
-                if kind == "ollama":
+                if search:  # A model for finding things cannot greet back, so it is tried at its own job.
+                    chosen = wanted
+                    if kind == "ollama":
+                        self._embed_ollama(client, base, wanted, ["你好"])
+                    else:
+                        self._embed_openai(client, base, key, wanted, ["你好"])
+                elif kind == "ollama":
                     chosen = pick_model(listed, wanted)
                     if not chosen:
                         raise ModelGatewayError("Ollama 已经打开，但里面还没有能对话的模型。先下载一个，再来验证")
@@ -690,9 +701,11 @@ class ModelGateway:
         ms = int((time.perf_counter() - t0) * 1000)
         with self.db.tx():
             provider = self.create_provider(name, kind, base, api_key=key)
-            if use:
+            if search and not self.get_role("embedding"):
+                self.set_role("embedding", provider["id"], chosen)
+            elif use and not search:
                 self.set_role("extraction", provider["id"], chosen)
-        return {"provider": provider, "model": chosen, "models": listed[:80], "latency_ms": ms}
+        return {"provider": provider, "model": chosen, "models": listed[:80], "latency_ms": ms, "search": search}
 
     @staticmethod
     def _listed(client: httpx.Client, kind: ProviderKind, base: str, key: str) -> list[str]:

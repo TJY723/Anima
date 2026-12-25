@@ -69,6 +69,21 @@ def test_a_working_key_is_tried_before_it_is_kept(tmp_path):
         assert sent[1][1] == "Bearer k1" and sent[1][2]["messages"] == [{"role": "user", "content": "你好"}]
 
 
+def test_a_model_for_finding_things_is_tried_at_its_own_job(tmp_path):
+    sent = []
+
+    def answer(req):
+        sent.append(req.url.path)
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "BAAI/bge-m3"}]})
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+
+    with library(tmp_path, answer) as a:
+        made = a.gateway.connect("服务", "openai_compatible", "https://mock.invalid/v1", api_key="k", model="BAAI/bge-m3")
+        assert made["search"] and sent == ["/v1/models", "/v1/embeddings"]
+        assert a.gateway.get_role("embedding")["model"] == "BAAI/bge-m3" and a.gateway.get_role("extraction") is None
+
+
 @pytest.mark.parametrize("status,said", [(401, "密钥不对"), (402, "余额不足"), (429, "429"), (500, "500")])
 def test_a_service_that_refuses_leaves_nothing_behind(tmp_path, status, said):
     def answer(req):

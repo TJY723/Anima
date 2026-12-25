@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Block } from "../bits";
 import { Portrait } from "../components/Portrait";
 import { Days } from "../companion/Days";
-import { Engraved, Facts, Places } from "../companion/Rail";
+import { StatusBoard } from "../companion/Board";
+import { MoodFix } from "../companion/MoodFix";
+import { Engraved, Facts } from "../companion/Rail";
 import { Knock, OwnTime } from "../companion/OwnTime";
 import { Remember } from "../companion/Remember";
 import { TimeAxis } from "../companion/TimeAxis";
@@ -78,7 +80,7 @@ function Decision({ data, path }: { data: Relationship; path: string }) {
 
 type Props = {
   data: Relationship; path: string; busy: boolean; children: ReactNode;
-  journal: (moment?: string) => void; edit: () => void; speak: () => void; inspect: () => void;
+  journal: (moment?: string) => void; edit: () => void; speak: () => void; inspect: () => void; changed: () => void;
 };
 
 /* Everything about one companion that is not the mood itself: shared time, and what matters around it. */
@@ -89,7 +91,6 @@ export function SharedTime({ soul, at: { home, refresh, keeping, keep }, childre
       <Engraved soul={soul} add={() => keep(true)}/>
       <Days soul={soul} home={home} refresh={refresh}/>
       {children}
-      <Places soul={soul} home={home}/>
     </aside>
     {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => void refresh()}/>}
   </div>;
@@ -123,7 +124,7 @@ export function Greeting({ soul, at, children }: { soul: SoulProfile; at: HomeSt
   </>;
 }
 
-export function SoulHome({ data, path, journal, edit, speak, inspect, busy, children }: Props) {
+export function SoulHome({ data, path, journal, edit, speak, inspect, changed, busy, children }: Props) {
   const f = data.feelings;
   const live = f.enabled && !f.locked;
   const { aura, gesture, hue, colors } = flameOf(f);
@@ -140,10 +141,10 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
   const voice = data.voice;
   const manner = useManner(profile?.id);
   const phrases = manner?.phrases ?? voice.phrases, avoid = manner?.avoid ?? voice.avoid;
-  const [length, selfName] = manner ? [{ auto: "", short: "话不多", medium: "三五句说清楚", long: "愿意多说一些" }[manner.length], manner.self_name] : ["", ""];
+  const [length, selfName] = manner ? [manner.length_own || { auto: "", short: "话不多", medium: "三五句说清楚", long: "愿意多说一些" }[manner.length], manner.self_name] : ["", ""];
   const style = voice.tone === "auto" && f.setting === "auto" && typeof persona?.speaking_style === "string"
     ? persona.speaking_style.trim() : "";
-  const initiative = { auto: "", listen: "多听一会", idea: "主动分享灵感", opinion: "独立判断" }[voice.initiative];
+  const initiative = voice.initiative_own || { auto: "", listen: "多听一会", idea: "主动分享灵感", opinion: "独立判断" }[voice.initiative];
   const speaking = {
     gentle: "说话温和，给你留出思考的时间。", frank: "有自己的判断，愿意直说理由。",
     calm: "话不多，愿意听你慢慢讲。", playful: "语气轻快，合适时会开个小玩笑。",
@@ -163,7 +164,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
     { key: "attitude", label: "态度", action: "修改态度", edit, body: <>{attitude || "已隐藏"}{data.manual.attitude !== null && <small>手动固定</small>}</> },
     ...(impression ? [{ key: "impression", label: "印象", action: "修正印象", edit, body: impression }] : []),
     { key: "voice", label: "说话", action: "调整说话方式", edit: speak, body: <>
-      {dispositions[f.disposition]}{initiative && "，" + initiative}
+      {voice.tone_own || dispositions[f.disposition]}{initiative && "，" + initiative}
       {length && "，" + length}{selfName && "，自称「" + selfName + "」"}{phrases.length > 0 ? <>，常说{phrases.slice(0, 3).map(p => "「" + p + "」").join("")}</>
         : !initiative && "。" + (style && style.length <= 40 ? style : speaking)}</> },
   ];
@@ -182,14 +183,15 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
             {(lead || f.reason || f.current) && <p>{lead || summary}</p>}
             {others.slice(0, 1).map(line => <p className="soul-other" key={line}>{line}</p>)}
           </div>
+          {profile && live && <MoodFix soul={profile} feelings={f} changed={changed}/>}
           {arc.length >= 2 && <ol className="soul-arc" aria-label="近期心情变化">
             {arc.map((pt, idx) => {
               const now = idx === arc.length - 1;
               const source = arcSource(f, pt);
               const label = moodLabel(pt.mood);
-              const hint = source ? fmtTime(source.at) + " · " + source.label : "查看相处记录";
+              const hint = pt.why && pt.at ? fmtTime(pt.at) + " · " + pt.why : source ? fmtTime(source.at) + " · " + source.label : "查看相处记录";
               return <li key={idx} aria-current={now ? "step" : undefined}
-                style={{ "--step-hue": now ? hue : moodHue(pt.mood) } as CSSProperties}>
+                style={{ "--step-hue": now ? hue : moodHue(pt.mood, undefined, pt.tint) } as CSSProperties}>
                 <button type="button" title={hint} aria-label={(now ? "当前" : "此前") + label + "，" + hint}
                   onClick={() => journal(source?.id)}>{label}</button>
               </li>;
@@ -205,6 +207,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
       {profile && <Knock soul={profile} at={home}/>}
     </section>
+    {profile && <StatusBoard soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>
       <OwnTime soul={profile} at={home}/>
       <Block tile="rose" title="TA 眼中的你" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>

@@ -13,7 +13,7 @@
   display: flex; align-items: center;
 }
 .anima-start > header { height: clamp(60px, 9vh, 88px); justify-content: space-between; margin: auto; max-width: 1420px; }
-.anima-start > header > span { font: 600 27px var(--font-serif); gap: 7px; }
+.anima-start > header > span { font: 500 27px var(--font-serif); gap: 7px; }
 .anima-start > header img { width: 35px; }
 .anima-start > header > div { gap: 20px; }
 .anima-start button:not(:where([data-slot], .dsh-panel *)) { gap: 5px; color: var(--primary); font-size: 13px; font-weight: 550; transition: background .2s, color .2s, box-shadow .2s; }
@@ -30,7 +30,7 @@
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   font: 500 12px var(--font-sans); border: 1px solid var(--line); color: var(--muted-foreground);
 }
-.start-steps li[aria-current], .start-steps li[data-past="true"] { color: var(--primary); font-weight: 650; }
+.start-steps li[aria-current], .start-steps li[data-past="true"] { color: var(--primary); font-weight: 500; }
 .start-steps li[aria-current] span { background: var(--fill); color: var(--fill-foreground); box-shadow: 0 0 0 5px var(--lift); }
 .start-steps li[data-past="true"] span { background: var(--lift); color: var(--lilac); }
 .start-steps li[data-past="true"]::after { background: var(--lilac); }
@@ -42,18 +42,16 @@
 .start-panel.is-wide { display: block; max-width: 840px; }
 .start-art {
   position: relative; display: grid; place-items: center;
-  background: var(--well); isolation: isolate;
+  overflow: hidden; border-right: 1px solid var(--border); isolation: isolate;
 }
-.start-art::before { content: ""; position: absolute; inset: 0; background: url("/first-light.svg") center / cover no-repeat; z-index: -1; }
-.start-symbol { position: absolute; width: 41%; left: 29.5%; top: 39.8%; transform: translateY(-50%); }
-.start-symbol img { width: 100%; filter: drop-shadow(0 6px 10px #3046b93d); }
-.start-motto { color: white; position: absolute; bottom: 9%; font: 17px var(--reading); letter-spacing: .24em; text-shadow: 0 1px 6px #132762; }
+.start-symbol { position: absolute; width: 74%; left: 13%; top: 43%; transform: translateY(-50%); }
+.start-motto { color: var(--foreground); position: absolute; bottom: 9%; font: 17px var(--reading); letter-spacing: .24em; }
 .start-body { padding: clamp(32px, 4.5vw, 62px); min-width: 0; align-self: center; overflow-wrap: anywhere; }
-.start-counter { gap: 12px; font: 600 11px var(--font-sans); letter-spacing: .19em; color: var(--lilac); }
+.start-counter { gap: 12px; font: 500 11px var(--font-sans); letter-spacing: .19em; color: var(--lilac); }
 .start-counter i { width: 34px; height: 1px; background: currentColor; opacity: .58; }
-.start-body > h1 { font-size: clamp(26px, 2.45vw, 34px); font-weight: 630; line-height: 1.28; margin: 15px 0 12px; letter-spacing: .005em; }
+.start-body > h1 { font-size: clamp(26px, 2.45vw, 34px); font-weight: 500; line-height: 1.28; margin: 15px 0 12px; letter-spacing: .005em; }
 .start-body > p:first-of-type { font-size: 15px; color: var(--muted-foreground); line-height: 1.85; margin-bottom: 28px; }
-.start-field { display: grid; gap: 10px; font-weight: 600; }
+.start-field { display: grid; gap: 10px; font-weight: 500; }
 .start-field input, .start-field textarea {
   display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--background);
   padding: 13px 16px; color: var(--ink); font: 450 15px/1.6 var(--font-sans); resize: vertical;
@@ -109,7 +107,7 @@
 .memory-meter progress::-webkit-progress-value { background: var(--primary); }
 .memory-meter dl { display: flex; margin: 15px 0; }
 .memory-meter dl div { flex: 1; }
-.memory-meter dd { color: var(--foreground); font-size: 21px; font-weight: 600; }
+.memory-meter dd { color: var(--foreground); font-size: 21px; font-weight: 500; }
 .memory-meter button { color: var(--primary); display: inline-flex; align-items: center; gap: 3px; }
 .anima-start .import-review button[data-variant="default"] { color: var(--primary-foreground); }
 .start-phrases button[aria-pressed="true"] { outline: 1px solid var(--primary); }
@@ -136,9 +134,8 @@
 @media (max-width: 800px) {
   .anima-start { padding-inline: 4vw; }
   .start-panel { display: block; max-width: 590px; min-height: 0; border-radius: 10px; }
-  .start-art { height: 135px; }
-  .start-art::before { background-size: cover; background-position: 50% 37%; }
-  .start-symbol { top: 50%; width: 87px; left: calc(50% - 43.5px); transform: translateY(-50%); }
+  .start-art { height: 135px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .start-symbol { top: 50%; width: 150px; left: calc(50% - 75px); transform: translateY(-50%); }
   .start-motto { display: none; }
   .start-body { padding: 26px; }
   .start-body > h1 { margin: 8px 0; }
@@ -153,7 +150,7 @@
   .start-steps li:not(:last-child)::after { position: absolute; left: calc(50% + 21px); right: calc(-50% + 21px); top: 13px; margin: 0; }
   .start-body { padding: 23px 19px; }
   .start-art { height: 104px; }
-  .start-symbol { width: 72px; left: calc(50% - 36px); }
+  .start-symbol { width: 124px; left: calc(50% - 62px); }
   .anima-start > header > span { font-size: 23px; }
   .anima-start > header > div { gap: 10px; }
 }
@@ -163,7 +160,7 @@
 }
 
 .start-space { margin-top: 20px; }
-.start-space h2 { margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+.start-space h2 { margin-bottom: 8px; font-size: 15px; font-weight: 500; }
 .anima-start .spaces { gap: 8px; }
 .anima-start .spaces > button:not([data-slot]) { display: grid; gap: 0; color: var(--ink); }
 .anima-start .spaces small { font-size: 12.5px; line-height: 1.55; }

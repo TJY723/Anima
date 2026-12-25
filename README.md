@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，一起经历的时光，铭刻的事">
+  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，各个应用和模型的连接状态，一起经历的时光，铭刻的事">
 </picture>
 
 <div align="center"><sub>截图里的伙伴和故事都是虚构的。你安装后从空白开始。</sub></div>

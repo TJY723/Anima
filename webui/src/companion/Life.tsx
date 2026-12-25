@@ -1,15 +1,35 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, type SoulProfile } from "../api";
 import { Block, ErrorNote, Loading, useAction } from "../bits";
-import { costWords, quietWords, rulesOf, sentWords, TOPICS, type Life, type Rules, type Topic } from "../lib/life";
+import { askWhen, costWords, DAYS, quietWords, rulesOf, sentWords, TOPICS, type Ask, type Life, type Rules, type Topic } from "../lib/life";
 import { zone } from "../lib/time";
 import { useApp } from "../store";
 import "./life.css";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+/* Beyond the four ready-made reasons: anything you want to be asked about, on the days you say. */
+function Asks({ asks, busy, save }: { asks: Ask[]; busy: boolean; save: (next: Ask[]) => Promise<unknown> }) {
+  const [draft, edit] = useState<Omit<Ask, "id">>();
+  return <div className="care-asks">
+    <h3>你自己定的</h3>
+    {asks.length > 0 && <ul>{asks.map(a => <li key={a.id}><span>{a.text}<small>{askWhen(a)}</small></span>
+      <button type="button" className="quiet-icon" aria-label={"不再提「" + a.text + "」"} disabled={busy} onClick={() => void save(asks.filter(x => x.id !== a.id))}><X/></button></li>)}</ul>}
+    {draft ? <form onSubmit={e => { e.preventDefault();
+      if (draft.text.trim()) void save([...asks, { ...draft, text: draft.text.trim(), id: Date.now().toString(36) }]).then(() => edit(undefined)); }}>
+      <Input autoFocus aria-label="想让 TA 问起的事" maxLength={60} value={draft.text} placeholder="例如，问我今天练琴了没" onChange={e => edit({ ...draft, text: e.target.value })}/>
+      <div className="chips days" role="group" aria-label="星期几">{DAYS.map((d, i) => <button key={d} type="button" aria-label={"周" + d} aria-pressed={draft.days.includes(i)}
+        onClick={() => edit({ ...draft, days: draft.days.includes(i) ? draft.days.filter(x => x !== i) : [...draft.days, i].sort() })}>{d}</button>)}</div>
+      <div className="ask-end"><select aria-label="几点以后" value={draft.hour} onChange={e => edit({ ...draft, hour: +e.target.value })}>
+        {HOURS.map(h => <option key={h} value={h}>{h} 点后</option>)}</select><small>{draft.days.length ? "" : "不选星期就是每天"}</small>
+        <Button type="button" size="sm" variant="ghost" onClick={() => edit(undefined)}>取消</Button><Button size="sm" disabled={busy || !draft.text.trim()}>加上</Button></div>
+    </form> : asks.length < 8 && <button type="button" className="text-link" onClick={() => edit({ text: "", days: [], hour: 20 })}><Plus/>加一件想让 TA 问起的事</button>}
+  </div>;
+}
 
 /* Three switches. The model named here is the one being approved, and nothing else may write. */
 export function LifeSettings({ soul }: { soul: SoulProfile }) {
@@ -54,6 +74,7 @@ export function LifeSettings({ soul }: { soul: SoulProfile }) {
       <h3>每周最多</h3><div className="chips">{[1, 2, 3, 5].map(n =>
         <button key={n} type="button" aria-pressed={life.weekly === n} disabled={act.busy} onClick={() => void save({ weekly: n })}>{n} 次</button>)}</div>
       <h3>可以提起</h3><div className="chips">{(Object.keys(TOPICS) as Topic[]).map(topic)}</div>
+      <Asks asks={life.asks ?? []} busy={act.busy} save={asks => save({ asks })}/>
       <h3>不打扰的时段</h3><div className="quiet-hours">{hour("quiet_from", "从几点开始不打扰")}<span>到</span>{hour("quiet_to", "几点以后可以打扰")}
         {life.quiet_from === life.quiet_to && <small>{quietWords(life.quiet_from, life.quiet_to)}</small>}</div>
     </div>}

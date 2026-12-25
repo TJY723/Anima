@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Download, ExternalLink, Eye, EyeOff, Link2, LockKeyhole, Plus, RefreshCw, Unplug } from "lucide-react";
 import { toast } from "sonner";
@@ -169,7 +170,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   }
 
   async function revoke(link: BotLink) {
-    if (!window.confirm("撤销「" + link.soul_name + " · " + link.adapter_id + "」的连接？这台机器人将无法继续使用该授权。已保存的记忆会保留。")) return;
+    if (!await ask({ title: "撤销「" + link.soul_name + " · " + link.adapter_id + "」的连接？", note: "这台机器人将无法继续使用该授权。已保存的记忆会保留。", yes: "撤销", danger: true })) return;
     if (await act.run(() => api.del("/tokens/" + link.token_id))) {
       await refresh();
       toast("已撤销。请从插件配置移除对应的一行。");

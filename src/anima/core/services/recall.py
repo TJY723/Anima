@@ -572,7 +572,7 @@ class RecallService:
             active_goals = [g for g in (will.get("goals") or []) if g.get("status") == "active"]
             if active_goals:
                 autonomy_zh = {"passive": "仅回应提及（被动）", "suggest": "适时温和建议", "proactive": "主动推进与提醒"}.get(autonomy, autonomy)
-                wlines = [f"自主意愿档位：{autonomy_zh}"]
+                wlines = [f"什么时候主动提起：{will['note']}" if will.get("note") else f"自主意愿档位：{autonomy_zh}"]
                 for g in active_goals[:5 if is_deep else 3]:
                     wlines.append(f"- [{g.get('kind', 'goal')}] {g['title']}" + (f"（{g['detail']}）" if is_deep and g.get("detail") else ""))
                 push("will_goals", "长期目标与主动意图（Will）", "\n".join(wlines), len(active_goals))

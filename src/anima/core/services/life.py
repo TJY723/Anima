@@ -12,7 +12,7 @@ import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import AnimaError, Conflict, NotFound, PolicyViolation
@@ -24,11 +24,36 @@ from anima.core.services.gateway import ModelGateway
 from anima.core.services.journal import Journal, WriteIn
 from anima.core.services.pen import Here, Pen, moment
 from anima.core.services.story_writer import StoryWriter
+from anima.core.services.storytelling import permitted
 from anima.core.services.world import clip
 
 log = logging.getLogger("anima.life")
 RETRY = timedelta(minutes=30)
 TRIES = 6  # Calls a day for one companion, failures included. Three are enough on an ordinary day.
+
+
+class Ask(BaseModel):
+    """Something the owner wants to be asked about, such as practising on Wednesdays."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[0-9A-Za-z_-]{1,24}$")
+    text: str = Field(min_length=1, max_length=60)
+    days: list[int] = Field(default_factory=list, max_length=7)
+    hour: int = Field(default=9, ge=0, le=23)
+
+    @field_validator("text")
+    @classmethod
+    def plain(cls, value: str) -> str:
+        if "\n" in value or not permitted(value):
+            raise ValueError("只写一行，也不要包含密码、密钥这类内容")
+        return value
+
+    @field_validator("days")
+    @classmethod
+    def real(cls, value: list[int]) -> list[int]:
+        if any(not 0 <= d <= 6 for d in value):
+            raise ValueError("星期几写错了")
+        return sorted(set(value))
 
 
 class LifeIn(BaseModel):
@@ -40,6 +65,7 @@ class LifeIn(BaseModel):
     quiet_from: int = Field(default=22, ge=0, le=23)
     quiet_to: int = Field(default=8, ge=0, le=23)
     topics: list[Topic] = Field(default_factory=lambda: list(TOPICS), max_length=len(TOPICS))
+    asks: list[Ask] | None = Field(default=None, max_length=8)  # Left out by older pages, which must not clear them.
     model: str = Field(default="", max_length=40)
 
 
@@ -61,10 +87,10 @@ class LifeService:
         row = self.db.query_one("SELECT * FROM soul_life WHERE soul_id=?", (soul,))
         if not row:
             return {"day": False, "journal": False, "care": False, "weekly": 2, "quiet_from": 22, "quiet_to": 8,
-                    "topics": list(TOPICS), "tz": None, "target": None, "since": None, "notice": ""}
+                    "topics": list(TOPICS), "asks": [], "tz": None, "target": None, "since": None, "notice": ""}
         return {"day": bool(row["day_on"]), "journal": bool(row["journal_on"]), "care": bool(row["care_on"]),
                 **{k: row[k] for k in ("weekly", "quiet_from", "quiet_to", "tz", "since", "notice")},
-                "topics": json.loads(row["topics_json"]), "target": json.loads(row["target_json"] or "null")}
+                "topics": json.loads(row["topics_json"]), "asks": json.loads(row["asks_json"]), "target": json.loads(row["target_json"] or "null")}
 
     def here(self, soul: str, tz: int | None = None) -> Here:
         return Here(tz if tz is not None else self._saved(soul)["tz"])
@@ -81,7 +107,7 @@ class LifeService:
             notice = "你暂停了 TA 从聊天里学习，日记和主动关心也跟着停下"
         else:
             notice = saved["notice"] if on else ""
-        return {**{k: saved[k] for k in ("day", "journal", "care", "weekly", "quiet_from", "quiet_to", "topics")},
+        return {**{k: saved[k] for k in ("day", "journal", "care", "weekly", "quiet_from", "quiet_to", "topics", "asks")},
                 "model": target and {"key": self.pen.key(target), "provider_name": target["provider_name"],
                                      "model": target["model"]},
                 "stale": bool(stale), "notice": notice, "tries": TRIES}
@@ -92,7 +118,8 @@ class LifeService:
             saved = self._saved(soul)
             on = body.day or body.journal or body.care
             target = self.pen.approved(body.model) if on else None
-            if body.care and not body.topics:
+            asks = saved["asks"] if body.asks is None else [a.model_dump() for a in body.asks]
+            if body.care and not body.topics and not asks:
                 raise PolicyViolation("至少留一类可以提起的事，或者直接关掉主动关心")
             since = saved["since"] if saved["journal"] else None
             if body.journal and not since:
@@ -101,11 +128,11 @@ class LifeService:
             # The day's count stays, so switching off and on does not allow more calls.
             c.execute(
                 "INSERT INTO soul_life(soul_id,day_on,journal_on,care_on,weekly,quiet_from,quiet_to,topics_json,"
-                "tz,target_json,since,notice,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'',?) ON CONFLICT(soul_id) DO UPDATE SET "
+                "asks_json,tz,target_json,since,notice,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'',?) ON CONFLICT(soul_id) DO UPDATE SET "
                 + ",".join(f"{k}=excluded.{k}" for k in ("day_on", "journal_on", "care_on", "weekly", "quiet_from", "quiet_to",
-                                                         "topics_json", "tz", "target_json", "since", "notice", "updated_at")),
+                                                         "topics_json", "asks_json", "tz", "target_json", "since", "notice", "updated_at")),
                 (soul, body.day, body.journal, body.care, body.weekly, body.quiet_from, body.quiet_to,
-                 json.dumps([t for t in TOPICS if t in body.topics]), tz,
+                 json.dumps([t for t in TOPICS if t in body.topics]), json.dumps(asks, ensure_ascii=False), tz,
                  json.dumps(target, ensure_ascii=False) if target else None, since, utcnow()))
             if not body.care:
                 self.care.silence(soul)
@@ -162,9 +189,12 @@ class LifeService:
 
     def dismiss(self, soul: str, note: str, *, never: bool = False) -> None:
         with self.db.tx() as c:
-            row = c.execute("SELECT topic FROM care_notes WHERE id=? AND soul_id=?", (note, soul)).fetchone()
+            row = c.execute("SELECT topic,cause FROM care_notes WHERE id=? AND soul_id=?", (note, soul)).fetchone()
             self.care.close(soul, note, "dismissed")
-            if never and row:
+            if never and row and row["cause"].startswith("ask:"):
+                asks = [a for a in self._saved(soul)["asks"] if a["id"] != row["cause"].split(":")[1]]
+                c.execute("UPDATE soul_life SET asks_json=? WHERE soul_id=?", (json.dumps(asks, ensure_ascii=False), soul))
+            elif never and row:
                 left = [t for t in self._saved(soul)["topics"] if t != row["topic"]]
                 # Nothing left to bring up is the same as switching it off.
                 c.execute("UPDATE soul_life SET topics_json=?,care_on=? WHERE soul_id=?",

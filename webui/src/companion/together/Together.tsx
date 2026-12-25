@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Copy, MessagesSquare, PencilLine, Plus, Square, Trash2, Users } from "lucide-react";
@@ -121,7 +122,7 @@ function Talk({ id, all, refresh }: { id: string; all: Tables; refresh: () => Pr
   const mine = !busy ? lastSaid(lines) : undefined;
   const reword = async () => { if (mine && await erase(idsOf(lines, mine.turn))) fill(mine.text); };
   const remove = async () => {
-    if (!window.confirm("散了这一桌？说过的话会全部删除，在场的伙伴也会忘掉，无法恢复。")) return;
+    if (!await ask({ title: "散了这一桌？", note: "说过的话会全部删除，在场的伙伴也会忘掉，无法恢复。", yes: "散了", danger: true })) return;
     try { await api.del("/together/" + id); await refresh(); go("together"); } catch (e) { setProblem((e as Error).message); }
   };
   const blank = !!page && !lines.length && !busy;

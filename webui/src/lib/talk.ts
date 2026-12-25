@@ -17,6 +17,8 @@ export type Turn = {
   state: "waiting" | "done" | "failed" | "look";
   saved: boolean; mine?: string; answer?: string; problem?: string;
   receipt?: Receipt | null; result?: SimulateResult; mood?: { from: string; to: string };
+  /* How the companion felt before this was said, and which reading that came from. */
+  was?: { mood: string; felt?: string };
   shots?: Shot[]; drawn?: Shot[];
   /* Pictures still to be stored, and stored ones no model has looked at. */
   held?: Held[]; unseen?: string[];
@@ -42,6 +44,11 @@ export function turnsOf(lines: SavedLine[]): Turn[] {
   return turns;
 }
 
+/* The first guess only matches phrases. Once the exchange has been read, its answer takes the guess's place. */
+export const moodRead = (t: Turn, felt?: { id: string; mood: string } | null): Turn =>
+  !t.was || !felt || felt.id === t.was.felt || t.mood?.to === felt.mood ? t :
+    { ...t, mood: felt.mood === t.was.mood ? undefined : { from: t.was.mood, to: felt.mood } };
+
 /* A fresh page from the server, together with what only this window knows. */
 export function mergeTurns(fresh: Turn[], here: Turn[]): Turn[] {
   const known = new Map(here.map(t => [t.key, t]));
@@ -49,7 +56,7 @@ export function mergeTurns(fresh: Turn[], here: Turn[]): Turn[] {
     const old = known.get(t.key);
     known.delete(t.key);
     if (old?.state === "waiting") return old;
-    return old ? { ...t, result: old.result, mood: old.mood, drawing: old.drawing, receipt: t.receipt ?? old.receipt } : t;
+    return old ? { ...t, result: old.result, mood: old.mood, was: old.was, drawing: old.drawing, receipt: t.receipt ?? old.receipt } : t;
   });
   const start = fresh[0]?.at;
   const only = [...known.values()].filter(t => !t.saved || t.state === "waiting" || t.state === "failed" || !start || t.at < start);

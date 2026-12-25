@@ -1,0 +1,80 @@
+/* Everything a hand touches: questions, labels, menus, choices, sliders. One set for the whole app. */
+.tip {
+  position: fixed; z-index: 90; max-width: min(300px, 80vw); padding: 5px 10px; border-radius: 7px; pointer-events: none;
+  translate: -50% -100%; background: var(--fill); color: var(--fill-foreground); font-size: 12.5px; line-height: 1.6; text-wrap: balance;
+  animation: appear .14s ease-out;
+}
+.tip[data-under] { translate: -50% 0; }
+
+[data-slot=dialog-overlay], [data-slot=sheet-overlay] { background: rgb(23 24 26 / 22%); }
+.dark :is([data-slot=dialog-overlay], [data-slot=sheet-overlay]) { background: rgb(0 0 0 / 64%); }
+[data-slot=dialog-content] { border: 0; border-radius: 14px; background: var(--popover); box-shadow: var(--lift-high); }
+[data-slot=dialog-title] { font: 500 19px/1.5 var(--font-serif); letter-spacing: .03em; }
+[data-slot=dialog-description] { line-height: 1.75; text-wrap: pretty; }
+[data-slot=dialog-content] > [data-slot=dialog-close]:last-child { display: grid; place-items: center; top: 14px; right: 14px; width: 32px; height: 32px; border-radius: 8px; }
+[data-slot=dialog-content] > [data-slot=dialog-close]:last-child:hover { background: var(--hover); }
+[data-slot=dialog-content]:has([data-slot=command], [cmdk-root]) > [data-slot=dialog-close]:last-child { top: 7px; right: 8px; }
+.ask { padding: 26px 28px 22px; gap: 10px; }
+.ask [data-slot=dialog-footer] { margin-top: 14px; }
+.ask [data-slot=button] { min-width: 76px; }
+
+:is([data-slot=dropdown-menu-content], [data-slot=select-content], [data-slot=popover-content]) { border: 0; border-radius: 10px; background: var(--popover); box-shadow: var(--lift-high); }
+[data-slot=dropdown-menu-content] { padding: 5px; }
+:is([data-slot=dropdown-menu-item], [data-slot=dropdown-menu-radio-item], [data-slot=dropdown-menu-checkbox-item], [data-slot=select-item]) { min-height: 34px; border-radius: 6px; cursor: pointer; }
+:is(input, textarea, [data-slot=select-trigger], [data-slot=button]) { --tw-shadow: 0 0 #0000; }
+
+/* A field that is being written in has a line of ink around it, nothing more. */
+:is(input:not([type=checkbox], [type=radio], [type=range]), textarea, [data-slot=select-trigger]):focus-visible { --tw-ring-shadow: 0 0 #0000; }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):focus-visible { border-color: var(--foreground); }
+
+input:is([type=checkbox], [type=radio]) {
+  appearance: none; display: inline-grid; place-items: center; flex: none; width: 17px; height: 17px;
+  border: 1px solid var(--input); border-radius: 5px; background: transparent; cursor: pointer; transition: background-color .15s, border-color .15s;
+}
+input[type=radio] { border-radius: 50%; }
+input:is([type=checkbox], [type=radio]):hover:not(:disabled) { border-color: var(--muted-foreground); }
+input:is([type=checkbox], [type=radio]):checked { border-color: var(--fill); background: var(--fill); }
+input[type=checkbox]:checked::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--fill-foreground); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+input[type=radio]:checked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fill-foreground); }
+input:is([type=checkbox], [type=radio]):focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+input:is([type=checkbox], [type=radio], [type=range]):disabled { opacity: .45; cursor: default; }
+
+input[type=range] { appearance: none; height: 20px; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: var(--input); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -7px; border: 1px solid var(--input); border-radius: 50%; background: var(--popover); box-shadow: 0 1px 4px rgb(23 24 26 / 16%); }
+input[type=range]:active::-webkit-slider-thumb { border-color: var(--foreground); }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 2px; background: var(--input); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 1px solid var(--input); border-radius: 50%; background: var(--popover); }
+
+/* Where the browser lets a list be styled it opens as one of ours. Everywhere else it stays the system's own. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+  select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 3px 0 0; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+  ::picker(select) { margin-block: 6px; padding: 5px; border: 0; border-radius: 10px; background: var(--popover); color: var(--foreground); box-shadow: var(--lift-high); }
+  select option { min-height: 34px; padding: 5px 10px; border-radius: 6px; font: 400 13.5px/1.7 var(--font-sans); }
+  select option:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+  select option:checked { font-weight: 500; }
+  select option::checkmark { order: 1; margin-left: auto; color: var(--muted-foreground); }
+}
+
+/* While something is being read, its lines are already there. */
+.waiting { display: grid; gap: 14px; max-width: 560px; padding-block: 24px; }
+.waiting i { height: 11px; border-radius: 6px; background: var(--secondary); }
+.waiting i:nth-child(2) { width: 34%; }
+.waiting i:nth-child(3) { width: 82%; }
+.waiting i:nth-child(4) { width: 58%; }
+
+/* What a row can do waits until the row is looked at. Without a mouse it is always there. */
+@media (hover: hover) {
+  .lines > li > .quiet-icon, .bond-rows .quiet-icon { opacity: 0; }
+  :is(.lines > li, .bond-rows > div):is(:hover, :focus-within) > .quiet-icon { opacity: 1; }
+  .time-from :is(button, a) { color: var(--faint); }
+  .time-item:is(:hover, :focus-within) .time-from :is(button, a) { color: var(--foreground); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .waiting i { animation: pulse 1.6s ease-in-out infinite; }
+  .waiting i:nth-child(3) { animation-delay: .12s; }
+  .waiting i:nth-child(4) { animation-delay: .24s; }
+  .quiet-icon { transition: opacity .15s, background-color .15s, color .15s; }
+}

@@ -109,12 +109,26 @@ class Care:
         last = self.last_said(soul)
         return bool(last) and here.now - moment(last["occurred_at"]) < TALKING
 
+    def asked(self, soul: str, asks: list[dict[str, Any]], here: Here) -> Reason | None:
+        """What the owner wants to be asked about, on the days and from the hour they chose. Once a day each."""
+        now = here.local()
+        used = {r["cause"] for r in self.db.query("SELECT cause FROM care_notes WHERE soul_id=? AND cause LIKE 'ask:%'", (soul,))}
+        for ask in asks:
+            cause = f"ask:{ask['id']}:{here.today.isoformat()}"
+            if cause in used or now.hour < ask["hour"] or ask["days"] and here.today.weekday() not in ask["days"] or not permitted(ask["text"]):
+                continue
+            # The table only knows the four older topics. ``waiting`` gives this one its own name again.
+            return Reason("plans", cause, f"对方请你这时候记得：「{ask['text']}」", here.end_of(here.today))
+        return None
+
     def due(self, soul: str, rules: dict[str, Any], here: Here) -> Reason | None:
         """At most one note waits at a time, never at night, never in the middle of a conversation."""
         if self.waiting(soul, here) or self.disturbs(soul, rules, here):
             return None
+        if asked := self.asked(soul, rules.get("asks", []), here):
+            return asked  # Asked for, so it does not count as speaking up too often.
         sent = [moment(r["written_at"]) for r in self.db.query(
-            "SELECT written_at FROM care_notes WHERE soul_id=? ORDER BY written_at DESC LIMIT 7", (soul,))]
+            "SELECT written_at FROM care_notes WHERE soul_id=? AND cause NOT LIKE 'ask:%' ORDER BY written_at DESC LIMIT 7", (soul,))]
         if sent and here.now - sent[0] < SPACING or sum(here.now - at < timedelta(days=7) for at in sent) >= rules["weekly"]:
             return None
         return next(iter(self.reasons(soul, rules["topics"], here)), None)
@@ -141,7 +155,7 @@ class Care:
 
     def waiting(self, soul: str, here: Here) -> dict[str, Any] | None:
         row = self.db.query_one(
-            "SELECT id,topic,reason,text,source_id,written_at FROM care_notes WHERE soul_id=? AND state='waiting'"
+            "SELECT id,CASE WHEN cause LIKE 'ask:%' THEN 'asks' ELSE topic END AS topic,reason,text,source_id,written_at FROM care_notes WHERE soul_id=? AND state='waiting'"
             " AND until>? ORDER BY written_at DESC LIMIT 1", (soul, self._utc(here.now)))
         if not row:
             return None

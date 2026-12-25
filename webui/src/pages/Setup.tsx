@@ -1,5 +1,9 @@
+import { SoulFlame } from "./SoulFlame";
+import "../soul-flame.css";
+import { flameOf } from "../lib/aura";
+import { ask } from "@/components/Ask";
 import "../setup.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Copy, FileUp, LockKeyhole, Moon, RefreshCw, Sun, Unplug, Waypoints } from "lucide-react";
 import { toast } from "sonner";
 import { travellerOf } from "../lib/companions";
@@ -67,7 +71,7 @@ function ClientList({ progress, onUpdate, connecting }: { progress?: Progress; o
       </div>
       {v.archived && v.agent_id ? <div className="start-choices">
         <button disabled={!!busyId} onClick={async () => {
-          if (!window.confirm("重新启用「" + v.name + "」并找回专属记忆？旧令牌和共享权限继续失效。")) return;
+          if (!await ask({ title: "重新启用「" + v.name + "」？", note: "会找回专属记忆。旧令牌和共享权限继续失效。", yes: "重新启用" })) return;
           setBusy(v.id); connecting(true);
           const restored = await act.run(() => api.post("/agents/" + v.agent_id + "/reactivate"));
           if (restored) await Promise.all([reload(), load()]);
@@ -223,6 +227,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
     setSaving(true);
     await act.run(async () => {
       const made = await api.post<Connected>("/models/connect", connectBody(model, true));
+      if (made.search) { await reload(); throw new Error("已经接上，它负责找记忆，不会说话。还需要再接一个能对话的模型"); }
       setModel(NO_MODEL);
       await reload();
       toast.success(`接上了，${currentSoul?.name ?? "TA"} 能开口了（${made.model}）`);
@@ -313,6 +318,8 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   const busy = saving || act.busy || connecting || importing;
   const asking = step === 1 && !connected && !!model.preset;
   const review = step === 2 && upload;
+  // One flame goes along from the first page to the last. Every step warms it a little.
+  const first = flameOf({ enabled: true, locked: false, inferred: false, mood: ["平静", "在意", "动容", "挂念", "温暖"][step], current: "warm", strength: .4 + step * .12, disposition: "calm" } as Parameters<typeof flameOf>[0]);
   return <div className="anima-start" data-step={step}>
     <header><span><img src="/anima.svg" alt="" className="soul-mark"/>Anima</span>
       <div><button aria-label="切换主题" onClick={flipTheme}>{dark ? <Sun/> : <Moon/>}</button>
@@ -322,7 +329,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
       <span>{i < step ? <Check size={16}/> : i+1}</span>{label}</li>)}</ol>
     <section className={"start-panel" + (review ? " is-wide" : "")}>
       {!review && <aside className="start-art" aria-hidden="true">
-        <div className="start-symbol"><img src="/anima.svg" alt=""/></div>
+        <div className="start-symbol" style={first.colors as CSSProperties}><SoulFlame aura={first.aura} gesture={first.gesture} kick={step}/></div>
         <div className="start-motto">容器会换，灵魂不散。</div>
       </aside>}
       <section className="start-body" key={step}>

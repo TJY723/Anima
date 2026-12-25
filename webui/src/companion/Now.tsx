@@ -9,6 +9,7 @@ import { CompanionFrame, NoCompanion } from "./CompanionFrame";
 import { Greeting, SharedTime } from "../pages/SoulHome";
 import { FirstSteps } from "./FirstSteps";
 import NextProject from "./NextProject";
+import { StatusBoard } from "./Board";
 import { useHome } from "./useHome";
 
 function LegacyNotice() {
@@ -32,7 +33,7 @@ function LegacyNotice() {
 /* An assistant that only keeps notes has no mood to show, so its page starts with what you can do. */
 function Plain({ soul }: { soul: SoulProfile }) {
   const at = useHome(soul.id);
-  return <><div className="plain-greeting"><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/><SharedTime soul={soul} at={at}/></>;
+  return <><div className="plain-greeting"><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/><StatusBoard soul={soul}/><SharedTime soul={soul} at={at}/></>;
 }
 
 export default function Now() {
@@ -41,7 +42,6 @@ export default function Now() {
   return <CompanionFrame soul={soul}>
     {/* Reset the whole profile together, including any pending reader state. */}
     <div className="page page-body" key={soul.id}>
-      <LegacyNotice/>
       {profileParts(soul.modules).simple
         ? <Plain soul={soul}/>
         : <PairMemory featured person="我" soul={soul.name} path={"/people/" + overview.owner_id + "/relationships/" + soul.id}/>}

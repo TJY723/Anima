@@ -30,11 +30,32 @@ const PARTS = [["tone", "语气"], ["voice", "声音和画图"], ["fine", "细�
 type Part = typeof PARTS[number][0];
 addEventListener("anima-lock", () => drafts.clear());
 
-function Pick<K extends string>({ label, hint, choices, value, set }: { label: string; hint?: string; choices: [K, string][]; value: K; set: (key: K) => void }) {
+/* Ready-made choices, and always a line of your own beside them. What you write takes the place of the choice. */
+function Pick<K extends string>({ label, hint, choices, value, set, own }: { label: string; hint?: string; choices: [K, string][]; value: K; set: (key: K) => void;
+  own?: { text: string; write: (text: string) => void; example: string; max?: number } }) {
+  const [writing, write] = useState(false);
+  const open = !!own && (writing || !!own.text);
   return <div className="say-row"><span>{label}{hint && <small>{hint}</small>}</span>
-    <div className="chips" role="group" aria-label={label}>
-      {choices.map(([key, text]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => set(key)}>{text}</button>)}
-    </div></div>;
+    <div><div className="chips" role="group" aria-label={label}>
+      {choices.map(([key, text]) => <button key={key} type="button" aria-pressed={!open && value === key} onClick={() => { write(false); own?.write(""); set(key); }}>{text}</button>)}
+      {own && <button type="button" aria-pressed={open} onClick={() => write(true)}>自己写</button>}
+    </div>
+    {open && <Input className="say-own" autoFocus={writing} aria-label={label + "，自己写"} maxLength={own.max ?? 60} value={own.text}
+      placeholder={"例如，" + own.example} onChange={e => own.write(e.target.value)}/>}</div></div>;
+}
+
+/* Whole sentences of your own, one on each line. */
+function OwnLines({ label, lines, max, example, set }: { label: string; lines: string[]; max: number; example: string; set: (next: string[]) => void }) {
+  const [text, write] = useState("");
+  const add = () => { const line = text.trim(); if (line && !lines.includes(line) && lines.length < max) { set([...lines, line]); write(""); } };
+  return <div className="own-lines">
+    {lines.length > 0 && <ul aria-label={label}>{lines.map(l => <li key={l}><span>{l}</span>
+      <button type="button" className="quiet-icon" aria-label={"去掉「" + l + "」"} onClick={() => set(lines.filter(x => x !== l))}><X/></button></li>)}</ul>}
+    {lines.length < max && <div className="inline-form">
+      <Input aria-label={label} maxLength={60} value={text} placeholder={"自己写一条，例如 " + example} onChange={e => write(e.target.value)}
+        onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }}/>
+      <Button type="button" variant="outline" disabled={!text.trim()} onClick={add}><Plus/>添加</Button></div>}
+  </div>;
 }
 
 /* Words as small slips. Enter or a comma adds what was written. */
@@ -78,7 +99,8 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
     const [page, relation, heard, full] = await Promise.all([
       api.get<MannerPage>(path), api.get<Relationship>(bond), api.get<Heard>(path + "/habits"), api.get<SoulProfile>("/souls/" + soul.id)]);
     const start: Draft = { manner: page.manner, address: page.address, style: String(full.persona?.speaking_style ?? ""),
-      tone: relation.voice.tone, initiative: relation.voice.initiative };
+      tone: relation.voice.tone, initiative: relation.voice.initiative,
+      tone_own: relation.voice.tone_own ?? "", initiative_own: relation.voice.initiative_own ?? "" };
     setState({ page, bond: relation, heard, start });
     return start;
   }), [run, path, bond, soul.id]);
@@ -87,6 +109,7 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
   if (!state) return act.error ? <ErrorNote error={act.error}/> : <Loading/>;
   const { page, heard, start } = state;
   const now = draft ?? start, m = now.manner, dirty = !same(now, start);
+  const toneChanged = (["tone", "initiative", "tone_own", "initiative_own"] as const).some(k => now[k].trim() !== start[k]);
   const change = (next: Partial<Draft>) => {
     const value = { ...now, ...next };
     if (same(value, start)) { drafts.delete(soul.id); setDraft(undefined); } else { drafts.set(soul.id, value); setDraft(value); }
@@ -98,10 +121,11 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
       const examples = m.examples.filter(e => e.you.trim() && e.ta.trim());
       if (examples.length < m.examples.filter(e => e.you.trim() || e.ta.trim()).length) throw new Error("示例对话里有一句还没写完");
       await api.put(path, { revision: page.revision, manner: { ...m, examples }, address: now.address });
-      if (now.tone !== start.tone || now.initiative !== start.initiative) {
+      if (toneChanged) {
         // Saving may have moved older phrases out of the relationship, so read it again first.
         const fresh = await api.get<Relationship>(bond);
-        await api.patch(bond, { revision: fresh.revision, voice: { ...fresh.voice, tone: now.tone, initiative: now.initiative } });
+        await api.patch(bond, { revision: fresh.revision, voice: { ...fresh.voice, tone: now.tone, initiative: now.initiative,
+          tone_own: now.tone_own.trim(), initiative_own: now.initiative_own.trim() } });
       }
       if (own && now.style.trim() !== start.style) await api.patch("/characters/" + soul.id + "/persona", { changes: { speaking_style: now.style.trim() }, reason: "在「说话」里修改" });
       return true;
@@ -134,10 +158,20 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
           <label className="field">TA 怎么叫你<Input maxLength={40} value={now.address} placeholder="只在和你私聊时用" onChange={e => change({ address: e.target.value })}/></label>
           <label className="field">TA 怎么称呼自己<Input maxLength={12} value={m.self_name} placeholder="默认是「我」" onChange={e => set({ self_name: e.target.value })}/></label>
         </div>
-        <Pick label="语气" choices={TONES} value={now.tone} set={tone => change({ tone })}/>
-        <Pick label="聊天时" choices={INITIATIVES} value={now.initiative} set={initiative => change({ initiative })}/>
-        <Pick label="长短" choices={LENGTHS} value={m.length} set={length => set({ length })}/>
-        <Pick label="发挥" hint="越跳脱越出人意料，也越容易跑题" choices={HEATS} value={m.heat} set={heat => set({ heat })}/>
+        <Pick label="语气" choices={TONES} value={now.tone} set={tone => change({ tone, tone_own: "" })}
+          own={{ text: now.tone_own, write: tone_own => change({ tone_own }), example: "冷冷的，但句尾会软下来", max: 80 }}/>
+        <Pick label="聊天时" choices={INITIATIVES} value={now.initiative} set={initiative => change({ initiative, initiative_own: "" })}
+          own={{ text: now.initiative_own, write: initiative_own => change({ initiative_own }), example: "我卡住超过两句再出主意", max: 80 }}/>
+        <Pick label="长短" choices={LENGTHS} value={m.length} set={length => set({ length, length_own: "" })}
+          own={{ text: m.length_own, write: length_own => set({ length_own }), example: "先一句结论，我追问再展开" }}/>
+        <div className="say-row"><span>发挥<small>越跳脱越出人意料，也越容易跑题</small></span>
+          <div><div className="chips" role="group" aria-label="发挥">
+            {HEATS.map(([key, text]) => <button key={key} type="button" aria-pressed={m.heat_own === null && m.heat === key} onClick={() => set({ heat: key, heat_own: null })}>{text}</button>)}
+            <button type="button" aria-pressed={m.heat_own !== null} onClick={() => set({ heat_own: m.heat_own ?? .8 })}>自己调</button>
+          </div>
+          {m.heat_own !== null && <label className="say-heat"><span>稳</span>
+            <input type="range" min={0} max={1.5} step={.05} value={m.heat_own} aria-label="发挥程度" onChange={e => set({ heat_own: +e.target.value })}/><span>跳脱</span><b>{m.heat_own.toFixed(2)}</b></label>}
+          </div></div>
       </Block>
 
       <Block title="口头禅" hint="TA 会轮着用，刚说过的不会马上再说。难过或正经的时候会自动收起。">
@@ -151,11 +185,14 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
       </Block>
 
       <Block title="表情和标点">
-        <Pick label="表情符号" choices={EMOJI} value={m.emoji} set={emoji => set({ emoji })}/>
-        <Pick label="括号里的动作" choices={ACTIONS} value={m.actions} set={actions => set({ actions })}/>
-        <div className="say-row"><span>小习惯</span><div className="chips" role="group" aria-label="小习惯">
+        <Pick label="表情符号" choices={EMOJI} value={m.emoji} set={emoji => set({ emoji, emoji_own: "" })}
+          own={{ text: m.emoji_own, write: emoji_own => set({ emoji_own }), example: "只用 ❄️，高兴的时候才用" }}/>
+        <Pick label="括号里的动作" choices={ACTIONS} value={m.actions} set={actions => set({ actions, actions_own: "" })}
+          own={{ text: m.actions_own, write: actions_own => set({ actions_own }), example: "动作放在句首，一次只写一个" }}/>
+        <div className="say-row"><span>小习惯</span><div><div className="chips" role="group" aria-label="小习惯">
           {MARKS.map(([key, text]) => <button key={key} type="button" aria-pressed={m.marks.includes(key)} onClick={() => set({ marks: toggled(m.marks, key) })}>{text}</button>)}
-        </div></div>
+        </div>
+        <OwnLines label="自己写的小习惯" lines={m.marks_own} max={LIMITS.marks} example="说完会停一下，再补半句" set={marks_own => set({ marks_own })}/></div></div>
       </Block>
 
       <Block title="去掉 AI 腔" hint={heard.replies > 0 ? `数字是 TA 最近 ${heard.replies} 句话里出现的次数，在本机统计。` : "打开的会写进对模型的要求。聊过之后，这里会显示 TA 说了多少次。"}
@@ -206,7 +243,7 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
     </div>
 
     <aside>
-      <Trial soul={soul} draft={now} dirty={dirty} later={now.tone !== start.tone || now.initiative !== start.initiative || now.style !== start.style} models={page.models}/>
+      <Trial soul={soul} draft={now} dirty={dirty} later={toneChanged || now.style !== start.style} models={page.models}/>
     </aside>
 
     {(dirty || act.error) && <div className="say-save" role="region" aria-label="保存说话方式">

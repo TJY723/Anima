@@ -8,8 +8,9 @@ import { api, type Audience, type ModelsConfig, type SimulateResult, type SoulPr
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, mergeTurns, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, type Held, type SavedPage, type Turn } from "../../lib/talk";
+import { among, greetingAt, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, type Held, type SavedPage, type Turn } from "../../lib/talk";
 import { zone } from "../../lib/time";
+import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
 import { moodNow, Presence, useFeelings } from "./Presence";
 import { PLACES, Receipt } from "./Receipt";
@@ -41,7 +42,7 @@ function Glimpse({ turn }: { turn: Turn }) {
   const advice = adviceForTurn(turn.result?.compiled_context.sections ?? []);
   return <div className="glimpse">
     <p className="glimpse-lead">{items.length ? "听到这句话，TA 会想起：" : "听到这句话，TA 没有想起以前的事。"}</p>
-    {items.slice(0, 5).map(m => <p key={m.id}>{m.content}</p>)}
+    {items.slice(0, 5).map(m => <p key={m.id}>{asYou(m.content)}</p>)}
     {advice.length > 0 && <p className="glimpse-lead">会这样接：{advice.map(a => /[。！？]$/.test(a) ? a : a + "。").join("")}</p>}
   </div>;
 }
@@ -109,6 +110,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     else if (follow.current) main.scrollTop = main.scrollHeight;
     held.current = { first, height: main.scrollHeight };
   }, [first, last?.key, last?.state, last?.mood, last?.drawing, turns.length, room.read, feelings?.mood, room.note, audience, tray.length]);
+  const felt = feelings?.felt;
+  useEffect(() => {
+    if (felt && last?.was) change(r => ({ turns: r.turns.map((t, i) => i === r.turns.length - 1 ? moodRead(t, felt) : t) }));
+  }, [felt?.id, last?.was]);
   useEffect(() => {
     const main = scroller();
     if (!main) return;
@@ -159,7 +164,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         }
       }
       if (run.dropped) return;
-      const before = feelings?.mood;
+      const before = feelings?.mood, was = before ? { mood: before, felt: feelings?.felt?.id } : undefined;
       let unseen = turn.unseen ?? [];
       if (turn.held?.length) {
         const stored = await Promise.all(turn.held.map(h => api.sendBytes<{ id: string }>(url + "/pictures", h.blob)));
@@ -181,7 +186,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       put({ speaking: true });
       await finish(run, r.reply);
       if (run.dropped) return;
-      put({ ...kept, state: "done", speaking: undefined, reply: r.reply });
+      put({ ...kept, state: "done", speaking: undefined, reply: r.reply, was });
       if (r.draw) void paint(turn.key);
       if (!turn.saved) return;
       void reload();
@@ -343,15 +348,15 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
           </div>}
           {(items.length > 0 || t.mood || t.reply && t !== last && speech.can) && <footer>
             {t.reply && t !== last && <Listen speech={speech} label={false} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>}
-            {items.length > 0 && <button type="button" onClick={() => open(t.key)}>{recalledWords(items)}</button>}
+            {items.length > 0 && <button type="button" onClick={() => open(t.key)}>{asYou(recalledWords(items))}</button>}
             {t.mood && <button type="button" onClick={() => go("me/" + soul.id)}>心情从{moodLabel(t.mood.from)}变成了{moodLabel(t.mood.to)}</button>}
           </footer>}
           {t === last && t.state === "done" && t.reply && !busy && t.drawing !== "busy" && <div className="turn-tools">
-            <Listen speech={speech} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>
-            {t.said && voice && !look && <button type="button" onClick={() => void retell(t)}><RefreshCw/>换个说法</button>}
-            {art.page?.ready && alone && !look && !t.drawing && <button type="button" disabled={!art.page.left} title={art.page.left ? "把这一刻画成一张图，今天还能画 " + art.page.left + " 张" : "今天画满了"} onClick={() => void paint(t.key)}><Brush/>{t.drawn?.length ? "再画一张" : "画出来"}</button>}
-            {t.said && <button type="button" title="收回这句和 TA 的回答，改好再发" onClick={() => void reword(t)}><PencilLine/>改一改再说</button>}
-            <button type="button" onClick={() => copy(t.reply!)}><Copy/>复制</button>
+            <Listen speech={speech} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem} label={false}/>
+            {t.said && voice && !look && <button type="button" title="换个说法" onClick={() => void retell(t)}><RefreshCw/><span className="sr-only">换个说法</span></button>}
+            {art.page?.ready && alone && !look && !t.drawing && <button type="button" disabled={!art.page.left} title={art.page.left ? "把这一刻画成一张图，今天还能画 " + art.page.left + " 张" : "今天画满了"} onClick={() => void paint(t.key)}><Brush/><span className="sr-only">{t.drawn?.length ? "再画一张" : "画出来"}</span></button>}
+            {t.said && <button type="button" title="改一改再说：收回这句和 TA 的回答，改好再发" onClick={() => void reword(t)}><PencilLine/><span className="sr-only">改一改再说</span></button>}
+            <button type="button" title="复制" onClick={() => copy(t.reply!)}><Copy/><span className="sr-only">复制</span></button>
           </div>}
         </article>;
       })}

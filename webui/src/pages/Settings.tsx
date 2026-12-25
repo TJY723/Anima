@@ -25,6 +25,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   query_embed: "深度回忆",
   deep_rerank: "深度回忆排序",
   soul_affect: "更新心情",
+  soul_mood: "体会心情",
   soul_playground: "对话",
   soul_rewrite: "对话改口",
   soul_world: "伙伴在小世界聊天",
@@ -89,7 +90,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
     const first = !cfg?.roles.extraction;
     const made = await act.run(() => api.post<Connected>("/models/connect", connectBody(form, first)));
     if (!made) return;
-    toast.success(first ? `接上了，正在用 ${made.model}` : `「${made.provider.name}」能用，已经添加`);
+    toast.success(made.search ? `「${made.provider.name}」能用。到下面「找记忆的模型」里建立索引` : first ? `接上了，正在用 ${made.model}` : `「${made.provider.name}」能用，已经添加`);
     await added(made.provider, made.models);
   };
 
@@ -156,7 +157,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
   const role = (key: keyof ModelsConfig["roles"], title: string, desc: string, plain = false, example?: string, local = !example) =>
     <RoleRow title={title} desc={desc} role={key} current={cfg.roles[key]} providers={local ? cfg.providers : cfg.providers.filter(p => p.kind !== "ollama")}
       discovered={discoveredModels} hideTemp={plain} example={example} onSaved={refresh} />;
-  const rule = (key: "auto_extract" | "quiet_mode" | "off_peak_only" | "paused" | "fallback_to_eco_on_budget", title: string, hint: string, fallback = false) =>
+  const rule = (key: "auto_extract" | "read_moods" | "quiet_mode" | "off_peak_only" | "paused" | "fallback_to_eco_on_budget", title: string, hint: string, fallback = false) =>
     <label className="switch-line"><span>{title}<small>{hint}</small></span>
       <Switch checked={cfg.policy[key] ?? fallback} disabled={act.busy} onCheckedChange={v => void savePolicy({ [key]: v })} />
     </label>;
@@ -181,7 +182,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
             <ModelConnect presets={cfg.presets} draft={form} onChange={d => { act.setError(null); setForm(d); }} busy={act.busy} onEnter={() => void connect()}/>
             {form.preset && <>
               <p className="part-hint">
-                {cfg.roles.extraction ? "验证时会发一句“你好”。现在用的模型不变，添加后可以在下面的「用哪个模型」里选它。"
+                {cfg.roles.extraction ? "验证时会发一句“你好”。现在用的模型不变，添加后可以在下面选它。填嵌入模型的名称也可以，会自动用来找记忆。"
                   : "验证时会发一句“你好”。接上以后，你们的对话和相关记忆会发给这家服务，可能产生费用。"}
                 {(cfg.secret_backend === "windows" || cfg.secret_backend === "keyring") && `密钥存在${cfg.secret_backend === "windows" ? " Windows 凭据管理器" : "系统密钥库"}里。`}
               </p>
@@ -201,8 +202,8 @@ export default function Settings({ section }: { section?: SettingsSection }) {
           </ul>}
         </Block>
         {cfg.providers.length > 0 && <Block title="用哪个模型">
-          {role("extraction", "整理记忆", "阅读聊天记录，提取和合并长期记忆。")}
-          {role("chat", "对话", "不填时使用整理记忆的模型。")}
+          {role("chat", "对话", "TA 用它说话。不填时使用下面整理记忆的模型。")}
+          {role("extraction", "整理记忆和心情", "读聊天记录，留下值得记的事，也体会当时的心情。可以选便宜一点的。")}
           <details className="more" open={!!(cfg.roles.speech || cfg.roles.hearing) || undefined}>
             <summary>让 TA 出声、听你说话（可选）</summary>
             {role("speech", "云端的声音", "把 TA 的话读出来。选好以后，到伙伴的「说话 → 声音和画图」挑声音。硅基流动填 FunAudioLLM/CosyVoice2-0.5B，智谱填 glm-tts。", true, "FunAudioLLM/CosyVoice2-0.5B")}
@@ -215,16 +216,20 @@ export default function Settings({ section }: { section?: SettingsSection }) {
             {role("drawing", "画图", "选好以后，到伙伴的「说话 → 声音和画图」打开。智谱填 cogview-3-flash（免费），硅基流动填 Kwai-Kolors/Kolors。", true, "cogview-3-flash")}
             <p className="part-hint">看图计入每天的 Token 上限。画图按张收费，每个伙伴一天能画几张由你定。免费模型和价格以服务商当前的说明为准。</p>
           </details>
-          <details className="more" open={!!(cfg.roles.embedding || cfg.roles.rerank) || undefined}>
-            <summary>让深度回忆更准（可选）</summary>
-            {role("embedding", "语义查找", "按意思而不是字面找到记忆和资料，也叫 Embedding 模型，例如 bge-m3。", true)}
+        </Block>}
+        {cfg.providers.length > 0 && <Block title="找记忆的模型（嵌入模型）" hint="和对话模型是两回事，要单独选。有了它，说「上次那只猫」也能找到「领养了团子」。不设置也能用，只是按字面找。">
+          {role("embedding", "嵌入", "要填专门的 Embedding 模型。硅基流动填 BAAI/bge-m3，智谱填 embedding-3，百炼填 text-embedding-v4，本机 Ollama 填 bge-m3。DeepSeek 没有这类模型，可以另接一家。索引存在这台电脑的 Anima 里，不用另装向量库。", true, "bge-m3", true)}
+          {cfg.vectors && <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <p className="text-[14px] text-muted-foreground">{cfg.vectors.configured
+              ? `已经能按意思找：记忆 ${cfg.vectors.embedded_memories} / ${cfg.vectors.total_memories} 条，资料 ${cfg.vectors.embedded_chunks} / ${cfg.vectors.total_chunks} 段`
+              : "现在按字面找。选好嵌入模型后，在这里开始建立索引。"}</p>
+            {cfg.vectors.configured && <Button size="sm" variant="outline" disabled={act.busy} onClick={() => void reindexVectors()}>
+              <RefreshCw className={cn(act.busy && "animate-spin")} />{act.busy ? "正在建立…" : cfg.vectors.embedded_memories + cfg.vectors.embedded_chunks ? "补齐索引" : "试一下并建立索引"}
+            </Button>}
+          </div>}
+          <details className="more" open={!!cfg.roles.rerank || undefined}>
+            <summary>再排一次序（可选）</summary>
             {role("rerank", "结果排序", "把找到的内容按相关程度重新排列，也叫 Rerank 模型，例如 bge-reranker-v2-m3。", true)}
-            {cfg.vectors && <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <p className="text-[14px] text-muted-foreground">已建立索引：记忆 {cfg.vectors.embedded_memories}/{cfg.vectors.total_memories}，资料 {cfg.vectors.embedded_chunks}/{cfg.vectors.total_chunks}</p>
-              <Button size="sm" variant="outline" disabled={act.busy || !cfg.vectors.configured} onClick={() => void reindexVectors()}>
-                <RefreshCw className={cn(act.busy && "animate-spin")} />重建索引
-              </Button>
-            </div>}
           </details>
         </Block>}
       </div>
@@ -248,6 +253,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
       <div>
         <Block title="自动整理">
           {rule("auto_extract", "导入后自动整理", "Anima 运行时，新的聊天记录会在后台整理成记忆。")}
+          {rule("read_moods", "聊完后体会心情", "用整理记忆的模型读最近几句，心情由 TA 自己说。同一位伙伴最快 45 秒一次。关掉后只按字词粗略判断。", true)}
           {rule("quiet_mode", "有依据的内容直接保存", "你说过的事实和合理推断自动保存。冲突、不确定或只由助手提到的内容仍会问你。")}
           <div className="switch-line">
             <span>每天定时整理<small>到点后整理还没读过的对话。</small></span>

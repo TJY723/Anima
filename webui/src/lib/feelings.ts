@@ -11,11 +11,15 @@ export type Moment = {
   original: string; ignored: boolean; excluded: boolean; calibrated: boolean; excerpt: string;
   correction: string | null; origin: "local" | "model" | "manual"; topic_label: string; platform: string;
 };
+export type Tint = "warm" | "bright" | "soft" | "still" | "cool" | "low" | "fierce";
+export type ArcPoint = { mood: string; at: string | null; why?: string; tint?: Tint };
 export type FeelingPage = { timeline: Moment[]; more: boolean };
 export type Feelings = FeelingPage & {
   enabled: boolean; locked: boolean; paused: boolean; setting: Disposition; disposition: Exclude<Disposition,"auto">;
   mood: string; reason: string; current: string; topic: string; pending: Pending | null; threads: Pending[];
-  trajectory?: { mood: string; at: string }[];
+  trajectory?: ArcPoint[];
+  /* Read by the model from the whole exchange, in the companion's own words. Older readings only match phrases. */
+  felt?: { id: string; mood: string; why: string; tint: Tint; at: string } | null;
   trust: number; warmth: number; strength: number;
   last_at: string | null; inferred: boolean; choices: Record<string, { label: string; mood: string }>;
 };
@@ -79,6 +83,7 @@ export function cardText(f: Feelings) {
   const status = f.paused ? "已暂停学习" : f.locked ? "已锁定" : f.inferred ? "模型推测" : "来自相处";
   if (!f.enabled) return { title: "心境已关闭", body: "可在伙伴设置的功能与模块中开启。", status: "已关闭" };
   if (f.locked) return { title: "心境已锁定", body: "可在伙伴设置中解除锁定。", status };
+  if (f.felt) return { title: f.felt.why || "刚聊完，心里是这个感觉。", body: "从最近几句对话里来的，会随时间慢慢淡下去。", status };
   const next = f.pending;
   if (f.inferred) return { title: "上次的话，可能还有另一层意思。", body: "这只是一次推测，可以随时修改或忽略。", status };
   if (next?.kind === "care" && next.topic_label && !next.inferred && next.cause !== "loss" && ["care","","return"].includes(f.current)) {
@@ -95,7 +100,7 @@ export function cardText(f: Feelings) {
 }
 
 export function arcPoints(f: Feelings) {
-  const result: { mood: string; at: string | null }[] = [];
+  const result: ArcPoint[] = [];
   if (!f.locked && f.enabled) {
     if (f.trajectory) result.push(...f.trajectory.slice().reverse());
     else for (const item of f.timeline) {
@@ -105,7 +110,7 @@ export function arcPoints(f: Feelings) {
     }
   }
   if (result[0]?.mood === f.mood) result.shift();
-  return [...result.slice(0, 3).reverse(), { mood: f.mood, at: f.last_at }];
+  return [...result.slice(0, 3).reverse(), { mood: f.mood, at: f.last_at, ...(f.felt && { why: f.felt.why, tint: f.felt.tint }) }];
 }
 
 // An arc can span more than the loaded page. Never open a neighbouring quote as its source.

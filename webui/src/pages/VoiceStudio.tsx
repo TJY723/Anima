@@ -10,7 +10,7 @@ import type { Correction, Relationship } from "./RelationshipPanel";
 
 const tones = { auto: "随情境", gentle: "温和", frank: "坦率", calm: "沉静", playful: "轻松" } as const;
 const initiative = { auto: "自然回应", listen: "多听一会", idea: "多给灵感", opinion: "独立判断" } as const;
-export type Voice = { tone: keyof typeof tones; initiative: keyof typeof initiative; phrases: string[]; avoid: string[] };
+export type Voice = { tone: keyof typeof tones; initiative: keyof typeof initiative; phrases: string[]; avoid: string[]; tone_own?: string; initiative_own?: string };
 export type Signal = { id: string; label: string; meaning: string; response: string; count: number; local_only: boolean; muted: boolean };
 type Preview = ResponsePreview;
 
@@ -18,15 +18,16 @@ const empty: Voice = { tone: "auto", initiative: "auto", phrases: [], avoid: [] 
 const examples = ["我回来了", "我们一起想想", "先听我说完", "这次分步骤讲"];
 const split = (value: string) => value.split(/[、,，]/).map(s => s.trim()).filter(Boolean);
 
-function Options<T extends string>({ label, choices, value, select }:
-  { label: string; choices: Record<T, string>; value: T; select: (key: T) => void }) {
+function Options<T extends string>({ label, choices, value, select, own, write, example }:
+  { label: string; choices: Record<T, string>; value: T; select: (key: T) => void; own: string; write: (text: string) => void; example: string }) {
   return <fieldset>
     <legend className="mb-2 text-sm font-medium">{label}</legend>
     <div className={Object.keys(choices).length === 5 ? "grid grid-cols-5 gap-1 sm:flex sm:gap-2" : "grid grid-cols-2 gap-1 sm:flex sm:gap-2"}>
-      {(Object.keys(choices) as T[]).map(key => <button key={key} type="button" aria-pressed={value === key}
+      {(Object.keys(choices) as T[]).map(key => <button key={key} type="button" aria-pressed={!own && value === key}
         className="rounded-md border bg-background px-0.5 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-[13px] transition-colors hover:border-primary/50 aria-pressed:border-fill aria-pressed:bg-fill aria-pressed:text-fill-foreground"
         onClick={() => select(key)}>{choices[key]}</button>)}
     </div>
+    <Input className="mt-2" aria-label={label + "，自己写"} maxLength={80} value={own} placeholder={"也可以自己写，例如 " + example} onChange={e => write(e.target.value)}/>
   </fieldset>;
 }
 
@@ -78,8 +79,10 @@ export function VoiceStudio({ data, person, soul, path, busy, error, save, close
           onClick={() => setPage(k)}>{k === "voice" ? "TA 怎么回应" : "TA 观察到的习惯 · " + data.signals.length}</button>)}
       </div>
       {page === "voice" ? <>
-        <Options label="语气" value={draft.tone} choices={tones} select={tone => setDraft({ ...draft, tone })} />
-        <Options label="主动程度" value={draft.initiative} choices={initiative} select={value => setDraft({ ...draft, initiative: value })} />
+        <Options label="语气" value={draft.tone} choices={tones} select={tone => setDraft({ ...draft, tone, tone_own: "" })}
+          own={draft.tone_own ?? ""} write={tone_own => setDraft({ ...draft, tone_own })} example="冷冷的，但句尾会软下来" />
+        <Options label="主动程度" value={draft.initiative} choices={initiative} select={value => setDraft({ ...draft, initiative: value, initiative_own: "" })}
+          own={draft.initiative_own ?? ""} write={initiative_own => setDraft({ ...draft, initiative_own })} example="我卡住了再出主意" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="grid gap-2 text-sm font-medium">TA 的口头禅
             <Input value={favorites} maxLength={80} placeholder="如 慢慢来、我有个想法" onChange={e => setFavorites(e.target.value)} />

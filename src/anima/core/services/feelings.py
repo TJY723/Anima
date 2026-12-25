@@ -22,6 +22,7 @@ from anima.core.services.appraisal import SIGNALS, appraise, eligible_text
 Disposition = Literal["auto", "balanced", "gentle", "frank", "calm", "playful"]
 HOUR = 3_600_000
 DAY = 24 * HOUR
+PACES = {"calm": 0.85, "gentle": 1.25, "playful": 0.8, "frank": 0.95}
 TOPICS = {
     "sleep": ("睡眠", r"睡|熬夜|失眠|梦魇|\bsleep|insomnia"),
     "health": ("身体状况", r"感冒|头疼|身体|过敏|发烧|手术|生病|难受|医院|康复|\bsick\b"),
@@ -344,7 +345,7 @@ class Arc:
     def level(self, now: int) -> float:
         if not self.current:
             return 0.0
-        pace = {"calm": 0.85, "gentle": 1.25, "playful": 0.8, "frank": 0.95}.get(self.disposition, 1.0)
+        pace = PACES.get(self.disposition, 1.0)
         return self.strength * 2 ** (-max(0, now - self.last) / (HOUR * SIGNALS[self.current].hours * pace))
 
     def pending(self, now: int) -> list[dict]:
@@ -352,6 +353,17 @@ class Arc:
         active = [t for t in self.open.values() if t.live(now)]
         active.sort(key=lambda t: (order[t.kind], -t.start))
         return [t.public(now) for t in active]
+
+
+def _felt(db: Database, person: str, soul: str, clock: int, cursor: int) -> list[dict]:
+    """What the companion said it felt, newest first. An empty mood means that it looked and nothing had changed."""
+    if not db.query_one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='soul_moods'"):
+        return []  # A library that has not been brought up to date yet.
+    return [dict(r) for r in db.query(
+        "SELECT m.event_id AS id,m.at_ms,m.mood,m.why,m.strength,m.hours,m.tint FROM soul_moods m"
+        " JOIN relationship_sources r ON r.event_id=m.event_id LEFT JOIN relationship_moments x ON x.event_id=m.event_id"
+        " WHERE m.person_id=? AND m.soul_id=? AND r.excluded=0 AND r.seq>? AND x.correction IS NULL AND m.at_ms BETWEEN ? AND ?"
+        " ORDER BY m.at_ms DESC,r.seq DESC LIMIT 12", (person, soul, cursor, clock - 21 * DAY, clock))]
 
 
 _LINKED = (
@@ -499,8 +511,16 @@ def feelings(
         _replay(db, arc, person, soul, clock, cursor)
     history = moment_page(db, person, soul, clock, cursor) if detail and enabled else {"timeline": [], "more": False}
     if detail:
-        history["trajectory"] = [{"mood": mood, "at": _iso(at)} for mood, at in arc.trajectory]
         history["choices"] = {k: {"label": v.label, "mood": v.mood} for k, v in SIGNALS.items()}
+    readings = _felt(db, person, soul, clock, cursor) if enabled and not locked else []
+    said = [r for r in readings if r["mood"]]
+    if detail:
+        # Where the companion spoke for itself, the quick guess about the same stretch is left out.
+        since = min((r["at_ms"] for r in readings), default=clock + 1)
+        points = [{"mood": r["mood"], "at": _iso(r["at_ms"]), **({"why": r["why"], "tint": r["tint"]} if r["why"] else {})} for r in reversed(said)]
+        points = [{"mood": m, "at": _iso(at)} for m, at in arc.trajectory if at < since or at > readings[0]["at_ms"]] + points
+        points.sort(key=lambda p: p["at"])
+        history["trajectory"] = [p for i, p in enumerate(points) if not i or points[i - 1]["mood"] != p["mood"]][-4:]
     level = arc.level(clock)
     current = arc.current if level >= 0.12 else ""
     threads = arc.pending(clock)
@@ -514,6 +534,18 @@ def feelings(
         mood, reason = SIGNALS[current].mood, SIGNALS[current].reason
     elif arc.current:
         mood, reason = "平静", "时间过去，先前的感受已经缓和。"
+    # Its own words count once they are at least as new as the last thing the rules noticed.
+    felt, own = None, 0.0
+    if said and readings[0]["at_ms"] >= arc.last:
+        top = said[0]
+        own = top["strength"] * 2 ** (-max(0, clock - top["at_ms"]) / (HOUR * top["hours"] * PACES.get(disposition, 1.0)))
+        if own >= 0.12:
+            felt = {"id": top["id"], "mood": top["mood"], "why": top["why"], "tint": top["tint"], "at": _iso(top["at_ms"])}
+            mood, reason = top["mood"], top["why"]
+            if top["at_ms"] - arc.last > HOUR:
+                current = ""  # The rules last noticed something in an earlier conversation.
+        elif not current:
+            mood, reason = "平静", "时间过去，先前的感受已经缓和。"
     return {
         "enabled": enabled,
         "locked": locked,
@@ -525,11 +557,12 @@ def feelings(
         "warmth": arc.warmth,
         "trust": arc.trust,
         "current": current,
-        "inferred": bool(current and arc.inferred),
+        "inferred": bool(current and arc.inferred and not felt),
+        "felt": felt,
         "topic": arc.topic if current else "",
-        "strength": round(level, 3) if current else 0,
+        "strength": round(own, 3) if felt else round(level, 3) if current else 0,
         "pending": pending,
         "threads": threads,
-        "last_at": _iso(arc.last) if arc.current else None,
+        "last_at": _iso(max(arc.last, said[0]["at_ms"] if said else 0)) if arc.current or said else None,
         **history,
     }

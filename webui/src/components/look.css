@@ -15,12 +15,12 @@
 .look-scenes span { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 13.5px; font-weight: 550; background: var(--card); }
 .look-scenes span svg { width: 15px; height: 15px; color: var(--shade); }
 .look-scenes button:hover:not(:disabled) { border-color: var(--shade); }
-.look-scenes [aria-pressed=true] { border-color: var(--shade); box-shadow: 0 0 0 1px var(--shade); }
+.look-scenes [aria-pressed=true] { border-color: var(--foreground); }
 .look-tones { display: flex; flex-wrap: wrap; gap: 6px; }
 .look-tones button { --shade: var(--tone); display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px 0 9px; border-radius: 10px; font-size: 13.5px; border: 1px solid var(--border); background: var(--card); }
-.look-tones i { width: 16px; height: 16px; border-radius: 50%; background: var(--shade); }
+.look-tones i { width: 12px; height: 12px; border-radius: 50%; background: var(--shade); }
 .look-tones button:hover:not(:disabled) { border-color: var(--shade); }
-.look-tones [aria-pressed=true] { border-color: var(--shade); box-shadow: 0 0 0 1px var(--shade); font-weight: 600; }
+.look-tones [aria-pressed=true] { border-color: var(--foreground); font-weight: 500; }
 @media (max-width: 560px) {
   .look-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .look-scenes button > svg { height: 70px; }

@@ -1,0 +1,23 @@
+.now-stage:has(+ .board) { margin-bottom: 20px; }
+/* Status in words first. The dot only repeats what the words say. */
+.board { min-height: 132px; margin: 0 0 52px; padding-top: 22px; }
+.board > header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.board h2 { font: 500 17px/1.6 var(--font-serif); letter-spacing: .04em; }
+.board h3 { margin: 12px 0 2px; font-size: 13px; font-weight: 400; color: var(--faint); }
+.board-parts { display: grid; grid-template-columns: minmax(0, 66fr) minmax(0, 34fr); gap: 0 88px; }
+.board ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 40px; }
+.board li > a { display: grid; grid-template-columns: 7px auto minmax(0, 1fr); align-items: baseline; gap: 0 11px; padding: 9px 0; }
+.board li > a::before { content: ""; width: 7px; height: 7px; translate: 0 -1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.board li > [data-state=on]::before { background: #5f9c84; box-shadow: none; }
+.board li > [data-state=now]::before { background: #35a878; box-shadow: 0 0 0 4px color-mix(in oklab, #35a878 22%, transparent); }
+.board li > :is([data-state=fix], [data-state=wait])::before { background: var(--destructive); box-shadow: none; }
+.board li strong { font-weight: 500; white-space: nowrap; }
+.board li span { font-size: 13px; text-align: right; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.board li > :is([data-state=fix], [data-state=wait]) span { color: var(--destructive); }
+.board li small { grid-column: 2 / -1; font-size: 12.5px; color: var(--faint); overflow-wrap: anywhere; }
+.board li > a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.board-none, .board-off { margin-top: 8px; font-size: 13.5px; line-height: 1.75; color: var(--muted-foreground); }
+.board-off a { margin-right: 14px; color: var(--foreground); }
+.board-off a:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 1180px) { .board-parts { gap: 0 48px; } }
+@media (max-width: 860px) { .board-parts { grid-template-columns: minmax(0, 1fr); } .board { margin-bottom: 36px; } }

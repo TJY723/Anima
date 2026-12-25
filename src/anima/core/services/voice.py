@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.relationship_signals import Turn, read_turn
 
 _TONES = {
@@ -25,16 +26,25 @@ _INITIATIVES = {
 _PHRASE = re.compile(r"[\w\u4e00-\u9fff 、，。！？!?…~～'’\-]{1,16}")
 
 
+def _line(text: str) -> str:
+    return text if text[-1] in "。！？!?…~～" else text + "。"
+
+
 class Voice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     tone: Literal["auto", "gentle", "frank", "calm", "playful"] = "auto"
     initiative: Literal["auto", "listen", "idea", "opinion"] = "auto"
+    # The owner's own words take the place of the ready-made line beside them.
+    tone_own: str = Field("", max_length=80)
+    initiative_own: str = Field("", max_length=80)
     phrases: list[str] = Field(default_factory=list, max_length=4)
     avoid: list[str] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def validate_phrases(self) -> Voice:
+        if any("\n" in own or private_chat_text(own) for own in (self.tone_own, self.initiative_own)):
+            raise ValueError("自己写的说明只能有一行，也不要包含密码、密钥或电脑里的路径")
         entries = [*self.phrases, *self.avoid]
         if any(not _PHRASE.fullmatch(value) for value in entries):
             raise ValueError("每句口头禅应为 1 至 16 个字，不能包含换行、标记或链接")
@@ -42,14 +52,24 @@ class Voice(BaseModel):
             raise ValueError("同一句话只能设置一次，请检查口头禅和避开用语")
         return self
 
+    @model_serializer(mode="wrap")
+    def written(self, usual: Any) -> dict[str, Any]:
+        """Apps that read a voice know the older fields only, so the new ones appear once they say something."""
+        return {k: v for k, v in usual(self).items() if v or not k.endswith("_own")}
+
     def guidance(self, query: str | Turn, *, turns: int, recent_replies: list[str]) -> str:
         """Vary the expression with the current situation, without randomizing stored preferences."""
         turn = read_turn(query) if isinstance(query, str) else query
         lines = []
-        if self.tone != "auto":
+        if self.tone_own:
+            lines.append(_line(self.tone_own) + ("这次认真回应，收起玩笑。" if turn.serious else ""))
+        elif self.tone != "auto":
             lines.append("这次认真回应，收起玩笑。" if turn.serious and self.tone == "playful" else _TONES[self.tone])
         initiative_cue = {"listen": "listen", "idea": "ideas", "opinion": "independent"}.get(self.initiative)
-        if (initiative_cue and not turn.quiet and initiative_cue not in turn.denied
+        if self.initiative_own:
+            if not turn.quiet:
+                lines.append(_line(self.initiative_own))
+        elif (initiative_cue and not turn.quiet and initiative_cue not in turn.denied
                 and not (turn.serious and self.initiative == "idea")
                 and not (turn.prefers("independent") or turn.prefers("ideas"))):
             lines.append(_INITIATIVES[self.initiative])

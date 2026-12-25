@@ -120,7 +120,7 @@ export function Empty({ title, children, className }: { title: string; children?
   );
 }
 
-export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <p className="late py-6 text-[13.5px] text-muted-foreground">{children}</p>;
+export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <div role="status" className="late waiting"><span className="sr-only">{children}</span><i/><i/><i/></div>;
 
 /* busy + error state around one async action */
 export function useAction() {

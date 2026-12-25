@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -122,7 +123,7 @@ export default function Connect() {
     return own ? mems.filter(m => m.namespace_id === own && !m.locked && m.temporal !== "expired" && m.realm === "reality") : [];
   };
   const infuseVessel = async (v: DetectedVessel) => {
-    if (v.id === "astrbot" && !window.confirm("通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请使用「聊天与网页」里的「QQ 和微信」。确认仅供本人使用，并继续配置 MCP？")) return;
+    if (v.id === "astrbot" && !await ask({ title: "这台机器人只有你自己用吗？", note: "通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请使用「聊天与网页」里的「QQ 和微信」。", yes: "只有我用，继续" })) return;
     setInfusingId(v.id);
     const who = chars.find(c => c.id === identityOf(v));
     const res = await act.run(() =>
@@ -181,7 +182,7 @@ export default function Connect() {
   };
 
   const toggleWrite = async (a: Agent, allow: boolean) => {
-    if (allow && !window.confirm("允许「" + a.name + "」写入「关于我」？有读取权限的其他应用也能看到新增的记忆。")) return;
+    if (allow && !await ask({ title: "允许「" + a.name + "」写入「关于我」？", note: "有读取权限的其他应用也能看到新增的记忆。", yes: "允许" })) return;
     const updated = await act.run(() => api.patch<Agent>("/agents/" + a.id, { can_write_global: allow }));
     if (updated) {
       toast(allow ? "已允许写入公用记忆" : "已收回公用写入权限");
@@ -202,7 +203,7 @@ export default function Connect() {
   };
 
   const revoke = async (token: AppToken) => {
-    if (!window.confirm("撤销「" + token.label + "」？此令牌将立即失效，保留已保存的记忆。")) return;
+    if (!await ask({ title: "撤销「" + token.label + "」？", note: "此令牌将立即失效，保留已保存的记忆。", yes: "撤销", danger: true })) return;
     if (await act.run(() => api.del("/tokens/" + token.id))) {
       if (issued?.id === token.id) setIssued(null);
       toast("已撤销。需要再次使用时，请重新授权。");
@@ -211,7 +212,7 @@ export default function Connect() {
   };
 
   const reactivate = async (id: string, name: string) => {
-    if (!window.confirm("重新启用「" + name + "」？保留专属记忆。原令牌和共享权限继续失效，接入时需要重新授权。")) return;
+    if (!await ask({ title: "重新启用「" + name + "」？", note: "保留专属记忆。原令牌和共享权限继续失效，接入时需要重新授权。", yes: "重新启用" })) return;
     const result = await act.run(() => api.post<Agent>("/agents/" + id + "/reactivate"));
     if (result) {
       setSelectedSlug(result.slug);
@@ -222,7 +223,7 @@ export default function Connect() {
   };
 
   const removeAgent = async (a: Agent) => {
-    if (!window.confirm("停用「" + a.name + "」并撤销全部令牌、项目和资料库权限？专属记忆会保留，之后可以重新启用。")) return;
+    if (!await ask({ title: "停用「" + a.name + "」？", note: "会撤销全部令牌、项目和资料库权限。专属记忆会保留，之后可以重新启用。", yes: "停用", danger: true })) return;
     if (await act.run(() => api.del(`/agents/${a.id}`))) {
       if (issued?.principal_id === a.id) setIssued(null);
       if (capsuleScope === a.id) setCapsuleScope("global");
@@ -350,7 +351,6 @@ export default function Connect() {
                       className={cn(
                         "flex flex-col justify-between rounded-2xl border p-4 transition-colors",
                         v.infused && "border-primary/45",
-                        !v.detected && "opacity-75",
                       )}
                     >
                       <div>

@@ -17,7 +17,7 @@ Talk on QQ today and work in Codex tomorrow. It is the same companion.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, shared time and lasting memories">
+  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, the connection status of apps and models, and shared time">
 </picture>
 
 <div align="center"><sub>The companions and stories in the pictures are invented. A new library starts empty.</sub></div>

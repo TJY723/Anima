@@ -1,11 +1,13 @@
 /* A companion's own time: an imagined day, a diary of real conversations, and a first word now and then. */
 export type Hour = { at: string; doing: string; energy: string; when: "past" | "now" | "next" };
 export type Today = { day: string; hours: Hour[]; now: Hour | null; topic: string; model: string; written_at: string };
-export type Note = { id: string; topic: Topic; reason: string; text: string; written_at: string;
+export type Note = { id: string; topic: Topic | "asks"; reason: string; text: string; written_at: string;
   origin: { session_id: string; event_id: string } | null };
 export type Switches = { day: boolean; journal: boolean; care: boolean };
 export type Topic = "dates" | "plans" | "worries" | "silence";
-export type Rules = Switches & { weekly: number; quiet_from: number; quiet_to: number; topics: Topic[] };
+export type Rules = Switches & { weekly: number; quiet_from: number; quiet_to: number; topics: Topic[]; asks: Ask[] };
+/* Something you want to be asked about. No day chosen means every day. */
+export type Ask = { id: string; text: string; days: number[]; hour: number };
 export type Life = Rules & { model: { key: string; provider_name: string; model: string } | null; stale: boolean; notice: string; tries: number };
 export type Ground = { id: string; text: string; day?: string; session_id?: string; at?: string; mine?: boolean };
 export type Entry = { id: string; kind: "day" | "review"; first_day: string; last_day: string; title: string; body: string;
@@ -18,12 +20,19 @@ export const TOPICS: Record<Topic, [string, string]> = {
   worries: ["你的心事", "你说过难受或紧张，隔一阵问候一句"], silence: ["很久没聊", "四天以上没说话时，只提一次"],
 };
 
-export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics }: Rules): Rules =>
-  ({ day, journal, care, weekly, quiet_from, quiet_to, topics });
+export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics, asks }: Rules): Rules =>
+  ({ day, journal, care, weekly, quiet_from, quiet_to, topics, ...(asks && { asks }) });
+
+export const DAYS = ["一", "二", "三", "四", "五", "六", "日"];
+export function askWhen(a: Pick<Ask, "days" | "hour">) {
+  const which = a.days.length === 0 || a.days.length === 7 ? "每天" : a.days.join() === "0,1,2,3,4" ? "工作日" : a.days.join() === "5,6" ? "周末"
+    : "每周" + a.days.map(d => DAYS[d]).join("、");
+  return which + " " + a.hour + " 点后";
+}
 
 /* How often the model is asked, in the words of someone who pays for it. */
 export function costWords(s: Rules) {
-  const parts = [s.day && "作息每天 1 次", s.journal && "日记每天最多 1 次，月初多 1 次回顾", s.care && "主动关心每周最多 " + s.weekly + " 次"];
+  const parts = [s.day && "作息每天 1 次", s.journal && "日记每天最多 1 次，月初多 1 次回顾", s.care && "主动关心每周最多 " + s.weekly + " 次" + (s.asks?.length ? "，你自己定的另算" : "")];
   return parts.filter(Boolean).join("，");
 }
 /* What leaves this computer, for exactly the parts that are on. */

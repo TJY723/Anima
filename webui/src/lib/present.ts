@@ -39,9 +39,9 @@ function concern(t: Pending) {
     const label = topic ? "关于" + topic + "的约定" : "你们的约定";
     return label + (t.status === "overdue" ? "，结果待确认。" : "，还在计划中。");
   }
-  if (t.cause === "loss") return "你正面对的那份失落。";
+  if (t.cause === "loss") return "还惦记着你正面对的那份失落。";
   if (t.topic === "sleep") return "最挂心的是你现在睡得好不好。";
-  return topic ? "你在" + topic + "方面的近况。" : "你现在过得怎么样。";
+  return topic ? "还惦记着你在" + topic + "方面的近况。" : "还惦记着你现在过得怎么样。";
 }
 
 function presentAttitude(f: Feelings) {
@@ -76,6 +76,7 @@ export function homeAttitude(f: Feelings, initiative: "auto" | "listen" | "idea"
 }
 
 function currentThought(f: Feelings) {
+  if (f.felt?.why) return f.felt.why;
   if (f.inferred) return "这只是对语气的一种推测，真实含义还需要确认。";
   if (f.current === "joy" && f.topic) {
     const topics: Record<string, string> = { study: "学业", project: "项目", creative: "创作", work: "工作" };
@@ -94,12 +95,13 @@ export function presentState(f: Feelings) {
   if (!f.enabled) return { lead: "", others: [], summary: "未启用心境。可以在伙伴设置里开启。", intensity: "", stance: "", concerns: [] };
   if (f.locked) return { lead: f.reason, others: [], summary: f.reason || "当前使用固定心境。", intensity: "", stance: "", concerns: [] };
   const concerns = [...new Set(f.threads.map(t => (t.inferred ? "待确认 · " : "") + concern(t)))];
-  const intensity = !f.current || f.inferred ? "" :
+  const intensity = !f.current && !f.felt || f.inferred ? "" :
     f.strength >= .7 ? "感受强烈" : f.strength >= .35 ? "感受清晰" : "感受轻微";
   const summary = currentThought(f);
   const match = !f.inferred && f.threads.find(t =>
     !t.inferred && (!f.current || (t.cause === f.current && (!f.topic || t.topic === f.topic))));
-  const lead = match ? concern(match) : f.current ? summary : "";
+  // The reason TA gave says more than a line written in advance.
+  const lead = f.felt?.why ? f.felt.why : match ? concern(match) : f.current ? summary : "";
   return { lead, others: concerns.filter(line => line !== lead), summary, concerns, intensity, stance: presentAttitude(f) };
 }
 

@@ -4,7 +4,7 @@
 .model-connect .model-cards button { display: grid; align-content: start; justify-items: start; gap: 3px; padding: 11px 13px; border-radius: 11px; text-align: left; color: var(--foreground); font-weight: 400; border: 1px solid var(--border); background: var(--card); }
 .model-connect .model-cards button:hover:not(:disabled) { border-color: var(--ring); color: var(--foreground); }
 .model-connect .model-cards button[aria-pressed=true] { border-color: var(--primary); background: var(--wash); }
-.model-connect .model-cards strong { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.model-connect .model-cards strong { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
 .model-connect .model-cards strong svg { width: 15px; height: 15px; color: var(--primary); flex: none; }
 .model-connect .model-cards span { font-size: 12.5px; color: var(--muted-foreground); }
 .model-more { display: flex; flex-wrap: wrap; gap: 4px 18px; }

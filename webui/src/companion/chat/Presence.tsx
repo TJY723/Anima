@@ -25,7 +25,12 @@ export function useFeelings(soul: SoulProfile) {
       return next;
     } catch { return undefined; /* The conversation goes on without a flame. */ }
   }, [path, on]);
-  useEffect(() => { void ask(); return () => { ++turn.current; }; }, [ask]);
+  useEffect(() => {
+    void ask();
+    // The feeling itself arrives a moment after the answer, once the exchange has been read.
+    const timer = window.setInterval(() => { if (!document.hidden) void ask(); }, 15000);
+    return () => { ++turn.current; window.clearInterval(timer); };
+  }, [ask]);
   return { feelings: feelings?.enabled ? feelings : undefined, ask };
 }
 

@@ -1,7 +1,7 @@
 // Run with Node.js 24's built-in TypeScript support. No test server or credentials needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
+import { asYou, fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
 import { deadline, localDate } from "../src/lib/deadlines.ts";
 
 test("个人视图只列所选灵魂与本人的记忆，不能混入角色设定或其他助手", () => {
@@ -106,4 +106,9 @@ test("刚作废的内容不挤掉首页有效记忆", () => {
     temporal, namespace_id: "private", updated_at: String(i), created_at: "1",
   }));
   assert.deepEqual(personalMemories(records, { character_namespace_id: "private" }, "global"), [records[0]]);
+});
+
+test("a memory kept in the third person speaks to you on your own pages", () => {
+  assert.equal(asYou("用户计划下周出差，用户会想念青藤"), "你计划下周出差，你会想念青藤");
+  assert.equal(asYou("用户体验课的作业，要改用户名和用户界面"), "用户体验课的作业，要改用户名和用户界面");
 });

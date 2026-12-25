@@ -2,13 +2,13 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from itertools import count
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from anima import Anima
-from anima.core.db import utcnow
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.events import EventIn
 from anima.core.services.feelings import feelings
@@ -21,6 +21,11 @@ FELT = {"kind": "玩笑", "mood": "哭笑不得", "why": "你又把闹钟按掉�
 @pytest.fixture
 def case(tmp_path):
     answers, calls = [], []
+    spoken = count()
+
+    def at():
+        # The same words twice in one millisecond count as one message, which a coarse clock can produce.
+        return (datetime.now(timezone.utc) - timedelta(seconds=1) + timedelta(milliseconds=10 * next(spoken))).isoformat(timespec="milliseconds")
 
     def reply(request):
         calls.append(json.loads(request.content)["messages"])
@@ -35,9 +40,9 @@ def case(tmp_path):
         sid = a.characters.create("青藤", persona={"personality": "嘴硬心软"})
 
         def say(text, answer="知道了。", audience="dm"):
-            lines = [EventIn("user", text, utcnow(), sender_principal_id=a.owner_id)]
+            lines = [EventIn("user", text, at(), sender_principal_id=a.owner_id)]
             if answer:
-                lines.append(EventIn("assistant", answer, utcnow(), sender_principal_id=sid))
+                lines.append(EventIn("assistant", answer, at(), sender_principal_id=sid))
             a.log_realtime_events(platform="qa", character_id=sid, external_session_id="x" + audience, audience=audience, events=lines)
             return a.db.query_one("SELECT id FROM raw_events WHERE role='user' ORDER BY rowid DESC LIMIT 1")[0]
 

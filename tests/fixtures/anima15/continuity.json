@@ -4,6 +4,7 @@
   "disabled": {"can_handoff":true,"handoff":false,"handoff_revision":0},
   "enable": {"handoff":true,"expected_handoff_revision":0},
   "enabled": {"handoff":true,"handoff_revision":1},
+  "disable": {"handoff":false,"expected_handoff_revision":1},
   "directions": {"both":["web_to_qq","qq_to_web"],"recall":["web_to_qq"],"capture":["qq_to_web"]},
   "conflict": {"status":409,"error":"Conflict","message":"连接设置已更新，请刷新后再试。"},
   "forbidden": {"status":403,"error":"PermissionDenied"},
@@ -15,5 +16,19 @@
   "proposal": "1. 渡轮上的人\n2）雨后橱窗\n三、街角旧书店\n先做哪一组？",
   "list": [{"item_id":"demo-item","title":"摄影展选题","source":"webui","expires_at":"2026-12-20T12:00:00Z","revision":1}],
   "detail": {"item_id":"demo-item","title":"摄影展选题","source":"webui","expires_at":"2026-12-20T12:00:00Z","revision":1,"options":[{"position":1,"label":"渡轮上的人"},{"position":2,"label":"雨后橱窗"},{"position":3,"label":"街角旧书店"}],"selected":2},
-  "final_frame": {"continuity":{"used":true,"source":"qq","item_id":"demo-item","expires_at":"2026-12-20T12:00:00Z"},"evidence_check":{"level":"clear","result":"supported","checked_final":true}}
+  "web_request": {"message":"给摄影展想三个选题","use_llm":true,"commit_turn":true,"turn":"demo-web-0001"},
+  "qq_question": "就第二个，继续",
+  "qq_request": "给摄影展想三个构图方案",
+  "qq_reply": "1. 平视\n2. 俯拍\n3. 低机位",
+  "resume_request": {"message":"接着 QQ 的构图方案，选第三个","use_llm":true,"commit_turn":true,"turn":"demo-web-0002"},
+  "final_frame": {"continuity":{"used":true,"source":"qq","item_id":"demo-item","expires_at":"2026-12-20T12:00:00Z"},"evidence_check":{"level":null,"result":"unchecked","checked_final":false}},
+  "legacy_sign": {"you":"小狗","ta":"听见了。"},
+  "manner_request": {"revision":0,"manner":{"signs":[{"you":"小狗","ta":"听见了。","match":"direct","until_exit":true}]}},
+  "evidence_request": {"message":"你还记得我那天穿了什么吗？","review_memory":false,"use_llm":true,"commit_turn":true,"turn":"demo-safe-0001"},
+  "local_fallback": {"level":"none","result":"fallback","checked_final":true},
+  "supported": {"level":"clear","result":"supported","checked_final":true},
+  "memory_edit": {"revision":1,"changes":{"content":"用户周五去摄影展"}},
+  "correction": {"candidate_id":"demo-candidate","memory_id":"demo-memory","disputed":false,"affected_reminders":[]},
+  "approve_change": {"supersede_conflict":true},
+  "undo_edit": {"items":[{"id":"demo-memory","revision":2,"changes":{"content":"用户周三去摄影展"}}],"reason":"撤销"}
 }

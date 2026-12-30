@@ -11,6 +11,7 @@ from anima import Anima
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.dsh import _fact
 from anima.core.services.relationships import Correction
+from anima.core.services.remembering import told
 from anima.core.services.voice import Voice
 
 MANAGE = "/api/dsh/links"
@@ -283,7 +284,7 @@ def test_a_filtered_memory_is_neither_logged_as_read_nor_truncated_before_filter
         a.memories.add(a.owner_id, scope, text, pinned=True)
     _, key = connect(c, sid)
     result = c.post(API + "recall", json=QUERY, headers=auth(key)).raise_for_status().json()
-    assert result == {"context": ""}
+    assert result == {"context": told("none")}
     assert not a.db.query("SELECT * FROM access_log WHERE principal_id=? AND action='recall'", (sid,))
     assert c.get(MANAGE).json()[0]["last_recall_count"] == 0
 
@@ -364,7 +365,7 @@ def test_short_personal_questions_find_the_subject_and_skip_unrelated_possessive
     assert "青梅" in query("你记得我的猫吗？") and "猫粮" not in query("你记得我的猫吗？")
     assert "淡绿色" in query("还记得我的书签吗")
     assert "茶轴" not in query("还记得我的书签吗")
-    assert not query("你还记得我的狗吗？")
+    assert query("你还记得我的狗吗？") == told("none")
     assert not query("好")
     assert "乌龙茶" in query("我喝茶时通常选什么？")
     assert c.get(MANAGE).json()[0]["last_recall_count"] == 1

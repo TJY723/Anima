@@ -308,7 +308,7 @@ class Together:
             talk.insert(0, line)
         message = body.message or next((r["text"] for r in rows if r["soul_id"] != me["id"]), "")
         before = next((r["at"] for r in rows if r["turn"] != body.turn), None)
-        manner = self.manner.of(me["id"])
+        manner = self.manner.through(self.manner.of(me["id"]), target["model"])
         rec = self.recall(me["id"], message, mode="eco", audience="group", limit=6, include_knowledge=False, include_history=False,
                           rehearse=True, include_manner=False)
         if not rec["soul"]:

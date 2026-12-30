@@ -4,7 +4,7 @@ export type Today = { day: string; hours: Hour[]; now: Hour | null; topic: strin
 export type Note = { id: string; topic: Topic | "asks"; reason: string; text: string; written_at: string;
   origin: { session_id: string; event_id: string } | null };
 export type Switches = { day: boolean; journal: boolean; care: boolean };
-export type Topic = "dates" | "plans" | "worries" | "silence";
+export type Topic = "dates" | "plans" | "worries" | "silence" | "weather";
 export type Rules = Switches & { weekly: number; quiet_from: number; quiet_to: number; topics: Topic[]; asks: Ask[] };
 /* Something you want to be asked about. No day chosen means every day. */
 export type Ask = { id: string; text: string; days: number[]; hour: number };
@@ -16,8 +16,9 @@ type Choice = { day: string; said: number; written: boolean };
 export type Shelf = { days: Choice[]; months: Choice[] };
 
 export const TOPICS: Record<Topic, [string, string]> = {
-  dates: ["记下的日子", "生日、纪念日快到时"], plans: ["说好的事", "你提过的计划到了那天"],
+  dates: ["记下的日子", "生日、纪念日快到时，还有春节、中秋这样的节日"], plans: ["说好的事", "你提过的计划到了那天"],
   worries: ["你的心事", "你说过难受或紧张，隔一阵问候一句"], silence: ["很久没聊", "四天以上没说话时，只提一次"],
+  weather: ["变天的时候", "你的城市要下雨、下雪或突然降温时。先选好城市"],
 };
 
 export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics, asks }: Rules): Rules =>
@@ -37,7 +38,7 @@ export function costWords(s: Rules) {
 }
 /* What leaves this computer, for exactly the parts that are on. */
 export function sentWords(s: Switches) {
-  const parts = [s.day && "作息只用 TA 的设定和心情", s.journal && "日记会用到当天你们的私聊", s.care && "主动关心只用起因那一句"];
+  const parts = [s.day && "作息只用 TA 的设定、心情和当天的日期天气", s.journal && "日记会用到当天你们的私聊", s.care && "主动关心只用起因那一句"];
   return parts.filter(Boolean).join("，");
 }
 

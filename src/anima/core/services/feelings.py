@@ -548,6 +548,7 @@ def feelings(
             mood, reason = "平静", "时间过去，先前的感受已经缓和。"
     return {
         "enabled": enabled,
+        "owner": owner,
         "locked": locked,
         "paused": bool(row["paused"]),
         "setting": manual,

@@ -1,13 +1,14 @@
 /* Where the companion works right now: the apps, and the two kinds of model behind it. */
+import type { BackupTrouble } from "./backups";
 
 export type AppState = "fix" | "wait" | "now" | "on" | "new" | "own" | "off";
 export type BoardApp = { id: string; name: string; state: AppState; soul: { id: string; name: string } | null;
   read_at: string | null; wrote_at: string | null; last_at: string | null; note: string };
 export type BoardModel = { state: "missing" | "untried" | "ok" | "error"; provider: string; model: string; at: string | null; error: string };
-export type Board = { apps: BoardApp[]; paused: boolean; models: { talk: BoardModel; search: BoardModel & { done: number; total: number } } };
+export type Board = { apps: BoardApp[]; paused: boolean; backup?: BackupTrouble; models: { talk: BoardModel; search: BoardModel & { done: number; total: number } } };
 
 type When = (iso: string) => string;
-export const appRoute = (id: string) => "#/vessels" + (id === "qq" || id === "wechat" ? "/astrbot" : id === "deepseek" ? "/dsh" : "");
+export const appRoute = (id: string) => "#/vessels/" + encodeURIComponent(id);
 
 /* What really happened there, never just that a setting exists. */
 export function appWords(app: BoardApp, when: When): string {
@@ -20,6 +21,10 @@ export function appWords(app: BoardApp, when: When): string {
     case "new": return "接好了，还没用过";
     default: return app.last_at ? when(app.last_at) + (app.wrote_at === app.last_at ? "记下过话" : "用过") : "接好了，还没用过";
   }
+}
+/* The home page has room for a word or two. What is wrong is told in full there as well. */
+export function appShort(app: BoardApp, when: When): string {
+  return app.state === "on" && app.last_at ? when(app.last_at).trim() : { fix: "断开了", wait: "等你确认", now: "正在用", own: "自己接的", off: "没接", new: "还没用过", on: "还没用过" }[app.state];
 }
 export function modelWords(m: BoardModel, when: When): string {
   if (m.state === "missing") return "没设置";

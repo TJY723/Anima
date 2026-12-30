@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sqlite3
 import sys
 import threading
 import webbrowser
@@ -44,6 +45,7 @@ def serve(args: argparse.Namespace) -> int:
     from anima.core.errors import InstanceLockedError
     from anima.core.instance import Anima
     from anima.core.secrets import MemorySecretStore
+    from anima.core.services import backups
     from anima.server.app import create_app
 
     data_dir = Path(args.data_dir).expanduser().resolve()
@@ -52,8 +54,15 @@ def serve(args: argparse.Namespace) -> int:
         if allow_remote or any(data_dir.is_relative_to(root) or root.is_relative_to(data_dir) for root in regular):
             print("独立试用仅支持本机。请用 --data-dir 指定与常用库完全分开的目录。", file=sys.stderr)
             return 2
+    if state := backups.ailing(data_dir):
+        copies = backups.way_back(data_dir)
+        print({"broken": "记忆库里有读不出来的地方。", "gone": "找不到原来的记忆库。"}[state]
+              + (f"\n有 {copies[0].at[:16].replace('T', ' ')} 的自动备份。要换回它，请先停下服务，再运行：\n"
+                 f'anima rescue --data-dir "{data_dir}"' if copies else "\n没有找到自动备份。"), file=sys.stderr)
     try:
         jr = Anima.open(data_dir, secret_store=MemorySecretStore() if args.preview else None)
+    except sqlite3.DatabaseError:
+        return 6
     except InstanceLockedError:
         print(f"数据目录已被另一个 Anima 实例打开：{data_dir}", file=sys.stderr)
         return 3
@@ -128,6 +137,27 @@ def restore_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def rescue_cmd(args: argparse.Namespace) -> int:
+    from anima.core.errors import InstanceLockedError
+    from anima.core.services import backups
+
+    target = Path(args.data_dir).expanduser().resolve()
+    state = backups.ailing(target)
+    if not state and not args.force:
+        print("记忆库能正常打开，没有改动。确定要换回最近的自动备份时，请加 --force。")
+        return 1
+    try:
+        used = backups.bring_back(target)
+    except InstanceLockedError:
+        print("Anima 还在运行，请先停下它。", file=sys.stderr)
+        return 3
+    if not used:
+        print("没有找到能用的自动备份，没有改动。", file=sys.stderr)
+        return 1
+    print(f"已换回 {used.at[:16].replace('T', ' ')} 的自动备份。原来的文件留在 {target / 'recovery'}。")
+    return 0
+
+
 def _version() -> str:
     import anima
     return anima.__version__
@@ -159,6 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("output", help="输出备份路径（如 ./anima-backup.zip）")
     b.add_argument("--data-dir", default=str(default_data_dir()), help="源数据目录")
     b.set_defaults(func=backup_cmd)
+
+    f = sub.add_parser("rescue", help="记忆库打不开时，换回最近的自动备份")
+    f.add_argument("--data-dir", default=str(default_data_dir()), help="数据目录")
+    f.add_argument("--force", action="store_true", help="记忆库没坏也换回")
+    f.set_defaults(func=rescue_cmd)
 
     r = sub.add_parser("restore", help="从备份包校验并恢复 Anima 数据目录")
     r.add_argument("archive", help="备份压缩包路径（.zip）")

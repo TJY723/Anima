@@ -10,7 +10,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -21,6 +21,7 @@ from anima.core.services.gateway import ModelGateway
 from anima.core.services.people import PeopleService
 from anima.core.services.relationship_signals import read_turn
 from anima.core.services.relationships import Correction, RelationshipService
+from anima.core.services.remembering import asks
 
 Audience = Literal["dm", "group", "public"]
 WINDOW = 200
@@ -101,10 +102,55 @@ def starter(model: str) -> str:
     return next((text for rule, text in STARTERS if re.search(rule, model, re.I)), "")
 
 
+@dataclass(frozen=True)
+class Family:
+    """One maker's models and what people commonly notice in them. A place to start from, the owner has the last word."""
+
+    key: str
+    label: str
+    rule: str
+    plain: tuple[str, ...]
+
+
+FAMILIES = [
+    Family("deepseek", "DeepSeek", r"deepseek", ("purple", "contrast", "dash", "comfort", "summary", "layout")),
+    Family("qwen", "通义千问", r"qwen|qwq", ("service", "layout", "comfort", "summary", "flattery", "machine")),
+    Family("glm", "智谱 GLM", r"glm", ("question", "layout", "service", "flattery", "summary")),
+    Family("doubao", "豆包", r"doubao|seed", ("question", "comfort", "flattery", "service", "summary")),
+    Family("kimi", "Kimi", r"kimi|moonshot", ("layout", "contrast", "summary", "flattery", "dash")),
+    Family("minimax", "MiniMax", r"minimax|abab", ("purple", "comfort", "summary", "contrast")),
+    Family("gpt", "GPT", r"gpt|(?:^|/)o\d", ("flattery", "contrast", "layout", "question", "service", "dash", "comfort")),
+    Family("claude", "Claude", r"claude", ("contrast", "dash", "comfort", "question", "summary")),
+    Family("gemini", "Gemini", r"gemini", ("layout", "flattery", "summary", "contrast", "question")),
+    Family("open", "Llama、Mistral 等", r"llama|mistral|gemma|phi", ("service", "layout", "machine", "summary")),
+]
+_STARTER_OF = {"doubao": "doubao", "gpt": "gpt", "open": "llama"}
+APPS = {"app:astrbot": "QQ、微信等（AstrBot）", "app:dsh": "DeepSeek Harness", "app:mcp": "其他连上的应用"}
+
+
+def family(model: str) -> Family | None:
+    return next((f for f in FAMILIES if re.search(f.rule, model, re.I)), None)
+
+
 class Example(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     you: str = Field(min_length=1, max_length=120)
     ta: str = Field(min_length=1, max_length=240)
+
+
+class Sign(BaseModel):
+    """Something only the two of them understand: what the owner says, and what it means or how to answer."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    you: str = Field(min_length=1, max_length=40)
+    ta: str = Field(min_length=1, max_length=120)
+
+    @field_validator("you", "ta")
+    @classmethod
+    def one_line(cls, value: str) -> str:
+        if "\n" in value:
+            raise ValueError("暗号写在一行里")
+        return value
 
 
 class Manner(BaseModel):
@@ -129,7 +175,9 @@ class Manner(BaseModel):
     plain: list[str] = Field(default_factory=lambda: list(TICS), max_length=len(TICS))
     mend: Literal["off", "local", "model"] = "local"
     examples: list[Example] = Field(default_factory=list, max_length=6)
+    signs: list[Sign] = Field(default_factory=list, max_length=12)
     in_group: str = Field("", max_length=200)
+    forgot: str = Field("", max_length=80)  # What they say when something from the past does not come back.
     prompt: str = Field("", max_length=1200)
 
     @field_validator("marks", "marks_own", "plain", "phrases", "avoid")
@@ -148,8 +196,10 @@ class Manner(BaseModel):
         own = [self.length_own, self.emoji_own, self.actions_own, *self.marks_own]
         if any("\n" in t or len(t) > 60 for t in own):
             raise ValueError("自己写的说明每条最多 60 个字，不能换行")
-        texts = [self.self_name, self.in_group, self.prompt, *own, *self.phrases, *self.avoid,
-                 *(t for e in self.examples for t in (e.you, e.ta))]
+        if "\n" in self.forgot:
+            raise ValueError("想不起来时说的话写在一行里")
+        texts = [self.self_name, self.in_group, self.forgot, self.prompt, *own, *self.phrases, *self.avoid,
+                 *(t for e in [*self.examples, *self.signs] for t in (e.you, e.ta))]
         if any(private_chat_text(t) for t in texts):
             raise ValueError("内容像是包含密码、密钥、代码块或电脑里的路径。这些文字会发给模型，请先去掉")
         return self
@@ -177,8 +227,18 @@ class Manner(BaseModel):
         if self.in_group and audience != "dm":
             out.append("在群里：" + self.in_group)
         out += [TICS[key].rule for key in TICS if key in self.plain]
+        if self.forgot and asks(message):
+            out.insert(0, f"真的想不起来时，照这个意思说：{self.forgot}")
         if self.prompt and close:
             out.append(self.prompt)
+        if close:
+            low = message.casefold()
+            given = [s for s in self.signs if s.you.casefold() in low]
+            if given:
+                # What was just said decides this answer, so it stands before everything else.
+                out.insert(0, "对方刚说了你们的暗号，照着它的意思回应，不要解释：" + "；".join(f"「{s.you}」：{s.ta}" for s in given))
+            elif self.signs and not plainly:
+                out.append("你们之间的暗号，只有你们懂，不要对别人说起：" + "；".join(f"「{s.you}」：{s.ta}" for s in self.signs[:8]))
         if self.examples and close:
             out.append("下面几句是你平时说话的样子，只学语气，不照抄内容：\n"
                        + "\n".join(f"对方：{e.you}\n你：{e.ta}" for e in self.examples))
@@ -197,8 +257,7 @@ class Manner(BaseModel):
         """For writing on one's own, such as a diary: nobody is spoken to."""
         out = [f"自称「{self.self_name}」。"] if self.self_name else []
         out += [EMOJI["none"] if self.emoji == "none" else "",
-                *(MARKS[m] for m in self.marks if m in ("no_period", "ellipsis", "plain_words")),
-                *(TICS[key].rule for key in ("contrast", "summary", "dash", "purple") if key in self.plain)]
+                *(MARKS[m] for m in self.marks if m in ("no_period", "ellipsis", "plain_words"))]
         return "".join(out)
 
     # ------------------------------------------------------------------ what the model answered
@@ -268,6 +327,52 @@ def note_for(db: Database, model: str) -> str:
     return row["note"] if row else ""
 
 
+class ModelHabits(BaseModel):
+    """What to keep out of one model's answers. Every model has its own tics, whoever speaks through it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    plain: list[str] = Field(default_factory=lambda: list(TICS), max_length=len(TICS))
+    avoid: list[str] = Field(default_factory=list, max_length=60)
+    mend: Literal["off", "local", "model"] = "local"
+
+    @field_validator("plain", "avoid")
+    @classmethod
+    def once(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(v.strip() for v in value if v.strip()))
+
+    @model_validator(mode="after")
+    def checked(self) -> ModelHabits:
+        if set(self.plain) - TICS.keys():
+            raise ValueError("包含未知的模型腔类别")
+        if any(len(p) > 24 or "\n" in p or private_chat_text(p) for p in self.avoid):
+            raise ValueError("不要说的话每句最多 24 个字，不能换行，也不能包含密码或密钥")
+        return self
+
+
+def habits_of(db: Database, model: str) -> ModelHabits | None:
+    row = db.query_one("SELECT habits_json FROM model_habits WHERE model=?", (model,))
+    return ModelHabits.model_validate_json(row["habits_json"]) if row else None
+
+
+def through(db: Database, manner: Manner, model: str) -> Manner:
+    """The companion as heard through this model. Until the model has settings of its own, the older ones count."""
+    habits = habits_of(db, model) if model else None
+    if not habits:
+        return manner
+    liked = {p.casefold() for p in manner.phrases}
+    avoid = [*manner.avoid, *(w for w in habits.avoid if w.casefold() not in liked and w not in manner.avoid)]
+    return manner.model_copy(update={"plain": habits.plain, "mend": habits.mend, "avoid": avoid})
+
+
+def writing_note(db: Database, model: str, manners: Iterable[Manner | None] = ()) -> str:
+    """The same for pages written on one's own, where only some of the tics can appear."""
+    habits = habits_of(db, model)
+    plain = set(habits.plain) if habits else {key for m in manners if m for key in m.plain}
+    rules = "".join(TICS[key].rule for key in ("contrast", "summary", "dash", "purple") if key in plain)
+    words = "不说这些词句：" + "、".join(f"「{w}」" for w in habits.avoid) + "。" if habits and habits.avoid else ""
+    return "\n".join(t for t in (rules, words, note_for(db, model)) if t)
+
+
 def _card_text(text: Any, name: str) -> str:
     if not isinstance(text, str):
         return ""
@@ -299,6 +404,16 @@ def from_card(persona: dict[str, Any], name: str) -> dict[str, Any]:
     return {"examples": fine[:6], "prompt": "" if private_chat_text(prompt) else prompt[:1200]}
 
 
+def _counted(replies: list[str], known: list[str]) -> dict[str, Any]:
+    tics = {k: sum(bool(t.found.search(r)) for r in replies) for k, t in TICS.items()}
+    said = Counter(p for r in replies for p in {c for c in _CLAUSE.split(r) if 2 <= len(c) <= 12 and _CJK.search(c)})
+    skip = {p.casefold() for p in known}
+    often = [(p, n) for p, n in said.most_common(40) if n >= 3 and p.casefold() not in skip and not private_chat_text(p)]
+    return {"replies": len(replies),
+            "tics": sorted(({"key": k, "count": n} for k, n in tics.items() if n), key=lambda x: -x["count"]),
+            "often": [{"text": p, "count": n} for p, n in often[:8]]}
+
+
 class MannerIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(ge=0)
@@ -308,6 +423,11 @@ class MannerIn(BaseModel):
 
 class NoteIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    model: str = Field(min_length=1, max_length=200)
+    note: str = Field("", max_length=600)
+
+
+class HabitsIn(ModelHabits):
     model: str = Field(min_length=1, max_length=200)
     note: str = Field("", max_length=600)
 
@@ -393,6 +513,57 @@ class MannerService:
                 c.execute("DELETE FROM model_notes WHERE model=?", (body.model,))
             return self.models()
 
+    def through(self, manner: Manner, model: str) -> Manner:
+        return through(self.db, manner, model)
+
+    def speakers(self) -> dict[str, Any]:
+        """Everything that puts words into a companion's mouth: models used here, and apps with a model of their own."""
+        with self.db.tx():
+            rows = [{**m, "app": False} for m in self.models() if not m["model"].startswith("app:")]
+            live = "SELECT 1 FROM {} l JOIN app_tokens t ON t.id=l.token_id WHERE t.revoked_at IS NULL LIMIT 1"
+            linked = {"app:astrbot": bool(self.db.query_one(live.format("astrbot_links"))),
+                      "app:dsh": bool(self.db.query_one(live.format("dsh_links"))),
+                      "app:mcp": bool(self.db.query_one(
+                          "SELECT 1 FROM app_tokens t JOIN characters c ON c.id=t.principal_id WHERE t.revoked_at IS NULL"
+                          " AND t.id NOT IN (SELECT token_id FROM astrbot_links UNION SELECT token_id FROM dsh_links) LIMIT 1"))}
+            rows += [{"model": key, "provider": label, "speaks": False, "note": note_for(self.db, key), "starter": "", "app": True}
+                     for key, label in APPS.items() if linked[key] or habits_of(self.db, key)]
+            for row in rows:
+                habits, kind = habits_of(self.db, row["model"]), family(row["model"])
+                row |= {"saved": bool(habits), "habits": (habits or ModelHabits()).model_dump(), "family": kind.key if kind else ""}
+        return {"speakers": rows, "tics": [{"key": k, "label": t.label, "example": t.example} for k, t in TICS.items()],
+                "families": [{"key": f.key, "label": f.label, "plain": list(f.plain), "note": starter(_STARTER_OF.get(f.key, f.key))}
+                             for f in FAMILIES]}
+
+    def set_habits(self, body: HabitsIn) -> dict[str, Any]:
+        with self.db.tx() as c:
+            self.set_note(NoteIn(model=body.model, note=body.note))
+            c.execute("INSERT INTO model_habits(model,habits_json,updated_at) VALUES (?,?,?) ON CONFLICT(model) DO UPDATE"
+                      " SET habits_json=excluded.habits_json,updated_at=excluded.updated_at",
+                      (body.model, json.dumps(body.model_dump(exclude={"model", "note"}), ensure_ascii=False), utcnow()))
+        return self.speakers()
+
+    def heard_from(self, model: str) -> dict[str, Any]:
+        """What this model really says often, counted on this computer from the answers it wrote."""
+        if model == "app:astrbot":
+            rows = self.db.query(
+                "SELECT content FROM raw_events WHERE role='assistant' AND platform IN ('qq','wechat') AND import_batch_id IS NULL"
+                " ORDER BY occurred_at DESC,rowid DESC LIMIT ?", (WINDOW,))
+        elif model.startswith("app:"):
+            rows = []  # The other apps keep their answers to themselves.
+        else:
+            # The outbound log knows which model wrote which turn, and the turn is part of the saved line's key.
+            turns = {r["turn"] for r in self.db.query(
+                "SELECT substr(r.value,6) AS turn FROM egress_log g, json_each(g.item_refs_json) r"
+                " WHERE g.purpose='soul_playground' AND g.status='ok' AND g.model=? AND r.value LIKE 'turn:%'"
+                " ORDER BY g.at DESC LIMIT 1000", (model,))}
+            rows = [r for r in self.db.query(
+                "SELECT content,external_event_id AS key FROM raw_events WHERE platform='playground' AND role='assistant'"
+                " AND external_event_id IS NOT NULL ORDER BY occurred_at DESC,rowid DESC LIMIT 2000")
+                if r["key"].split(":")[1:2] and r["key"].split(":")[1] in turns][:WINDOW] if turns else []
+        habits = habits_of(self.db, model)
+        return _counted([r["content"] for r in rows], habits.avoid if habits else [])
+
     # ------------------------------------------------------------------ while talking
 
     def recent(self, soul: str, limit: int = 12) -> list[str]:
@@ -401,11 +572,13 @@ class MannerService:
             "SELECT content FROM raw_events WHERE sender_principal_id=? AND role='assistant'"
             " ORDER BY occurred_at DESC,rowid DESC LIMIT ?", (soul, limit))]
 
-    def hint(self, soul: str, message: str, *, audience: Audience, to_owner: bool, limit: int = 900) -> str:
-        """For apps that write the reply themselves. Nothing is added until the owner has saved this page."""
+    def hint(self, soul: str, message: str, *, audience: Audience, to_owner: bool, limit: int = 900,
+             through: str = "") -> str:
+        """For apps that write the reply themselves. Nothing is added until the owner has saved something for it."""
         manner = saved(self.db, soul)
-        if not manner:
+        if not manner and not habits_of(self.db, through):
             return ""
+        manner = self.through(manner or Manner(), through)
         out, room = [], limit
         for line in manner.lines(message, audience=audience, to_owner=to_owner,
                                  recent=self.recent(soul) if manner.phrases else []):
@@ -413,6 +586,8 @@ class MannerService:
             if room < 0:
                 break
             out.append(line)
+        if (note := note_for(self.db, through)) and len(note) < room:
+            out.append(note)
         return "\n".join(out)
 
     def speaking(self, soul: str, message: str, *, audience: Audience, to_owner: bool, manner: Manner, model: str,
@@ -443,11 +618,5 @@ class MannerService:
         with self.db.tx():
             self._soul(soul)
             manner, replies = self.of(soul), self.recent(soul, WINDOW)
-        tics = {k: sum(bool(t.found.search(r)) for r in replies) for k, t in TICS.items()}
-        said = Counter(p for r in replies for p in {c for c in _CLAUSE.split(r) if 2 <= len(c) <= 12 and _CJK.search(c)})
-        known = {p.casefold() for p in [*manner.phrases, *manner.avoid]}
-        often = [(p, n) for p, n in said.most_common(40) if n >= 3 and p.casefold() not in known and not private_chat_text(p)]
-        return {"replies": len(replies),
-                "tics": sorted(({"key": k, "count": n} for k, n in tics.items() if n), key=lambda x: -x["count"]),
-                "often": [{"text": p, "count": n} for p, n in often[:8]],
+        return {**_counted(replies, [*manner.phrases, *manner.avoid]),
                 "phrases": [{"text": p, "count": sum(p.casefold() in r.casefold() for r in replies)} for p in manner.phrases]}

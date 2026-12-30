@@ -46,3 +46,20 @@ test("group numbers accept common separators and reject anything else", () => {
   assert.deepEqual(botGroups(""), []);
   for (const bad of ["读书群", "12", "555001a", Array.from({ length: 33 }, (_, i) => 10000 + i).join(" ")]) assert.equal(botGroups(bad), null);
 });
+
+test("the flame inside AstrBot is the one Anima draws", async () => {
+  const { build } = await import("esbuild");
+  const { readFile } = await import("node:fs/promises");
+  const root = new URL("../", import.meta.url);
+  const { outputFiles: [made] } = await build({ entryPoints: [new URL("src/lib/room.ts", root).pathname.replace(/^\/(\w:)/, "$1")],
+    bundle: true, format: "esm", charset: "utf8", write: false, absWorkingDir: new URL(".", root).pathname.replace(/^\/(\w:)/, "$1") });
+  const kept = await readFile(new URL("../adapters/astrbot/astrbot_plugin_anima/views/home/flame.js", root), "utf8");
+  assert.equal(kept.replaceAll("\r\n", "\n"), made.text, "运行 npm run room 重新生成");
+});
+
+test("the page inside AstrBot never turns words into markup and keeps nothing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("../../adapters/astrbot/astrbot_plugin_anima/views/home/app.js", import.meta.url), "utf8");
+  assert.deepEqual(page.match(/innerHTML|insertAdjacentHTML|outerHTML|document\.write/g), ["innerHTML"]);  // The flame's own drawing.
+  assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie|\bfetch\(|https?:\/\/(?!…)/);
+});

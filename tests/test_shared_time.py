@@ -69,7 +69,7 @@ def test_an_older_library_keeps_every_memory_and_the_same_rules_apply_in_both_pl
         after = {r["id"]: dict(r) for r in a.db.query("SELECT * FROM memories")}
         assert len(before) == 81 and before.keys() == after.keys()
         for mid, row in after.items():
-            assert row.pop("tier") is None
+            assert row.pop("tier") is None and row.pop("cues") == ""
             assert row["activation"] == (1.0 if kept({**row, "tier": None}) else 0.2), row
             assert {**row, "activation": 0.2} == before[mid]
 

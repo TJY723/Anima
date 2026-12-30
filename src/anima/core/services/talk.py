@@ -17,6 +17,8 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.services.events import EventService
 from anima.core.services.pictures import PictureService
+from anima.core.services.reminders import ReminderService
+from anima.core.services.stickers import StickerService
 from anima.core.services.tiers import tier_of
 
 PLATFORM = "playground"
@@ -96,6 +98,8 @@ class Talk:
     def __init__(self, db: Database, events: EventService, pictures: PictureService) -> None:
         self.db = db
         self.pictures = pictures
+        self.stickers: StickerService | None = None
+        self.reminders: ReminderService | None = None
         self.events = events
 
     def page(self, soul: str, audience: str, *, limit: int = 40, skip: int = 0) -> dict[str, Any]:
@@ -115,8 +119,12 @@ class Talk:
         turns = {line["turn"] for line in lines if line["turn"]}
         receipts = self._receipts(turns, lines[0]["occurred_at"], lines[-1]["occurred_at"]) if turns else {}
         pictures = self.pictures.of_events([line["id"] for line in lines])
+        stickers = self.stickers.of_events([line["id"] for line in lines]) if self.stickers else {}
+        kept = self.reminders.of_turns({f"talk:{soul}:{turn}": turn for turn in turns}) if self.reminders else {}
         for line in lines:
+            line["reminders"] = kept.get(line["turn"], []) if line["role"] == "assistant" else []
             line["pictures"] = pictures.get(line["id"], [])
+            line["sticker"] = stickers.get(line["id"])
             line["receipt"] = receipts.get(line["turn"]) if line["role"] == "assistant" and line["turn"] else None
         return {"session_id": row["id"], "more": len(rows) > limit, "lines": lines}
 
@@ -172,6 +180,11 @@ class Talk:
                 if sources and set(sources) <= set(wanted):
                     c.execute("UPDATE memory_candidates SET status='reverted', resolved_at=? WHERE id=?", (utcnow(), r["id"]))
             shown = [p["id"] for found in self.pictures.of_events(wanted).values() for p in found]
+            # A reminder asked for in these words goes with them.
+            for r in c.execute(f"SELECT external_event_id AS key FROM raw_events WHERE id IN ({marks}) AND role='user'", tuple(wanted)).fetchall():
+                parts = (r["key"] or "").split(":")
+                if len(parts) == 3:
+                    c.execute("DELETE FROM reminders WHERE soul_id=? AND source_key=?", (soul, f"talk:{soul}:{parts[1]}"))
             result = self.events.drop(c, f"id IN ({marks})", tuple(wanted))
         self.pictures.sweep(only=shown)
         return result

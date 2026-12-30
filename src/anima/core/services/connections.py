@@ -120,6 +120,11 @@ def _model(core: "Anima", *roles: Any) -> dict[str, Any]:
             "model": cfg["model"], "at": last["at"] if last else None, "error": (last["error"] or "") if last and last["status"] != "ok" else ""}
 
 
+def model_state(core: "Anima") -> dict[str, Any]:
+    """The model that speaks and writes for a companion, without anything about the account behind it."""
+    return _model(core, "chat", "extraction")
+
+
 def board(core: "Anima", bots: "AstrBotLinks", harness: Any, *, local: bool) -> dict[str, Any]:
     """Every app and model at one glance, the ones that need a hand first. Only what is known, nothing assumed."""
     apps = []
@@ -155,7 +160,7 @@ def board(core: "Anima", bots: "AstrBotLinks", harness: Any, *, local: bool) -> 
     apps.sort(key=lambda a: order.index(a["state"]))
     stats = core.vectors.stats()
     return {"apps": apps, "models": {
-        "talk": _model(core, "chat", "extraction"),
+        "talk": model_state(core),
         "search": {**_model(core, "embedding"), "done": stats["embedded_memories"] + stats["embedded_chunks"],
                    "total": stats["total_memories"] + stats["total_chunks"]}},
-        "paused": core.gateway.get_policy()["paused"]}
+        "paused": core.gateway.get_policy()["paused"], "backup": core.backups.trouble()}

@@ -1,13 +1,15 @@
 import type { SimulateResult } from "../api";
 import type { Level } from "./time";
 import type { Shot } from "./pictures";
+import type { Sent } from "./stickers";
+import type { Reminder } from "./reminders";
 
 /* One exchange on the companion's own page: what was said, what came back, and what it rested on. */
 export type Recalled = { id: string; content: string; level: Level };
 export type Receipt = { provider: string; model: string; tokens_in: number | null; tokens_out: number | null;
   duration_ms: number | null; memories: Recalled[]; gone: number };
 export type SavedLine = { id: string; role: "user" | "assistant"; content: string; occurred_at: string;
-  turn: string | null; receipt: Receipt | null; pictures?: Shot[] };
+  turn: string | null; receipt: Receipt | null; pictures?: Shot[]; sticker?: Sent | null; reminders?: Reminder[] };
 /* A picture picked in this window that has not been put into the vault yet. */
 export type Held = { key: string; blob: Blob };
 export type SavedPage = { session_id: string | null; lines: SavedLine[]; more: boolean };
@@ -19,7 +21,7 @@ export type Turn = {
   receipt?: Receipt | null; result?: SimulateResult; mood?: { from: string; to: string };
   /* How the companion felt before this was said, and which reading that came from. */
   was?: { mood: string; felt?: string };
-  shots?: Shot[]; drawn?: Shot[];
+  shots?: Shot[]; drawn?: Shot[]; sticker?: Sent | null; reminders?: Reminder[];
   /* Pictures still to be stored, and stored ones no model has looked at. */
   held?: Held[]; unseen?: string[];
   /* The first words of the answer are here. */
@@ -35,10 +37,10 @@ export function turnsOf(lines: SavedLine[]): Turn[] {
     if (line.role === "user") {
       turns.push({ key: line.turn ?? line.id, at: line.occurred_at, said: line.content, state: "done", saved: true, mine: line.id, shots: line.pictures });
     } else if (last && !last.reply && (line.turn ? last.key === line.turn : true)) {
-      last.reply = line.content; last.answer = line.id; last.receipt = line.receipt; last.drawn = line.pictures;
+      last.reply = line.content; last.answer = line.id; last.receipt = line.receipt; last.drawn = line.pictures; last.sticker = line.sticker; last.reminders = line.reminders;
     } else {
       turns.push({ key: line.turn ? line.turn + ":ta" : line.id, at: line.occurred_at, reply: line.content, state: "done", saved: true,
-        answer: line.id, receipt: line.receipt, drawn: line.pictures });
+        answer: line.id, receipt: line.receipt, drawn: line.pictures, sticker: line.sticker, reminders: line.reminders });
     }
   }
   return turns;

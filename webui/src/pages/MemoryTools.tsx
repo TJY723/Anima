@@ -23,7 +23,7 @@ export function applyBatch(action: MemoryAction, selected: Ref[], content?: stri
 export function offerUndo(action: "trash" | "merge", result: Result, reload: () => Promise<void>) {
   const trash = action === "trash";
   toast(trash ? "已将 " + result.count + " 条记忆移入回收站" : "已合并为一条记忆", {
-    description: trash ? "可在「全部记忆管理」的回收站恢复。" : "其余记忆已移入回收站。可以在详情中撤销。",
+    description: trash ? "可以在「工具 → 回收站」里找回。" : "其余记忆已移入回收站。可以在详情中撤销。",
     duration: 8500,
     action: {
       label: "撤销",

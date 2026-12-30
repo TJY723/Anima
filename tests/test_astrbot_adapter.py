@@ -81,7 +81,7 @@ def test_transport_pairs_once_and_passes_only_the_correct_identity():
             assert channel.accept("wechat", "test", "00003") is None
             assert channel.accept("qq", "test", "3") is None
             assert channel.accept("qq", "test", "00003") == permitted
-            assert await channel.recall(permitted, "湖水") == "湖水采样"
+            assert await channel.recall(permitted, "湖水") == ("湖水采样", "")
             await channel.capture(permitted, "湖水", "好呀", "event", "conv")
             again = Bridge(target, client)
             assert await again.connect(key) == key
@@ -211,7 +211,7 @@ def test_groups_are_matched_by_opaque_tags_and_bystanders_are_not_recorded():
             assert link.accept_group("qq", "demo", "555") == place and link.persona
             assert link.accept_group("qq", "demo", "556") is None and link.accept("qq", "demo", "555") is None
             stranger = identity_tag(key, "qq", "demo", "777")
-            assert await link.recall(stranger, "你好", place) == "群里的话"
+            assert await link.recall(stranger, "你好", place) == ("群里的话", "")
             assert sent[-1]["audience"] == "group" and sent[-1]["group_tag"] == place
             with pytest.raises(Refused):
                 await link.capture(stranger, "你好", "在", "m", "c", place)

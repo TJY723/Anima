@@ -8,11 +8,12 @@ import { Block, ErrorNote, Loading, useAction } from "../bits";
 import { askWhen, costWords, DAYS, quietWords, rulesOf, sentWords, TOPICS, type Ask, type Life, type Rules, type Topic } from "../lib/life";
 import { zone } from "../lib/time";
 import { useApp } from "../store";
+import { OutsideRules } from "./Outside";
 import "./life.css";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-/* Beyond the four ready-made reasons: anything you want to be asked about, on the days you say. */
+/* Beyond the ready-made reasons: anything you want to be asked about, on the days you say. */
 function Asks({ asks, busy, save }: { asks: Ask[]; busy: boolean; save: (next: Ask[]) => Promise<unknown> }) {
   const [draft, edit] = useState<Omit<Ask, "id">>();
   return <div className="care-asks">
@@ -78,6 +79,7 @@ export function LifeSettings({ soul }: { soul: SoulProfile }) {
       <h3>不打扰的时段</h3><div className="quiet-hours">{hour("quiet_from", "从几点开始不打扰")}<span>到</span>{hour("quiet_to", "几点以后可以打扰")}
         {life.quiet_from === life.quiet_to && <small>{quietWords(life.quiet_from, life.quiet_to)}</small>}</div>
     </div>}
+    <OutsideRules soul={soul}/>
     <ErrorNote error={act.error}/>
     {model && <p className="part-hint life-model">{on
       ? `由 ${model.provider_name} 的 ${model.model} 来写。${costWords(life)}。算上失败重试，一天不超过 ${life.tries} 次。${sentWords(life)}。`

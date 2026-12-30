@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { AskHost } from "./components/Ask";
 import { Tips } from "./components/Tips";
+import { Ringing } from "./shell/Ringing";
 import { Frame, Loading } from "./bits";
 import { setupState } from "./lib/setup";
 import { Mark, Shell } from "./shell/Shell";
@@ -167,6 +168,7 @@ export default function App() {
         </main>
       </Shell>
       {started && !intro && <Overlays/>}
+      {started && !intro && <Ringing/>}
       <AskHost/><Tips/>
       <Toaster position="top-center" offset={14} closeButton/>
     </TooltipProvider>

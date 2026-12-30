@@ -78,10 +78,6 @@ export function Block({ id, title, hint, action, children, tile, className = "" 
   </section>;
 }
 
-export function Level({ value, label }: { value: number; label: string }) {
-  return <span className="level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><i style={{ width: value + "%" }}/></span>;
-}
-
 /* A quiet note on a plain tint. */
 export function Callout({ icon, children, tone = "default", className }: { icon?: ReactNode; children: ReactNode; tone?: "default" | "yellow" | "blue" | "red"; className?: string }) {
   const tint = tone === "yellow" ? "bg-[var(--tag-yellow)]" : tone === "red" ? "bg-[var(--tag-red)]" : "bg-[var(--wash)]";

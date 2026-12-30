@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
-from anima.core.services.backup_io import copy_for_upgrade, export_snapshot, sha256
+from anima.core.services.backup_io import copy_for_upgrade, export_snapshot, own_state, sha256
 
 if TYPE_CHECKING:
     from anima.core.services.archive import ArchiveService
@@ -202,7 +203,8 @@ class RestoreService:
             raise NotFound("未找到恢复点")
         export_snapshot(folder / "before", out, check_limits=self.archive.check_backup_limits)
 
-    def preview(self, source: Path | None, point_id: str | None = None) -> dict:
+    def preview(self, source: Path | None, point_id: str | None = None, *, digest: str | None = None) -> dict:
+        """``digest`` is what this library noted down for a copy it made itself. A file that still matches is trusted."""
         with self._lock:
             self._expire()
             if _read(self.root)["state"] == "pending":
@@ -219,23 +221,31 @@ class RestoreService:
                     self.export_point(point_id, source)
                 if not source:
                     raise PolicyViolation("请选择一个备份文件或恢复点")
+                if digest:
+                    # Compare and unpack the same bytes. The original may lie in a folder others can write to.
+                    source = Path(shutil.copyfile(source, Path(workspace.name) / "own.zip"))
+                own = point_id is not None or (digest is not None and sha256(source) == digest)
                 stage = Path(workspace.name) / "data"
                 stage.mkdir()
-                info = self.archive.prepare_restore(source, stage)
+                info = self.archive.prepare_restore(source, stage, own_state(self.archive.db, self.archive.instance_id) if own else None)
                 # Only the local installation can identify its managed app configurations.
                 # Retain these exact hashes as revoked links, without carrying over tokens.
-                local = self.archive.db.query("SELECT client_id,entry_hash FROM managed_connections")
+                try:
+                    local = self.archive.db.query("SELECT client_id,entry_hash FROM managed_connections")
+                except sqlite3.DatabaseError:
+                    local = []
                 if local:
                     conn = sqlite3.connect(stage / "anima.db")
                     try:
                         with conn:
+                            conn.execute("DELETE FROM managed_connections")
                             conn.executemany("INSERT INTO managed_connections VALUES (?,NULL,?)", local)
                     finally:
                         conn.close()
                 fingerprints = fingerprint(stage)
                 result = {"preview_id": key, "sha256": sha256(source), "counts": info["counts"],
                           "created_at": info["created_at"], "schema_version": info["schema_version"],
-                          "expires_seconds": _TTL}
+                          "expires_seconds": _TTL, "own": own}
                 self._plans[key] = (time.monotonic(), workspace, fingerprints)
                 return result
             except BaseException:

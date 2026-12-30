@@ -79,11 +79,13 @@ class Live:
         if self._stopped:
             raise Stopped
 
-    def ear(self, manner: Manner, message: str, *, shape: Callable[[str], str] | None = None) -> Callable[[str], None]:
-        """What the gateway calls with everything written so far. ``shape`` takes out what is not part of the answer."""
+    def ear(self, manner: Manner, message: str, *, shape: Callable[[str], str] | None = None,
+            hold: bool = False) -> Callable[[str], None]:
+        """What the gateway calls with everything written so far. ``shape`` takes out what is not part of the answer.
+        ``hold`` keeps it back until it has been checked."""
         self._shown = ""
         # An answer the model may be asked to rewrite is shown when that is over.
-        quiet = self._tell is None or manner.mend == "model" and not grave(message)
+        quiet = hold or self._tell is None or manner.mend == "model" and not grave(message)
 
         def heard(text: str) -> None:
             self.check()

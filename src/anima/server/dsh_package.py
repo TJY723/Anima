@@ -24,7 +24,9 @@ FILES = (
     "index.js",
     "locale/en.json",
     "locale/zh.json",
+    "nearby.js",
     "package.json",
+    "phone.js",
 )
 HERE = Path(__file__).resolve().parent
 
@@ -82,6 +84,8 @@ def metadata(*, local: bool) -> dict:
         "version": VERSION,
         "sha256": hashlib.sha256(data).hexdigest(),
         "local_path": str(path) if path and local and os.name == "nt" else None,
+        # Only a released build knows that this very file is online.
+        "url": f"https://github.com/TJY723/Anima/releases/download/v{VERSION}/{FILENAME}" if path else None,
     }
 
 

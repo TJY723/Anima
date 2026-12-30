@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, PlugZap, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, ChevronRight, PlugZap, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +12,14 @@ import { Block, Callout, ErrorNote, Loading, useAction } from "../bits";
 import { fmtTime } from "../labels";
 import { ModelConnect } from "../components/ModelConnect";
 import { NO_MODEL, connectBody, readyToTry, type Connected } from "../lib/models";
-import { ModelNotes } from "../companion/ModelNotes";
-import type { ModelNote } from "../lib/manner";
+import { KeepRules } from "./KeepRules";
+import ModelHabits from "./ModelHabits";
 import Recovery from "./Recovery";
 
 const PURPOSE_LABEL: Record<string, string> = {
   story_write: "写长篇回忆",
   dream_extract: "整理记忆",
+  memory_edit: "帮你改记忆",
   auto_digest: "自动总结",
   embed_memory: "建立记忆索引",
   embed_chunk: "建立资料索引",
@@ -44,7 +45,7 @@ const PURPOSE_LABEL: Record<string, string> = {
 };
 
 export default function Settings({ section }: { section?: SettingsSection }) {
-  const active = !!section && section !== "help";
+  const active = !!section && section !== "help" && section !== "plain";
   const { reload } = useApp();
   const [cfg, setCfg] = useState<ModelsConfig | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
@@ -52,19 +53,16 @@ export default function Settings({ section }: { section?: SettingsSection }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(NO_MODEL);
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, string[]>>({});
-  const [notes, setNotes] = useState<ModelNote[]>();
   const act = useAction();
 
   const load = async () => {
     act.setError(null);
     try {
-      const [c, eg, cs, spoken] = await Promise.all([
+      const [c, eg, cs] = await Promise.all([
         api.get<ModelsConfig>("/models/config"),
         api.get<EgressEntry[]>("/egress", { limit: 60 }),
         api.get<CostSummary>("/models/cost", { days: 30 }),
-        api.get<ModelNote[]>("/manner/models"),
       ]);
-      setNotes(spoken);
       setCfg(c);
       setEgress(eg);
       setCost(cs);
@@ -146,6 +144,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
   };
 
   // Retain the draft in component state, never in storage or a hidden password field.
+  if (section === "plain") return <ModelHabits/>;
   if (!active) return null;
   if (!cfg) return <div className="space-y-4">
     {act.error && <Recovery />}
@@ -243,17 +242,18 @@ export default function Settings({ section }: { section?: SettingsSection }) {
             <div><dt>不配置模型</dt><dd>仍可记录、导入和查找，全部在本机完成</dd></div>
           </dl>
         </Block>
-        {notes && <Block tile="gold" title="给模型的话" hint="每个模型的毛病不一样。写在这里的话跟着模型走，所有伙伴共用。">
-          <ModelNotes models={notes} changed={setNotes}/>
-        </Block>}
+        <Block title="说话像 AI？" hint="每个模型的口癖不一样，可以一个一个地设，所有伙伴共用。">
+          <a className="text-link" href="#/settings/plain">去 AI 腔<ChevronRight/></a>
+        </Block>
       </aside>
     </div>}
 
     {section === "rules" && <div className="split">
       <div>
+        <KeepRules policy={cfg.policy} busy={act.busy} save={savePolicy}/>
         <Block title="自动整理">
           {rule("auto_extract", "导入后自动整理", "Anima 运行时，新的聊天记录会在后台整理成记忆。")}
-          {rule("read_moods", "聊完后体会心情", "用整理记忆的模型读最近几句，心情由 TA 自己说。同一位伙伴最快 45 秒一次。关掉后只按字词粗略判断。", true)}
+          {rule("read_moods", "聊完后体会心情", "用整理记忆的模型读最近几句，心情由 TA 自己说。同一位伙伴最快 45 秒一次。你们聊过几天后，TA 还会从你说过的话和记忆里挑一件事，写一句怎么看你，最多每天试一次。开了表情包时，也由它挑哪张合适。关掉后不写这句，心情和表情包只按字词粗略判断。", true)}
           {rule("quiet_mode", "有依据的内容直接保存", "你说过的事实和合理推断自动保存。冲突、不确定或只由助手提到的内容仍会问你。")}
           <div className="switch-line">
             <span>每天定时整理<small>到点后整理还没读过的对话。</small></span>

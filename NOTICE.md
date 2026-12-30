@@ -21,6 +21,7 @@ Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代�
 | lucide-react | ISC、MIT | Lucide 图标及部分源自 Feather 的图标 |
 | cmdk | MIT | Ctrl+K 搜索面板 |
 | sonner | MIT | 操作提示 |
+| qrcode-generator | MIT | 生成手机扫的连接码 |
 | Inter（`@fontsource-variable/inter`） | SIL OFL 1.1 | 界面字体，本地打包，不从外部加载 |
 | 思源黑体（`@fontsource-variable/noto-sans-sc`） | SIL OFL 1.1 | 中文界面字体，本地打包，不从外部加载 |
 | 思源宋体（`@fontsource-variable/noto-serif-sc`） | SIL OFL 1.1 | 名字、标题和回忆正文，本地打包，不从外部加载 |
@@ -31,6 +32,15 @@ Anima 的原创部分采用 [Apache License 2.0](LICENSE)。下列第三方代�
 ## Windows 离线分发
 
 安装包内置 [CPython 3.13.17 Windows embeddable distribution](https://www.python.org/downloads/release/python-31317/)，保留原发行版的许可和运行库。Python 的许可见安装目录下的 `runtime/LICENSE.txt`。服务依赖按 `uv.lock` 选取，许可随包保存在 `runtime/packages`。WebUI 的依赖许可和字体声明随安装包存放在 `licenses/web` 下。各组件适用其原有许可。
+
+## 数据
+
+| 来源 | 许可 | 用在哪里 |
+|---|---|---|
+| [Open-Meteo](https://open-meteo.com/) | CC BY 4.0 | 天气预报和地名查询。默认不取，选了城市以后才向它的免费接口请求。免费接口限非商业用途，商业使用请自行向 Open-Meteo 申请 |
+| [GeoNames](https://www.geonames.org/) | CC BY 4.0 | `src/anima/core/services/cities.py` 里的城市位置，经 Open-Meteo 查得，四舍五入到 0.1 度，个别位置做过更正 |
+
+农历的大小月由系统自带的日历得出，并和天文计算核对。节气由太阳位置算出。
 
 ## 只参考做法，没有复制代码
 

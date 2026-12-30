@@ -16,6 +16,7 @@ const SettingsPanel = lazy(() => import("./Settings"));
 const tabs: FrameTab[] = [
   { key: "general", label: "常规与外观", icon: <SlidersHorizontal/>, to: "general" },
   { key: "models", label: "AI 模型", icon: <Cpu/>, to: "settings" },
+  { key: "plain", label: "去 AI 腔", icon: <Feather/>, to: "settings/plain" },
   { key: "rules", label: "整理规则", icon: <ListChecks/>, to: "settings/rules" },
   { key: "data", label: "备份与用量", icon: <DatabaseBackup/>, to: "settings/data" },
   { key: "help", label: "帮助", icon: <LifeBuoy/>, to: "settings/help" },

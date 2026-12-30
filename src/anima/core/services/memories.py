@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
+from collections.abc import Callable
 from typing import Any, Iterable
 
 from anima.core import textsearch
@@ -16,7 +19,7 @@ EPISTEMIC = ("user_confirmed", "user_stated", "ai_inferred", "speculative")
 TEMPORAL = ("timeless", "planned", "ongoing", "completed", "expired")
 _MUTABLE = ("content", "kind", "realm", "epistemic", "temporal", "valid_from", "valid_to", "occurred_at",
             "importance", "stability", "activation", "pinned", "visibility",
-            "emotion_tag", "emotion_intensity", "source_channel", "tier")
+            "emotion_tag", "emotion_intensity", "source_channel", "tier", "cues")
 
 VIVID_THRESHOLD = 0.65
 DORMANT_THRESHOLD = 0.25
@@ -32,6 +35,27 @@ def memory_clarity_state(mem: dict[str, Any]) -> str:
     if act >= DORMANT_THRESHOLD:
         return "fading"
     return "dormant"
+
+
+ALWAYS = "*"  # The one cue that needs no word: this memory is in mind in every conversation.
+ALWAYS_MOST = 3
+_BETWEEN = re.compile(r"[、,，;；\n]+")
+
+
+def cue_words(text: str) -> list[str]:
+    return list(dict.fromkeys(w.strip() for w in _BETWEEN.split(text) if w.strip()))
+
+
+def cue_in(cues: str, message: str) -> str:
+    """The longest cue that is really said. Latin words count as whole words only, so "ai" is not in "said"."""
+    said = unicodedata.normalize("NFKC", message).casefold()
+    for word in sorted(cues.split("\n"), key=len, reverse=True):
+        low = unicodedata.normalize("NFKC", word).casefold()
+        if not low or low == ALWAYS:
+            continue
+        if re.search(r"(?<![a-z0-9])" + re.escape(low) + r"(?![a-z0-9])", said) if low.isascii() else low in said:
+            return word
+    return ALWAYS if ALWAYS in cues.split("\n") else ""
 
 
 def _valid_realm(realm: str) -> bool:
@@ -55,6 +79,11 @@ def _validate_changes(values: dict[str, Any]) -> dict[str, Any]:
                 raise PolicyViolation("未知的记忆级别")
         elif key in ("valid_from", "valid_to", "occurred_at") and value is None:
             continue
+        elif key == "cues" and isinstance(value, str) and "\0" not in value:
+            words = cue_words(value)
+            if len(words) > 12 or any(len(w) > 24 for w in words):
+                raise PolicyViolation("触发词最多 12 个，每个最多 24 个字")
+            cleaned[key] = "\n".join(words)
         elif not isinstance(value, str) or "\0" in value:
             raise PolicyViolation(f"{key} 应为有效文本")
         else:
@@ -99,12 +128,12 @@ class MemoryService:
             reason: str = "", change_set_id: str | None = None,
             source_platform: str = "", source_agent_id: str | None = None,
             emotion_tag: str = "", emotion_intensity: float = 0.0,
-            source_channel: str = "", tier: str | None = None) -> str:
+            source_channel: str = "", tier: str | None = None, cues: str = "") -> str:
         self.permissions.require(actor_id, namespace_id, "write")
         clean = _validate_changes(dict(content=content, kind=kind, realm=realm, epistemic=epistemic,
                                        temporal=temporal, importance=importance, pinned=pinned,
                                        visibility=visibility, stability=stability, occurred_at=occurred_at,
-                                       valid_from=valid_from, valid_to=valid_to))
+                                       valid_from=valid_from, valid_to=valid_to, cues=cues))
         if tier:
             clean.update(settle(_validate_changes({"tier": tier})))
             pinned = bool(clean["pinned"])
@@ -121,6 +150,8 @@ class MemoryService:
                    source_platform=source_platform.strip(), source_agent_id=source_agent_id,
                    emotion_tag=emotion_tag.strip()[:24], emotion_intensity=emo_int,
                    source_channel=source_channel.strip()[:96])
+        if clean["cues"]:
+            row["cues"] = clean["cues"]
         if clean.get("tier"):
             row["tier"] = clean["tier"]
         if kept({"tier": None, **row}):
@@ -228,8 +259,10 @@ class MemoryService:
                namespaces: list[str] | None = None, realms: list[str] | None = None,
                include_expired: bool = False,
                allowed_visibilities: tuple[str, ...] | None = None,
-               log_access: bool = True) -> list[dict[str, Any]]:
+               log_access: bool = True, cued: bool = False) -> list[dict[str, Any]]:
         """Lexical baseline search restricted to the reader's readable namespaces & audience visibility.
+
+        ``cued`` is for conversations: memories whose own cue words are said come first, whatever their text.
 
         Permission and audience visibility filtering happen in SQL before any ranking.
         """
@@ -279,15 +312,19 @@ class MemoryService:
             ):
                 candidates.setdefault(r["id"], dict(r))
 
+        called = self._called(query, " AND ".join(where), params, candidates) if cued and query.strip() else {}
         hits = []
         for row in candidates.values():
-            if subject:
+            if row["id"] in called:
+                row["cue"] = called[row["id"]]
+                lexical = 1.0
+            elif subject:
                 lexical = 1.0 if subject.pattern.search(row["content"]) else 0.0
             else:
                 lexical = textsearch.overlap_score(query, row["content"])
             if lexical <= 0:
                 continue
-            score = lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))
+            score = (1.5 if row["cue"] == ALWAYS else 2.0) + row["importance"] if row.get("cue") else lexical * (0.6 + 0.4 * row["importance"]) * (0.5 + 0.5 * min(row["activation"], 1.0))
             row["score"] = round(score, 4)
             row["level"] = tier_of(row)
             row["explanation"] = {
@@ -304,6 +341,48 @@ class MemoryService:
         if log_access:
             self.log_recall(reader_id, hits)
         return hits
+
+    def wider(self, reader_id: str, namespaces: list[str], fits: Callable[[str], bool], *, limit: int, more: int,
+              allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+        """For a question the usual search has no answer to: whatever ``fits``, else the ``more`` weightiest memories.
+
+        Words seldom repeat exactly: 学什么乐器 is answered by 在学大提琴. Whoever reads both can tell.
+        """
+        scope = [n for n in self.permissions.readable_namespaces(reader_id) if n in set(namespaces)]
+        rows = [dict(r) for r in self.db.query(
+            "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title, n.owner_principal_id AS namespace_owner_id,"
+            " p.kind AS owner_kind, p.display_name AS owner_name FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
+            " LEFT JOIN principals p ON p.id=n.owner_principal_id"
+            " WHERE m.namespace_id IN (SELECT value FROM json_each(?)) AND m.deleted_at IS NULL AND m.temporal!='expired'"
+            " AND (? IS NULL OR m.visibility IN (SELECT value FROM json_each(?)))"
+            " ORDER BY m.pinned DESC, (m.importance * 0.55 + m.activation * 0.45) DESC, m.updated_at DESC, m.id LIMIT 2000",
+            (json.dumps(scope), *(json.dumps(allowed_visibilities) if allowed_visibilities else None,) * 2))]
+        found = [r for r in rows if fits(r["content"])][:limit]
+        for row in (chosen := found or rows[:more]):
+            row["score"] = round(float(row["importance"]) * 0.3, 4)
+            row["level"] = tier_of(row)
+            row["explanation"] = {"namespace": row["namespace_title"], "namespace_kind": row["namespace_kind"], "lexical_overlap": 0.0,
+                                  "importance": row["importance"], "activation": row["activation"],
+                                  "status": f"{row['realm']} / {row['epistemic']} / {row['temporal']}"}
+        return chosen
+
+    def _called(self, message: str, where: str, params: list[Any], candidates: dict[str, dict[str, Any]]) -> dict[str, str]:
+        """Memories that the owner tied to words, under the same access conditions as every other candidate."""
+        found: dict[str, str] = {}
+        always = 0
+        for r in self.db.query(
+            "SELECT m.*, n.kind AS namespace_kind, n.title AS namespace_title,"
+            " n.owner_principal_id AS namespace_owner_id, p.kind AS owner_kind, p.display_name AS owner_name"
+            " FROM memories m JOIN namespaces n ON n.id=m.namespace_id LEFT JOIN principals p ON p.id=n.owner_principal_id"
+            f" WHERE m.cues<>'' AND {where} ORDER BY m.importance DESC, m.updated_at DESC, m.id", params,
+        ):
+            word = cue_in(r["cues"], message)
+            if word == ALWAYS:
+                always += 1
+            if word and (word != ALWAYS or always <= ALWAYS_MOST):
+                candidates.setdefault(r["id"], dict(r))
+                found[r["id"]] = word
+        return found
 
     def log_recall(self, reader_id: str, hits: list[dict[str, Any]]) -> None:
         """Record only results actually exposed to the reader, never intermediate candidates."""

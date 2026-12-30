@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import threading
@@ -67,6 +68,14 @@ class TrayBridge:
         finally:
             self._pending = None
             self._serial.release()
+
+    def note(self, name: str, text: str) -> None:
+        """A small note beside the tray icon. The words travel as base64, so a line stays a line."""
+        packed = (base64.b64encode(part.encode()).decode() for part in (name[:40], text[:200]))
+        try:
+            self.send("ANIMA_NOTE " + " ".join(packed))
+        except (OSError, ValueError):
+            pass  # The tray is closing. The reminder still waits inside.
 
     def read(self) -> str:
         state = self._request("-", "read")

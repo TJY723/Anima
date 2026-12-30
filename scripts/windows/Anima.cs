@@ -8,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
@@ -44,6 +45,11 @@ internal static class Anima {
     static void Alert(string text) {
         if (Silent) Console.Error.WriteLine(text);
         else MessageBox.Show(text, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    static bool Ask(string text) {
+        if (Silent) { Console.Error.WriteLine(text); return Environment.GetEnvironmentVariable("ANIMA_RESCUE") == "1"; }
+        return MessageBox.Show(text, Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
     }
 
     [STAThread]
@@ -360,11 +366,13 @@ internal static class Anima {
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出 " + Caption, null, (s,e) => quit.Set());
             icon.DoubleClick += (s,e) => request("open");
+            icon.BalloonTipClicked += (s,e) => request("open");
             menu.Opening += (s,e) => request("status");
             service.StartInfo = info;
             service.OutputDataReceived += (s,e) => {
                 if (e.Data == "ANIMA_READY") ready.Set();
-                else if (e.Data != null && e.Data.Length <= 110 && e.Data.StartsWith("ANIMA_", StringComparison.Ordinal))
+                else if (e.Data != null && e.Data.Length <= (e.Data.StartsWith("ANIMA_NOTE ", StringComparison.Ordinal) ? 1100 : 110)
+                    && e.Data.StartsWith("ANIMA_", StringComparison.Ordinal))
                     events.Enqueue(e.Data);
             };
             // Do not persist user data, prompts or provider errors in desktop logs.
@@ -375,9 +383,33 @@ internal static class Anima {
             var clock = Stopwatch.StartNew();
             int exit = 0;
             long lastStatus = 0, nextCheck = 0;
+            var waking = new Regex(@"^ANIMA_RESCUE (broken|gone) (\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$");
             timer.Interval = 180;
             timer.Tick += (s,e) => {
                 if (quit.WaitOne(0)) { Application.ExitThread(); return; }
+                string first;
+                if (!opened && events.TryPeek(out first) && first.StartsWith("ANIMA_RESCUE", StringComparison.Ordinal)) {
+                    events.TryDequeue(out first);
+                    Match lost = waking.Match(first);
+                    if (lost.Success) {
+                        // The question may stay open for a while, and it must not be asked twice.
+                        timer.Stop();
+                        bool gone = lost.Groups[1].Value == "gone";
+                        string day = Int32.Parse(lost.Groups[3].Value) + " 月 " + Int32.Parse(lost.Groups[4].Value) + " 日 " + lost.Groups[5].Value;
+                        bool yes = Ask((gone ? "找不到原来的记忆库了。" : "记忆库里有读不出来的地方，可能是断电或硬盘出错造成的。")
+                            + "\n\n要换回 " + day + " 的自动备份吗？在那之后的聊天和记忆不在里面。"
+                            + (gone ? "\n\n选「否」会重新开始，备份还会留着。" : "坏掉的这份会留在电脑上。\n\n选「否」会照旧打开试试。"));
+                        try { service.StandardInput.WriteLine(yes ? "rescue" : "keep"); } catch (IOException) { }
+                        clock.Restart();
+                        timer.Start();
+                    } else if (first == "ANIMA_RESCUED no") {
+                        timer.Stop();
+                        Alert("自动备份也没能打开，没有改动任何文件。请先把记忆目录整个复制一份，再到项目主页求助。");
+                        clock.Restart();
+                        timer.Start();
+                    }
+                    return;
+                }
                 if (service.HasExited || (!opened && clock.Elapsed.TotalSeconds > 90)) {
                     timer.Stop();
                     exit = 1;
@@ -385,6 +417,7 @@ internal static class Anima {
                     if (code == 3) Alert("记忆库已打开。请先关闭其他版本的 Anima。");
                     else if (code == 4) Alert("端口 " + port + " 已被占用。请关闭占用该端口的程序，再启动 Anima。记忆库未更改。");
                     else if (code == 5) Alert("无法打开或升级记忆库。请检查磁盘空间、目录权限及数据版本。升级前的恢复点在记忆目录的 recovery 文件夹中。");
+                    else if (code == 6) Alert("记忆库读不出来了，也没有换回备份。请先不要删除任何文件，把记忆目录整个复制一份，再到项目主页求助。");
                     else Alert("服务尚未就绪。请检查磁盘空间，并重新打开 Anima。");
                     Application.ExitThread();
                     return;
@@ -408,6 +441,16 @@ internal static class Anima {
                     if (page.Success) {
                         Browse(url + "#unlock=" + page.Groups[2].Value
                             + (page.Groups[1].Value == "SETTINGS" ? "&view=general" : ""));
+                        continue;
+                    }
+                    // A reminder the owner asked for. It is shown once and never written anywhere.
+                    Match note = Regex.Match(line, @"^ANIMA_NOTE ([A-Za-z0-9+/=]{4,240}) ([A-Za-z0-9+/=]{4,820})$");
+                    if (note.Success) {
+                        try {
+                            string said = Encoding.UTF8.GetString(Convert.FromBase64String(note.Groups[2].Value));
+                            if (!Silent) icon.ShowBalloonTip(20000, Encoding.UTF8.GetString(Convert.FromBase64String(note.Groups[1].Value)),
+                                said.Length > 250 ? said.Substring(0, 250) : said, ToolTipIcon.None);
+                        } catch (FormatException) { }
                         continue;
                     }
                     Match summary = Regex.Match(line, @"^ANIMA_LINKS ([0-9]{1,8}) ([0-9]{1,8}) ([0-9]{1,8})$");

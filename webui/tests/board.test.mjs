@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appWords, modelWords, needsYou, searchWords, splitBoard } from "../src/lib/board.ts";
+import { appRoute, appShort, appWords, modelWords, needsYou, searchWords, splitBoard } from "../src/lib/board.ts";
 import { arcPoints } from "../src/lib/feelings.ts";
 import { flameOf, moodHue } from "../src/lib/aura.ts";
 import { presentState } from "../src/lib/present.ts";
 import { askWhen } from "../src/lib/life.ts";
-import { mannerLine } from "../src/lib/manner.ts";
+import { advised, mannerLine, ready } from "../src/lib/manner.ts";
 
 const app = (id, state, more = {}) => ({ id, name: id, state, soul: null, read_at: null, wrote_at: null, last_at: null, note: "", ...more });
 const model = (state, more = {}) => ({ state, provider: "", model: "", at: null, error: "", ...more });
@@ -18,6 +18,22 @@ test("an app says only what was seen", () => {
   assert.equal(appWords(app("qq", "fix", { note: "连接断开了" }), when), "连接断开了");
   const { shown, more, off } = splitBoard([app("a", "fix"), app("b", "on"), app("c", "on"), app("d", "off")], 2);
   assert.deepEqual([shown.length, more, off.length], [2, 1, 1]);
+});
+
+test("the home page says the same in fewer words, and leads to the row it speaks of", () => {
+  assert.equal(appShort(app("qq", "on", { last_at: "t", wrote_at: "t" }), when), "14:02");
+  assert.equal(appShort(app("qq", "fix", { note: "连接断开了，重新配对就好" }), when), "断开了");
+  assert.equal(appShort(app("qq", "new"), when), "还没用过");
+  assert.deepEqual([appRoute("wechat"), appRoute("token:我的 脚本")], ["#/vessels/wechat", "#/vessels/" + encodeURIComponent("token:我的 脚本")]);
+});
+
+test("advice for a model keeps what was written for it, and half a secret sign is not kept", () => {
+  const now = { plain: ["dash"], words: ["赋能"], note: "别总说嗯" };
+  const next = advised(now, { plain: ["service"], note: "少用比喻" });
+  assert.deepEqual([next.plain, next.words, next.note], [["service"], ["赋能"], "别总说嗯\n少用比喻"]);
+  assert.equal(advised(next, { plain: ["service"], note: "少用比喻" }).note, next.note);
+  assert.deepEqual(ready([{ you: "月亮", ta: "抬头" }, { you: "", ta: " " }]), [{ you: "月亮", ta: "抬头" }]);
+  assert.equal(ready([{ you: "月亮", ta: "" }]), null);
 });
 
 test("without an embedding model search still works and says how", () => {

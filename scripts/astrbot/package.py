@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "astrbot_plugin_anima"
 PLUGIN = ROOT / "adapters" / "astrbot" / NAME
-FILES = ("main.py", "bridge.py", "metadata.yaml", "_conf_schema.json", "logo.png", "README.md", "LICENSE", "NOTICE.md")
+FILES = ("main.py", "bridge.py", "metadata.yaml", "_conf_schema.json", "logo.png", "README.md", "LICENSE", "NOTICE.md",
+         *("views/home/" + name for name in ("index.html", "style.css", "app.js", "flame.js", "icon.svg")))
 
 
 def package(folder: Path) -> Path:

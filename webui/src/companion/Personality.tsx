@@ -7,8 +7,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type CoreValueItem, type SoulGoal, type SoulProfile } from "../api";
 import { MOOD_PRESETS, fmtRel, fmtTime } from "../labels";
-import { moodLabel } from "../lib/soulHome";
-import { Block, Level } from "../bits";
+import { bondPercent, moodLabel } from "../lib/soulHome";
+import { nowOf } from "../lib/bond";
+import { Block } from "../bits";
+import { BondPath, useBond } from "./Bond";
 import { SoulAvatar } from "../components/SoulAvatar";
 import { LifeSettings } from "./Life";
 import type { Companion } from "./useCompanion";
@@ -145,15 +147,15 @@ function Feelings({ soul, path, busy, change, open }: Companion & { open: boolea
     warmth: Math.round(a.warmth * 100), trust: Math.round(a.trust * 100),
   });
   const history = soul.affect_history ?? [];
+  const { bond } = useBond(soul.id);
   const levels = [["warmth", "亲近感"], ["trust", "信任度"]] as const;
   return <Block tile="rose" id="partner-calibrate" className="tinted" title="心情与关系" hint={"现在是「" + moodLabel(a.mood) + "」，" + fmtRel(a.updated_at) + "更新。"}
     action={!editing && <Button size="sm" variant="outline" onClick={() => edit(true)}>校准</Button>}>
-    {!editing ? <dl className="levels">
-      {levels.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>
-        <Level value={Math.round(a[key] * 100)} label={label}/><b>{Math.round(a[key] * 100)}%</b>
-      </dd></div>)}
-      {a.locked && <p>已锁定，不随对话变化</p>}
-    </dl> : <form className="grid gap-4" onSubmit={async e => {
+    {!editing ? <div className="bond-line">
+      {bond?.enabled && <><p><strong>{nowOf(bond).name}</strong>{nowOf(bond).how}</p><BondPath bond={bond}/>
+        <a className="text-link" href={"#/me/" + soul.id}>在「此刻」里改阶段和写法</a></>}
+      {a.locked && <p className="part-hint">心情已锁定，不随对话变化。</p>}
+    </div> : <form className="grid gap-4" onSubmit={async e => {
       e.preventDefault();
       if (await change(() => api.patch<SoulProfile>(path + "/affect", {
         ...form, warmth: form.warmth / 100, trust: form.trust / 100, reason: "手动校准",
@@ -163,15 +165,18 @@ function Feelings({ soul, path, busy, change, open }: Companion & { open: boolea
         <Input className="bg-card" required maxLength={24} list="mood-words" value={form.mood} placeholder="用你自己的词，例如 哭笑不得" onChange={e => setForm({ ...form, mood: e.target.value })}/>
         <datalist id="mood-words">{MOOD_PRESETS.map(m => <option key={m} value={m}/>)}</datalist>
       </label>
-      {levels.map(([key, label]) => <label className="field" key={key}><span>{label}<b>{form[key]}%</b></span>
-        <input type="range" min={0} max={100} value={form[key]} onChange={e => setForm({ ...form, [key]: +e.target.value })}/>
-      </label>)}
       <label className="field">近况说明
         <Input className="bg-card" value={form.mood_note} onChange={e => setForm({ ...form, mood_note: e.target.value })} placeholder="为什么是这种心情"/>
       </label>
       <label className="field">记忆摘要
         <Textarea className="bg-card" rows={3} value={form.impression} onChange={e => setForm({ ...form, impression: e.target.value })}/>
       </label>
+      <details className="more"><summary>更细的：亲近感和信任度</summary>
+        <p className="part-hint">只影响 TA 遇到难题时，是先自己核实，还是和你一起拿主意。到了「亲近」以后就不看这两项了。</p>
+        {levels.map(([key, label]) => <label className="field" key={key}><span>{label}<b>{bondPercent(form[key] / 100)}%</b></span>
+        <input type="range" min={0} max={100} value={form[key]} onChange={e => setForm({ ...form, [key]: +e.target.value })}/>
+      </label>)}
+      </details>
       <label className="switch-line"><span>锁定心情<small>暂时不随对话变化</small></span>
         <Switch checked={form.locked} onCheckedChange={locked => setForm({ ...form, locked })}/>
       </label>

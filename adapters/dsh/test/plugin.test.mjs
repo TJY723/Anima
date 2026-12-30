@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { apply, name } from "../index.js";
 import { parseInvite, eligible, createBridge } from "../bridge.js";
+import { homeOrigins } from "../nearby.js";
+import { phonePage } from "../phone.js";
 
 const A = { id: "a-work", title: "Sample A", path: resolve("fixture-one") };
 const B = { id: "b-work", title: "Sample B", path: resolve("fixture-two") };
@@ -36,7 +38,7 @@ function setup(transport) {
     webServer: { register(r) { route = r; return () => {}; } },
     get(k) { return this[k]; },
     on(k, cb) { events.set(k, cb); return () => {}; },
-    inject(_k, fn) { return fn(this); },
+    inject(k, fn) { return k.every(x => this[x]) ? fn(this) : undefined; },
     effect(fn) { return fn(); },
     systemPrompt: { context(p) { provider = p; return () => {}; } },
   };
@@ -257,7 +259,7 @@ test("only the local owner settings page can read or edit the selected workspace
   async function post(replace, ip = "127.0.0.1") {
     const req = {
       method: "POST", socket: { remoteAddress: ip },
-      headers: { origin: "http://localhost:23840", host: "localhost:23840", "x-anima-view": proof,
+      headers: { origin: "http://localhost:23840", host: "localhost:23840", "x-dsh-anima-view": proof,
         "content-type": "application/json", ...replace },
       async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ action: "list" })); },
     };
@@ -266,7 +268,7 @@ test("only the local owner settings page can read or edit the selected workspace
     return res;
   }
   assert.equal((await post({})).data.workspaces.length, 2);
-  for (const change of [{ origin: "https://other" }, { "x-anima-view": "stale" }, { origin: undefined },
+  for (const change of [{ origin: "https://other" }, { "x-dsh-anima-view": "stale" }, { origin: undefined },
     { host: "rebound.local", origin: "http://rebound.local" }, { "content-type": "text/plain" }]) {
     assert.equal((await post(change)).status, 403);
   }
@@ -356,4 +358,75 @@ test("project writes are explicit, scoped, and independent of personal capture",
   await app.step("normal chat");
   await app.end("normal chat");
   assert.equal(app.requests.filter(req => req.url.endsWith("/progress")).length, 1);
+});
+
+test("a phone app without web services still loads the plugin and gets its own page", async () => {
+  const s = setup();
+  const { workspaceRegistry, webServer, ...bare } = s.ctx;
+  const pages = [];
+  apply({ ...bare, androidPanel: { page: p => { pages.push(p); return () => {}; } } });
+  assert.equal(s.route, undefined);
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].entry, "sidebar");
+  const { inject } = await import("../index.js");
+  for (const missing of ["webServer", "workspaceRegistry"]) assert.ok(!inject.includes(missing));
+});
+
+test("on a phone only the owner's own messages count, not automations or lines written by the app", async () => {
+  const s = setup(), sent = [];
+  const reply = async (url, o) => { sent.push(url); return Response.json(url.endsWith("dsh") ? { token: key } : url.endsWith("recall") ? { context: "睡眠" } : profile); };
+  const bridge = createBridge(s.ctx, reply, { phone: true });
+  await bridge.manage({ action: "pair", id: "phone", invite });
+  const plain = { ...msg("我回来了", { kind: "user" }) };
+  assert.equal(eligible(plain), "");
+  assert.equal(eligible(plain, true), "我回来了");
+  assert.equal(eligible({ ...msg("[DSH] 继续刚才的回答", { kind: "user" }) }, true), "");
+  assert.equal(eligible({ ...msg("看看 /sdcard/Download/a.txt", { kind: "user" }) }, true), "");
+  const ask = async (id, message = plain) => {
+    const agent = { session: { header: { id, cwd: "/data/user/0/app/files/home" } } };
+    await bridge.prepare({ agent, turn: 1, messages: [message], signal: new AbortController().signal }, async () => ({}));
+    return bridge.context({ agent });
+  };
+  assert.match(await ask("1b2c"), /睡眠/);
+  const before = sent.length;
+  assert.equal(await ask("auto_rule_1b2c"), "");
+  assert.equal(await ask("1b2d", msg("我回来了", { kind: "user", principal: { kind: "guest" } })), "");
+  assert.equal(sent.length, before);
+});
+
+test("a phone code names private addresses only and always carries a fingerprint", () => {
+  const home = "https://192.168.1.8:8740", pin = "p".repeat(43);
+  const both = home + ",https://100.70.0.2:8740";
+  assert.deepEqual(parseInvite(["Anima2", both, code, pin].join("|")), { origin: both, code, pin });
+  for (const bad of ["http://192.168.1.8:8740", "https://8.8.8.8:8740", "https://home.example:8740", "https://192.168.1.8",
+    home + "/x", home + ",", [home, home, home, home, home].join(",")]) {
+    assert.equal(homeOrigins(bad), null, bad);
+    assert.throws(() => parseInvite(["Anima2", bad, code, pin].join("|")));
+  }
+  assert.throws(() => parseInvite(["Anima2", home, code].join("|")));
+  assert.throws(() => parseInvite(["Anima2", home, code, "short"].join("|")));
+});
+
+test("the phone page pairs, keeps the code off the screen, and asks twice before leaving", async () => {
+  const s = setup();
+  const reply = async (url, o) => s.requests.push(url) && Response.json(url.endsWith("dsh") ? { token: key } : url.endsWith("disconnect") ? {} : profile);
+  const page = phonePage(createBridge(s.ctx, reply, { phone: true }));
+  const act = (event, value) => page.action({ event, value });
+  const find = async id => JSON.stringify(await page.render({})).includes('"id":"' + id + '"');
+  assert.ok(await find("invite"));
+  assert.ok((await act("pair")).error);
+  await act("invite", invite);
+  const field = (await page.render({})).children.flatMap(n => n.children ?? []).find(n => n.id === "invite");
+  assert.equal(field.secret, true);
+  assert.equal(await act("pair"), undefined);
+  const shown = JSON.stringify(await page.render({}));
+  assert.ok(shown.includes("North") && !shown.includes(key) && !shown.includes(code));
+  assert.ok(!(await find("leave")));
+  await act("ask-leave");
+  assert.ok(await find("leave"));
+  await act("leave");
+  assert.ok(await find("invite"));
+  await act("way", "local"); await act("note", "先说结论"); await act("write", true); await act("local");
+  assert.ok(JSON.stringify(await page.render({})).includes("先说结论"));
+  assert.ok((await act("note", "password: 1"), await act("local")).error);
 });

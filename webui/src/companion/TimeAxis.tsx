@@ -121,7 +121,9 @@ export function TimeAxis({ soul, home }: { soul: SoulProfile; home: HomeState["h
   }, [slot, soul.id, view]);
   useEffect(() => { shown.current = Math.max(PAGE, seen.get(slot)?.items.length ?? 0); }, [slot]);
   useEffect(() => { void load(); }, [load, overview]);
-  const now = new Date(), lunar = lunarDay(now);
+  const now = new Date(), outside = home?.outside;
+  // Browsers begin a few lunar months a day late, so the server has the first word.
+  const lunar = [outside?.lunar || lunarDay(now), ...(outside?.today ?? [])].filter(Boolean).join("，");
   const quiet = page && view !== "diary" && page.items.every(i => i.type === "met" && !i.origin);
   return <section className="time" aria-label="时光">
     <header>

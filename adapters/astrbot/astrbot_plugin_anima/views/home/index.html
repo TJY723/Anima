@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TA 的房间</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header id="top" hidden>
+      <div class="who"><h1 id="name"></h1><select id="links" aria-label="换一位伙伴" hidden></select><p id="state"></p></div>
+      <nav id="tabs" role="tablist" aria-label="TA 的房间"></nav>
+    </header>
+    <main id="page" tabindex="-1"><p class="quiet">正在打开…</p></main>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

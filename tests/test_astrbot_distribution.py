@@ -45,6 +45,7 @@ def test_install_archive_deterministic_minimal_and_no_overwrite(tmp_path):
         "logo.png",
         "main.py",
         "metadata.yaml",
+        *(f"views/home/{name}" for name in ("index.html", "style.css", "app.js", "flame.js", "icon.svg")),
     }
     with zipfile.ZipFile(plugin) as z:
         assert len(z.namelist()) == len(files) and z.testzip() is None

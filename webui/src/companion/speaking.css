@@ -45,6 +45,7 @@
 .pair label { grid-column: 1; display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; }
 .pair label > span { font-size: 13.5px; color: var(--muted-foreground); }
 .pair textarea { min-height: 38px; font: 400 15px/1.7 var(--font-serif); }
+.sign label { grid-template-columns: 44px minmax(0, 1fr); }
 .pair .quiet-icon { grid-column: 2; grid-row: 1; }
 
 .trial form { display: grid; gap: 10px; }

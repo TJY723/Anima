@@ -1,12 +1,14 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Feather, History, MessageCircle, Pause, PencilLine, Play } from "lucide-react";
+import { Feather, History, Library, Pause, PencilLine, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Block } from "../bits";
 import { Portrait } from "../components/Portrait";
 import { Days } from "../companion/Days";
+import { Reminders } from "../companion/Reminders";
 import { StatusBoard } from "../companion/Board";
+import { BondCard } from "../companion/Bond";
 import { MoodFix } from "../companion/MoodFix";
 import { Engraved, Facts } from "../companion/Rail";
 import { Knock, OwnTime } from "../companion/OwnTime";
@@ -24,7 +26,7 @@ import { useResponsePreview } from "./FeelingJournal";
 import { api, type SoulProfile } from "../api";
 import type { Manner } from "../lib/manner";
 import type { Relationship } from "./RelationshipPanel";
-import { bondPercent, moodLabel, profileParts } from "../lib/soulHome";
+import { moodLabel, profileParts } from "../lib/soulHome";
 import { FirstSteps } from "../companion/FirstSteps";
 import "../soul-flame.css";
 
@@ -89,6 +91,7 @@ export function SharedTime({ soul, at: { home, refresh, keeping, keep }, childre
     <TimeAxis soul={soul} home={home}/>
     <aside>
       <Engraved soul={soul} add={() => keep(true)}/>
+      <Reminders soul={soul}/>
       <Days soul={soul} home={home} refresh={refresh}/>
       {children}
     </aside>
@@ -116,8 +119,8 @@ export function Greeting({ soul, at, children }: { soul: SoulProfile; at: HomeSt
   const { go } = useApp();
   return <>
     <div className="soul-links">
-      <Button onClick={() => go("workbench/" + soul.id + "/playground")}><MessageCircle/>和 TA 聊聊</Button>
-      <Button variant="outline" onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
+      <Button onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
+      <Button variant="outline" onClick={() => go("memories/owners/" + soul.id)}><Library/>TA 记得什么</Button>
       {children}
     </div>
     <Facts home={at.home}/>
@@ -153,12 +156,8 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
   const attitude = data.manual.attitude ?? data.automatic.attitude;
   const showVoiceDetail = phrases.length > 0 || !!initiative || style.length > 40;
   const showSummary = f.enabled && !!lead && !!summary && summary !== lead;
-  const showBond = f.enabled && parts?.affect;
-  const hasDetails = !!showBond || others.length > 1 || showSummary || showVoiceDetail || avoid.length > 0;
+  const hasDetails = others.length > 1 || showSummary || showVoiceDetail || avoid.length > 0;
   const arc = f.enabled ? arcPoints(f) : [];
-  const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
-  const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
-  const exact = [["亲近感", f.warmth], ["信任度", f.trust]] as const;
   const tone = lookOf(profile).scene;
   const rows: { key: string; label: string; body: ReactNode; edit: () => void; action: string }[] = [
     { key: "attitude", label: "态度", action: "修改态度", edit, body: <>{attitude || "已隐藏"}{data.manual.attitude !== null && <small>手动固定</small>}</> },
@@ -207,12 +206,12 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
       {profile && <Knock soul={profile} at={home}/>}
     </section>
+    {profile && f.enabled && parts?.affect && <BondCard soul={profile} journal={journal}/>}
     {profile && <StatusBoard soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>
       <OwnTime soul={profile} at={home}/>
-      <Block tile="rose" title="TA 眼中的你" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>
+      <Block tile="rose" title="相处方式" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>
         <dl className="bond-rows">
-          {showBond && <div><dt>距离</dt><dd>{closeness}，{trust}{!data.messages && !f.locked && <small>初始设定，还没有相处记录</small>}</dd></div>}
           {rows.map(r => <div key={r.key}><dt>{r.label}</dt><dd>{r.body}</dd>
             <button className="quiet-icon" onClick={r.edit} disabled={busy} aria-label={r.action} title={r.action}><PencilLine/></button></div>)}
         </dl>
@@ -223,7 +222,6 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
           {showSummary && <p>{summary}</p>}
           {showVoiceDetail && <p>{style || speaking}</p>}
           {avoid.length > 0 && <p>避开　{avoid.join("、")}</p>}
-          {showBond && <p>{exact.map(([label, level]) => label + " " + (bondPercent(level) ?? 0) + "%").join("，")}</p>}
         </details>}
       </Block>
       <Block tile="leaf" title="我们的默契" action={children}>

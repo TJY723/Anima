@@ -89,6 +89,10 @@ DEFAULT_DREAMING_POLICY: dict[str, Any] = {
     "schedule_hour": 3,
     "off_peak_only": False,          # prefer off-peak 50% discount windows (night/weekend)
     "fallback_to_eco_on_budget": True,
+    "remember_own": "",              # in the owner's words: what is worth keeping
+    "forget_own": "",                # and what is never written down
+    "gather": 0,                     # new lines to wait for before a conversation is read, 0 is right away
+    "recall_count": 5,               # memories that may go with one reply
 }
 
 
@@ -522,6 +526,18 @@ class ModelGateway:
             cur["off_peak_only"] = bool(changes["off_peak_only"])
         if "fallback_to_eco_on_budget" in changes:
             cur["fallback_to_eco_on_budget"] = bool(changes["fallback_to_eco_on_budget"])
+        for key in ("remember_own", "forget_own"):
+            if key in changes:
+                text = str(changes[key] or "").strip()
+                if len(text) > 400 or "\0" in text:
+                    raise PolicyViolation("每一栏最多 400 个字")
+                cur[key] = text
+        for key, low, high, what in (("gather", 0, 100, "攒够多少句"), ("recall_count", 1, 12, "每次想起几条")):
+            if key in changes:
+                number = int(changes[key])
+                if not low <= number <= high:
+                    raise PolicyViolation(f"「{what}」应在 {low} 到 {high} 之间")
+                cur[key] = number
         with self.db.tx() as c:
             c.execute(
                 "INSERT INTO settings(key, value_json, updated_at) VALUES ('dreaming.policy',?,?)"
@@ -937,10 +953,10 @@ class ModelGateway:
         return result
 
     def speak(self, text: str, *, voice: str, speed: float, approved: dict[str, str], manner: str = "",
-              item_refs: Iterable[str] = ()) -> tuple[bytes, str]:
+              item_refs: Iterable[str] = (), wav: bool = False) -> tuple[bytes, str]:
         model = approved["model"]
         payload: dict[str, Any] = {"model": model, "input": text, "voice": voice, "speed": speed,
-                                   "response_format": "wav" if model.lower().startswith("glm-") else "mp3"}
+                                   "response_format": "wav" if wav or model.lower().startswith("glm-") else "mp3"}
         if manner and "cosyvoice" in model.lower():
             payload["input"] = f"你能用{manner}的情感说吗？<|endofprompt|>{text}"
         elif manner:

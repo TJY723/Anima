@@ -16,6 +16,7 @@ from anima.core import textsearch
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.ids import new_id
+from anima.core.services.chat_scope import whose
 from anima.core.services.permissions import PermissionService
 
 LIMIT = 100
@@ -190,5 +191,5 @@ class DateService:
         for _, _, on, left, row in sorted(near, key=lambda x: (x[0], x[1], x[4]["id"]))[:4]:
             when = "就是今天" if not left else "明天" if left == 1 else f"{left} 天后" if left > 0 else f"{-left} 天前"
             turns = on.year - row["year"] if row["yearly"] and row["year"] else 0
-            lines.append(f"- {on.year}年{on.month}月{on.day}日（{when}）：{row['title']}" + (f"，第 {turns} 年" if turns > 0 else ""))
+            lines.append(f"- {on.year}年{on.month}月{on.day}日（{when}）：{whose(row['title'])}" + (f"，第 {turns} 年" if turns > 0 else ""))
         return f"今天是 {today.year}年{today.month}月{today.day}日。\n" + "\n".join(lines) if lines else ""

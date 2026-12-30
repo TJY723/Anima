@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import sys
 import threading
+from datetime import datetime
 
 import uvicorn
 
@@ -15,6 +16,7 @@ from anima.cli import WEBUI_DIR, default_data_dir
 from anima.core.errors import InstanceLockedError, PolicyViolation
 from anima.core.instance import Anima
 from anima.core.secrets import MemorySecretStore
+from anima.core.services import backups
 from anima.server.app import create_app
 from anima.server.preferences import TrayBridge, connections
 from anima.server.security import OwnerAccess
@@ -89,14 +91,32 @@ async def _serve(port: int, listener: socket.socket, *, with_tray: bool = False)
         if server:
             server.should_exit = True
 
+    async def offer_way_back() -> None:
+        """A library that no longer opens cannot show a page, so the tray asks before anything is touched."""
+        state = await asyncio.to_thread(backups.ailing, data)
+        copies = backups.way_back(data) if state else []
+        if not copies or not with_tray:
+            return
+        send(f"ANIMA_RESCUE {state} {datetime.fromisoformat(copies[0].at).astimezone():%Y-%m-%dT%H:%M}")
+        if (await asyncio.to_thread(sys.stdin.buffer.readline)).strip() == b"rescue":
+            done = await asyncio.to_thread(backups.bring_back, data)
+            send("ANIMA_RESCUED " + ("yes" if done else "no"))
+
+    data = default_data_dir()
+    try:
+        await offer_way_back()
+    except InstanceLockedError:
+        return 3
     watcher = threading.Thread(target=watch_parent, daemon=True)
     while not closed.is_set():
         try:
-            instance = Anima.open(default_data_dir(), secret_store=MemorySecretStore() if preview else None)
+            instance = Anima.open(data, secret_store=MemorySecretStore() if preview else None)
         except InstanceLockedError:
             return 3
         except (PolicyViolation, OSError):
             return 5
+        except sqlite3.DatabaseError:
+            return 6
         with instance:
             if watcher.ident is None:
                 watcher.start()

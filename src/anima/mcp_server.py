@@ -26,6 +26,8 @@ from anima.core.errors import AnimaError, PermissionDenied, PolicyViolation
 from anima.core.instance import Anima
 from anima.core.services.events import EventIn
 from anima.core.services.projects import ProjectEdit
+from anima.core.services.remembering import for_app
+from anima.core.services.reminders import NewReminder
 
 PROTOCOL_VERSION = "2025-03-26"
 
@@ -94,6 +96,16 @@ TOOLS: list[dict[str, Any]] = [
                 "importance": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.6},
             },
             "required": ["content"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "set_reminder",
+        "description": "用户请你到时候提醒他时使用。传入一句带时间的中文，到点会在用户电脑上的 Anima 里提醒，不会出现在当前应用。返回听懂的时间，请念给用户核对。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "时间和事情，例如「明天下午三点交房租」「每天早上八点吃药」「半小时后关火」", "maxLength": 300}},
+            "required": ["text"],
             "additionalProperties": False,
         },
     },
@@ -193,7 +205,7 @@ class McpDispatcher:
                                if self._self_view(ident["principal_id"]) else "") +
                             "接手项目时用 list_projects 和 get_project 读取最新交接，工作后用 update_project_task 写回进度，需专属应用令牌。"
                             "用户问起自己、过往约定，或说「你记得吗」时，先调用 recall_memory 再回答，应用自带的记忆不能代替。"
-                            "没有查过，不要说没有记录。需要了解用户背景时调用 get_profile_summary；"
+                            "没有查过，不要说没有记录。查过仍没有，就直说没有记录，不要编。需要了解用户背景时调用 get_profile_summary；"
                             "对话中出现值得长期保留的事实、偏好或约定时调用 remember 实时写入。"
                         ),
                     },
@@ -282,7 +294,7 @@ class McpDispatcher:
             card = self.jr.characters.get(pid)["persona"]
             me |= {k: card[k][:400] for k in ("personality", "speaking_style", "background")
                    if isinstance(card.get(k), str) and card[k].strip()}
-            if manner := self.jr.manner.hint(pid, "", audience="dm", to_owner=True):
+            if manner := self.jr.manner.hint(pid, "", audience="dm", to_owner=True, through="app:mcp"):
                 me["how_you_talk"] = manner
         if soul["modules"].get("affect"):
             me["mood"] = soul["affect"]["mood"]
@@ -344,6 +356,7 @@ class McpDispatcher:
                 include_knowledge=bool(args.get("include_knowledge", True)),
                 include_history=bool(args.get("include_history", True)),
                 rehearse=True,
+                lookup=True,
             )
             slim = lambda items: [  # noqa: E731
                 {
@@ -368,6 +381,8 @@ class McpDispatcher:
                 "runtime_mode": grouped["runtime_mode"],
                 "query": query,
                 "compiled_context": grouped["compiled_context"],
+                # Whether anything here really answers the question, in words an application can follow.
+                **({"found": grouped["asked"], "advice": for_app(grouped["asked"])} if grouped["asked"] else {}),
                 "about_me": slim(grouped["about_me"]),
                 "project_memories": slim(grouped["project_memories"]),
                 "own_memories": slim(grouped["own_memories"]),
@@ -407,6 +422,16 @@ class McpDispatcher:
                 "scope": scope,
                 "source_platform": mem.get("source_platform") or plat,
             }
+
+        if name == "set_reminder":
+            text = str(args.get("text") or "").strip()
+            if not 0 < len(text) <= 300:
+                raise PolicyViolation("请用一句话写清时间和要提醒的事")
+            # A reminder is said by a companion and kept on its page. An app on its own has neither.
+            if not self.jr.db.query_one("SELECT 1 FROM principals WHERE id=? AND kind='character'", (pid,)):
+                raise PolicyViolation("这个应用还没有连到一位伙伴，记不了提醒。请用户在 Anima 的「连接应用」里选一位")
+            made = self.jr.reminders.add(pid, NewReminder(text=text))
+            return {"saved": True, "where": "Anima", "reminders": [{"when": r["when"], "next": r["next"], "what": r["what"]} for r in made]}
 
         if name == "log_conversation":
             audience = args.get("audience")

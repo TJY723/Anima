@@ -8,14 +8,16 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { ErrorNote, useAction } from "../bits";
-import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, pendingInvite, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
+import { dshGrant, dshModes, dshReceipt, dshScopeTip, dshSetup, dshStep, invitation, pendingInvite, phoneInvitation, type SavedPreference, type DshLink, type DshMode, type Plugin } from "../lib/dsh";
 import { fmtTime } from "../labels";
 import { useProjects } from "../lib/useProjects";
+import { Segmented } from "../motion";
 import { useApp } from "../store";
+import { CodePicture, PhoneDoor, useDoor } from "./PhoneDoor";
 
 const linksPath = "/dsh/links";
 const help = "text-[13px] leading-relaxed text-muted-foreground";
-type Pair = { id: string; code: string; expires: number };
+type Pair = { id: string; code: string; expires: number; phone?: boolean };
 
 function Invite({ value, expire }: { value: Pair; expire: () => void }) {
   const [reveal, setReveal] = useState(false);
@@ -36,12 +38,19 @@ function Invite({ value, expire }: { value: Pair; expire: () => void }) {
   if (!seconds) return null;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-medium">把连接码粘贴到 DSH</h3>
+      <h3 className="font-medium">{value.phone ? "用手机扫这个码" : "把连接码粘贴到 DSH"}</h3>
       <span className="font-mono text-sm text-primary" aria-label="DSH 连接码剩余时间">
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
     </div>
-    <p className={help}>插件 → Anima 记忆 → 选择工作区 → 连接 Anima。粘贴后点「确认连接」。</p>
+    {value.phone ? <div className="flex flex-wrap items-center gap-5">
+      <CodePicture value={value.code}/>
+      <ol className={cn(help, "min-w-48 flex-1 list-decimal space-y-1.5 pl-4")}>
+        <li>用手机自带的相机或浏览器扫码，会看到一行以 Anima2 开头的文字，复制它。</li>
+        <li>在手机的 DSH 打开「Anima 记忆」，把文字粘贴进连接码。</li>
+        <li>点「连接」，这里会自动更新。</li>
+      </ol>
+    </div> : <p className={help}>插件 → Anima 记忆 → 选择工作区 → 连接 Anima。粘贴后点「确认连接」。</p>}
     <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
       {reveal ? <textarea className="min-h-16 w-full break-all rounded-lg bg-muted p-2 font-mono text-xs" readOnly
         value={value.code} aria-label="DSH 一次性连接码" onFocus={e => e.target.select()} /> :
@@ -55,14 +64,14 @@ function Invite({ value, expire }: { value: Pair; expire: () => void }) {
 }
 
 type Options = {
-  active?: boolean; compact?: boolean; preference?: SavedPreference; onUpdate?: (links: DshLink[]) => void;
+  active?: boolean; compact?: boolean; bare?: boolean; preference?: SavedPreference; onUpdate?: (links: DshLink[]) => void;
 };
 
-export function DeepSeekHarness({ active = true, compact = false, preference, onUpdate }: Options) {
+export function DeepSeekHarness({ active = true, compact = false, bare = false, preference, onUpdate }: Options) {
   const { currentSoul, souls, route, go, overview } = useApp();
   const options = souls.filter(s => s.soul_type === "character");
   const direct = route.page === "vessels" && !!route.dsh;
-  const [open, setOpen] = useState(direct);
+  const [open, setOpen] = useState(direct || bare);
   const [links, setLinks] = useState<DshLink[]>([]);
   const [plugin, setPlugin] = useState<Plugin>();
   const [form, setForm] = useState(false);
@@ -79,6 +88,9 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
   const [shared, setShared] = useState(false);
   const [error, setError] = useState("");
   const [pathVisible, setPathVisible] = useState(false);
+  const [place, setPlace] = useState<"here" | "phone">("here");
+  const { door, setDoor } = useDoor(active && open);
+  const phone = place === "phone" && !!door?.available;
   const act = useAction();
   const generation = useRef(0);
   const soul = options.find(s => s.id === (selected || currentSoul?.id)) ?? (!selected ? options[0] : undefined);
@@ -149,14 +161,15 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
     const origin = location.origin;
     const started = Date.now();
     const issued = await act.run(() => api.post<{ id: string; token: string; expires_in: number }>(
-      linksPath, { ...dshGrant(soul, { mode, label, write, includeGlobal: shared }),
+      linksPath, { ...dshGrant(soul, { mode, label: label.trim() || (phone ? "我的手机" : ""), write, includeGlobal: shared }),
         ...(project ? { project_id: project.id, project_write: !!editable && updateProject } : {}) }));
     if (!issued) return;
-    const code = invitation(origin, issued.token);
+    const code = phone ? phoneInvitation(door, issued.token) : invitation(origin, issued.token);
+    if (!code && phone) { act.setError("手机现在连不到这台电脑。请先打开「允许手机连到这台电脑」，再重新生成。"); return; }
     if (!code) { act.setError("请使用本机地址或 HTTPS 打开 Anima。请撤销未使用的连接码。"); return; }
     ++generation.current;
     setForm(false);
-    setPair({ id: issued.id, code, expires: started + issued.expires_in * 1000 });
+    setPair({ id: issued.id, code, expires: started + issued.expires_in * 1000, phone });
     setFocus(issued.id);
     void refresh();
   }
@@ -174,9 +187,8 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
   }
   const stage = dshStep(links, focus, form, !!pair);
   return <section aria-label="DeepSeek Harness 记忆" className={cn(
-    "dsh-panel mb-4 min-w-0 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/[0.09] via-card to-primary/[0.035] text-foreground shadow-xs",
-    compact ? "p-3" : "p-4 sm:p-5")}>
-    <button type="button" className="flex w-full min-w-0 items-center gap-3 text-left" aria-expanded={open} aria-label={open ? "收起 DeepSeek Harness" : "连接 DeepSeek Harness"}
+    "dsh-panel min-w-0", !bare && "mb-4 rounded-xl border", !bare && (compact ? "p-3" : "p-4 sm:p-5"))}>
+    {!bare && <button type="button" className="flex w-full min-w-0 items-center gap-3 text-left" aria-expanded={open} aria-label={open ? "收起 DeepSeek Harness" : "连接 DeepSeek Harness"}
       onClick={() => setOpen(!open)}>
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Plug size={21}/></span>
       <span className="min-w-0 flex-1 break-words">
@@ -186,9 +198,11 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
       <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
         {open ? "收起" : connected.length ? "管理" : "连接"}<ChevronDown className={cn("size-4", open && "rotate-180")}/>
       </span>
-    </button>
-    {open && <div className="mt-4 space-y-4 border-t pt-4">
+    </button>}
+    {open && <div className={cn("space-y-4", !bare && "mt-4 border-t pt-4")}>
       <ErrorNote error={act.error || error}/>
+      {door?.available && !pair && <Segmented id="dsh-place" value={place} onChange={k => { setPlace(k); setPathVisible(false); }}
+        items={[{ k: "here", l: "电脑上的 DSH" }, { k: "phone", l: "手机上的 DSH" }]}/>}
       <ol className="grid grid-cols-4 text-xs sm:flex sm:items-center sm:gap-1.5" aria-label="DSH 接入进度">
         {["安装插件", "选择权限", "配对", "已连接"].map((entry, i) =>
           <li key={entry} aria-current={i === stage ? "step" : undefined} className={cn("relative flex flex-col items-center gap-1.5 sm:flex-row", i !== 3 && "sm:flex-1",
@@ -202,6 +216,19 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
         {selectedLink && <p className="rounded-lg bg-primary/10 p-3 text-sm text-primary" role="status">
           已连接「{selectedLink.link.soul_name}」。{selectedLink.notice || "请在 DSH 新开对话，问一条你已保存的偏好。"}</p>}
         {focus && !selectedLink && !error && <p className={help} role="status">上次的连接码已失效。需要时可重新选择角色并生成连接码。</p>}
+        {phone ? <>
+          <PhoneDoor door={door!} setDoor={setDoor} act={act}/>
+          <h3 className="pt-2 text-sm font-medium">在手机的 DSH 里安装「Anima 记忆」</h3>
+          <p className={help}>把插件包传到手机，在 DSH 的「插件」或「扩展」里选这个文件安装，再启用。{plugin?.url && "也可以粘贴安装地址。"}
+            手机只用来遥控电脑上的 DSH 时不用装，插件装在电脑上就行。</p>
+          <div className="flex flex-wrap gap-2">
+            {plugin && <Button type="button" variant="outline" size="sm" disabled={act.busy}
+              onClick={() => void act.run(() => api.download("/dsh/package/download", plugin.filename))}><Download/>下载插件包</Button>}
+            {plugin?.url && <Button type="button" variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(plugin.url!)
+              .then(() => toast("已复制安装地址"), () => act.setError("没能复制，请改用下载插件包。"))}><Copy/>复制安装地址</Button>}
+            <Button type="button" size="sm" disabled={!door!.open || !door!.origin} onClick={begin}>已安装，选择角色<ArrowRight/></Button>
+          </div>
+        </> : <>
         <h3 className="text-sm font-medium">在 DSH 安装「Anima 记忆」<span className="ml-1 inline-block font-mono text-xs text-muted-foreground">dsh-anima-memory</span></h3>
         <p className={help}>{plugin?.local_path ?
           "点「复制插件路径」，回到 DSH → 插件 → 添加插件，粘贴路径后点「安装 → 立即启用」。如已安装可跳过。" :
@@ -212,7 +239,8 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
           <Button type="button" size="sm" onClick={begin}>{connected.length ? "配对另一个工作区" : "已安装，选择角色"}<ArrowRight/></Button>
         </div>
         <p className={help}>首次启用时，按插件提示刷新 DSH，再打开「插件 → Anima 记忆」。</p>
-        {pathVisible && plugin?.local_path && <Input aria-label="插件路径" readOnly value={plugin.local_path} onFocus={e => e.target.select()}/>}
+        </>}
+        {!phone && pathVisible && plugin?.local_path && <Input aria-label="插件路径" readOnly value={plugin.local_path} onFocus={e => e.target.select()}/>}
         {plugin ? <details className={help}>
           <summary className="cursor-pointer">核对包名和版本 · v{plugin.version}</summary>
           <p className="mt-1 break-all font-mono text-xs">{plugin.filename}<br/>SHA-256　{plugin.sha256}</p>
@@ -227,8 +255,8 @@ export function DeepSeekHarness({ active = true, compact = false, preference, on
               setSelected(e.target.value); setShared(false); setWrite(false);
             }}>{options.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select>
           </label>
-          <label className="text-sm">工作区别名（选填）
-            <Input value={label} maxLength={48} className="mt-1" placeholder="我的工作区" onChange={e => setLabel(e.target.value)}/>
+          <label className="text-sm">{phone ? "给这台手机起个名字（选填）" : "工作区别名（选填）"}
+            <Input value={label} maxLength={48} className="mt-1" placeholder={phone ? "我的手机" : "我的工作区"} onChange={e => setLabel(e.target.value)}/>
           </label>
         </div>
         <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="人设来源">

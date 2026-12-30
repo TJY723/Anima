@@ -7,12 +7,14 @@ picked it for this companion, and falls silent when the service behind it is cha
 from __future__ import annotations
 
 import json
+from time import monotonic
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import Conflict, NotFound, PolicyViolation
+from anima.core.errors import Conflict, ModelGatewayError, NotFound, PolicyViolation
+from anima.core.services import own_voice
 from anima.core.services.feelings import feelings
 from anima.core.services.gateway import ModelGateway, hear_seconds
 from anima.core.services.pen import Here, Pen
@@ -129,7 +131,7 @@ class SpeechService:
         state = feelings(self.db, self.owner, soul, now=Here().now)
         return _SOUNDS.get(state["mood"], "") if state["enabled"] and not state["inferred"] else ""
 
-    def say(self, soul: str, body: SayIn) -> tuple[bytes, str]:
+    def say(self, soul: str, body: SayIn, *, wav: bool = False) -> tuple[bytes, str]:
         with self.db.tx():
             row = self._row(soul)
             if body.trial:
@@ -145,7 +147,20 @@ class SpeechService:
             known = self.db.query_one("SELECT 1 FROM raw_events WHERE id=? AND sender_principal_id=?", (body.event_id, soul))
             manner = self._manner(soul) if how["moods"] and feels(target["model"]) else ""
         return self.gateway.speak(body.text, voice=how["voice"], speed=how["speed"], manner=manner, approved=target,
-                                  item_refs=[body.event_id] if known else [])
+                                  item_refs=[body.event_id] if known else [], wav=wav)
+
+    def record(self, soul: str, text: str) -> bytes:
+        """The same voice as a recording that a chat can carry. A chat takes the plain format without converting it."""
+        row = self._row(soul)
+        if not row or row["engine"] == "device":
+            return own_voice.say(text, row["device"] if row else "", row["speed"] if row else 1.0)
+        begun = monotonic()
+        try:
+            return self.say(soul, SayIn(text=text), wav=True)[0]
+        except ModelGatewayError:
+            if monotonic() - begun > 4:
+                raise
+            return self.say(soul, SayIn(text=text))[0]  # Some services only know the usual format.
 
     def hear(self, data: bytes, target: str) -> str:
         now = self.gateway.writing_target("hearing")

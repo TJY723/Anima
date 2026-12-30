@@ -123,3 +123,24 @@
 .ask-end select { height: 36px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font-size: 14px; }
 .own-words { margin: 10px 0 14px; }
 .choices + .text-link { margin: 6px 0 4px; }
+
+/* The day outside. */
+.sky { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 9px; margin: 0 0 14px; font-size: 14px; color: var(--muted-foreground); }
+.sky svg { width: 16px; height: 16px; margin-top: 3px; }
+.sky span, .sky small { grid-column: 2; overflow-wrap: anywhere; }
+.sky b { margin-left: 8px; font-weight: 400; color: var(--foreground); }
+.sky small { font-size: 12.5px; }
+.sky a { margin-left: 8px; color: var(--faint); }
+.sky a:hover { text-decoration: underline; }
+.outside { padding-bottom: 6px; border-top: 1px solid var(--border); }
+.outside h3 { margin: 10px 0 7px; font-size: 13.5px; font-weight: 500; }
+.outside .chips button:not([aria-pressed=true]) { background: var(--card); }
+.outside .part-hint { margin: 8px 0 0; }
+.outside .part-hint .text-link { margin-left: 8px; }
+.outside > .sky { margin: 12px 0 0; }
+.city-find { display: grid; gap: 10px; padding: 4px 0 10px; }
+.chips + .city-find { padding-top: 12px; }
+.city-find form { display: flex; flex-wrap: wrap; gap: 8px; }
+.city-find form input { flex: 1 1 180px; min-width: 0; }
+.city-find .chips small { margin-left: 6px; font-size: 12px; color: var(--muted-foreground); }
+.city-find > .text-link { justify-self: start; }

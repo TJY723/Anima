@@ -1,13 +1,8 @@
 /* Companion pages: the mood room, the timeline and the shorter lists around it. */
-.levels { display: grid; gap: 10px; }
-.levels > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: baseline; }
-.levels dt, .bond-rows dt { color: var(--muted-foreground); font-size: 14px; }
-.levels dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
-.levels dd > span:not(.level) { grid-column: 1 / -1; font-size: 13px; color: var(--muted-foreground); }
-.levels b { font-size: 14px; font-weight: 500; color: var(--primary); }
-.level { height: 3px; border-radius: 3px; overflow: hidden; background: var(--here); }
-.level i { display: block; height: 100%; border-radius: 3px; background: var(--foreground); }
-.levels > p { font-size: 13px; color: var(--muted-foreground); }
+.bond-rows dt { color: var(--muted-foreground); font-size: 14px; }
+.bond-line p { line-height: 1.8; }
+.bond-line strong { margin-right: 14px; font: 500 19px/1.6 var(--font-serif); }
+.bond-line .bond-path { margin: 12px 0 8px; }
 
 /* The flame has the whole top of the page, together with the name above it. The page itself is the ground.
    Whatever is bright in it comes from the flame, and the scenery keeps the companion's own colour. */

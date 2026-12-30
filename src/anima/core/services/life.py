@@ -22,7 +22,8 @@ from anima.core.services.dates import DateService
 from anima.core.services.feelings import feelings
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.journal import Journal, WriteIn
-from anima.core.services.pen import Here, Pen, moment
+from anima.core.services.outside import OutsideService
+from anima.core.services.pen import Author, Here, Pen, moment
 from anima.core.services.story_writer import StoryWriter
 from anima.core.services.storytelling import permitted
 from anima.core.services.world import clip
@@ -70,14 +71,16 @@ class LifeIn(BaseModel):
 
 
 class LifeService:
-    def __init__(self, db: Database, gateway: ModelGateway, writer: StoryWriter, dates: DateService, owner_id: str) -> None:
+    def __init__(self, db: Database, gateway: ModelGateway, writer: StoryWriter, dates: DateService, outside: OutsideService,
+                 owner_id: str) -> None:
         self.db = db
         self.gateway = gateway
+        self.outside = outside
         self.owner = owner_id
         self.pen = Pen(db, gateway, writer, owner_id)
         self.day = Daily(db, self.pen)
         self.journal = Journal(db, self.pen)
-        self.care = Care(db, self.pen, dates)
+        self.care = Care(db, self.pen, dates, outside)
         self._active = threading.Lock()
         self._retry: dict[str, datetime] = {}
 
@@ -152,7 +155,7 @@ class LifeService:
             # Travel and summer time: the companion's evenings follow the owner's.
             with self.db.tx() as c:
                 c.execute("UPDATE soul_life SET tz=? WHERE soul_id=?", (tz, soul))
-        return {"life": {k: saved[k] for k in ("day", "journal", "care")},
+        return {"life": {k: saved[k] for k in ("day", "journal", "care")}, "outside": self.outside.page(soul, here),
                 "today": self.day.read(soul, here) if saved["day"] else None,
                 "note": self.care.waiting(soul, here) if saved["care"] else None}
 
@@ -160,6 +163,10 @@ class LifeService:
         """The caller must ensure a private conversation with the owner."""
         saved = self._saved(soul)
         return self.day.for_turn(soul, message, Here(saved["tz"])) if saved["day"] else ""
+
+    def around(self, soul: str, message: str) -> str:
+        """What is true outside today. The caller must ensure a private conversation with the owner."""
+        return self.outside.for_turn(soul, message, Here(self._saved(soul)["tz"]))
 
     # ------------------------------------------------------------------ writing now, because the owner asked
 
@@ -175,7 +182,7 @@ class LifeService:
         saved, here = self._saved(soul), Here(tz)
         if not saved["day"] or not saved["target"]:
             raise PolicyViolation("请先打开「TA 的一天」")
-        self._now(soul, lambda author: self.day.write(author, here, saved["target"], self._mood(soul, here)))
+        self._now(soul, lambda author: self._write_day(author, here, saved["target"]))
         return self.day.read(soul, here)
 
     def write_entry(self, soul: str, body: WriteIn, tz: int) -> dict[str, Any]:
@@ -195,7 +202,7 @@ class LifeService:
                 asks = [a for a in self._saved(soul)["asks"] if a["id"] != row["cause"].split(":")[1]]
                 c.execute("UPDATE soul_life SET asks_json=? WHERE soul_id=?", (json.dumps(asks, ensure_ascii=False), soul))
             elif never and row:
-                left = [t for t in self._saved(soul)["topics"] if t != row["topic"]]
+                left = [t for t in self._saved(soul)["topics"] if t != ("weather" if row["cause"].startswith("sky:") else row["topic"])]
                 # Nothing left to bring up is the same as switching it off.
                 c.execute("UPDATE soul_life SET topics_json=?,care_on=? WHERE soul_id=?",
                           (json.dumps(left or list(TOPICS)), int(bool(left)), soul))
@@ -209,6 +216,10 @@ class LifeService:
             return c.execute(
                 "UPDATE soul_life SET tries=CASE WHEN tried_on=? THEN tries+1 ELSE 1 END,tried_on=?"
                 " WHERE soul_id=? AND (tried_on!=? OR tries<?)", (today, today, soul, today, TRIES)).rowcount > 0
+
+    def _write_day(self, author: Author, here: Here, target: dict[str, str]) -> None:
+        self.day.write(author, here, target, self._mood(author.id, here), self.outside.for_day(author.id, here),
+                       self.outside.suits(author.id, here))
 
     def _mood(self, soul: str, here: Here) -> str:
         state = feelings(self.db, self.owner, soul, now=here.now)
@@ -248,7 +259,7 @@ class LifeService:
                 all(current[k] == saved[k] for k in ("day", "journal", "care", "target"))
 
         if saved["day"] and self.day.missing(soul, here) and self._allowed(soul, here):
-            self.day.write(author, here, target, self._mood(soul, here))
+            self._write_day(author, here, target)
         if author.paused:
             return
         if saved["journal"] and saved["since"] and go_on():

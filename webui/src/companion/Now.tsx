@@ -9,7 +9,7 @@ import { CompanionFrame, NoCompanion } from "./CompanionFrame";
 import { Greeting, SharedTime } from "../pages/SoulHome";
 import { FirstSteps } from "./FirstSteps";
 import NextProject from "./NextProject";
-import { StatusBoard } from "./Board";
+import { LibraryAlarm, StatusBoard } from "./Board";
 import { useHome } from "./useHome";
 
 function LegacyNotice() {
@@ -42,6 +42,7 @@ export default function Now() {
   return <CompanionFrame soul={soul}>
     {/* Reset the whole profile together, including any pending reader state. */}
     <div className="page page-body" key={soul.id}>
+      <LibraryAlarm/>
       {profileParts(soul.modules).simple
         ? <Plain soul={soul}/>
         : <PairMemory featured person="我" soul={soul.name} path={"/people/" + overview.owner_id + "/relationships/" + soul.id}/>}

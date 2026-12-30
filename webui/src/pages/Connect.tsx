@@ -1,5 +1,5 @@
 import { ask } from "@/components/Ask";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Check,
@@ -29,26 +29,25 @@ import { CapsulePicker } from "../components/CapsulePicker";
 import { useProgress } from "../components/MemoryProgress";
 import { connectionState } from "../lib/setup";
 import { useApp } from "../store";
-import { Callout, Empty, ErrorNote, H2, Page, useAction } from "../bits";
+import { Callout, Empty, ErrorNote, H2, Loading, Page, useAction } from "../bits";
 import { SoulAvatar } from "../components/SoulAvatar";
-import { Segmented } from "../motion";
+import { useBoard } from "../companion/Board";
 import { travellerOf, whoGoes } from "../lib/companions";
-import { isBot, type Place } from "../lib/connections";
-import { ConnectionCards } from "./ConnectionCards";
+import { appWords, type BoardApp } from "../lib/board";
+import { PLACES, deliveryWords, type Connection } from "../lib/connections";
+import { daysAgo, stampOf } from "../lib/time";
+import "./connections.css";
 import { AGENT_CATEGORY, fmtRel } from "../labels";
 
 type Mode = "local" | "server";
-type ConnectTab = "apps" | "chat" | "advanced";
-
 export default function Connect() {
   const { agents, chars, currentSoul, souls, mems, reload, go, overview, route } = useApp();
-  const initialTab: ConnectTab =
-    route.page === "vessels" && route.astrbot
-      ? "chat"
-      : overview.remote_mode
-        ? "advanced"
-        : "apps";
-  const [connectTab, setConnectTab] = useState<ConnectTab>(initialTab);
+  const { board, load: loadBoard } = useBoard();
+  // One row is open at a time. What was opened stays alive behind, so a pairing code is not lost by looking elsewhere.
+  const [open, setOpen] = useState(route.page === "vessels" ? route.app ?? "" : "");
+  const [visited, setVisited] = useState<string[]>(open ? [open] : []);
+  const [ways, setWays] = useState(overview.remote_mode ? "manual" : "");
+  const [cards, setCards] = useState<Connection[]>([]);
   const [vessels, setVessels] = useState<DetectedVessel[]>([]);
   const [loadingVessels, setLoadingVessels] = useState(true);
   const [infusingId, setInfusingId] = useState<string | null>(null);
@@ -81,10 +80,11 @@ export default function Connect() {
   const loadVessels = useCallback(async () => {
     setLoadingVessels(true);
     try {
-      const [list, active, disabled] = await Promise.all([
+      const [list, active, disabled, places] = await Promise.all([
         api.get<DetectedVessel[]>("/vessels/detect"), api.get<AppToken[]>("/tokens"),
-        api.get<Agent[]>("/agents", { archived: "true" }),
+        api.get<Agent[]>("/agents", { archived: "true" }), api.get<Connection[]>("/connections"),
       ]);
+      setCards(places);
       setDisabledApps(disabled);
       setVessels(list);
       setTokens(active);
@@ -99,21 +99,16 @@ export default function Connect() {
     void loadVessels();
   }, [loadVessels]);
 
+  const show = (id: string) => { setOpen(id); if (id) setVisited(v => v.includes(id) ? v : [...v, id]); };
+  const manual = () => { setWays("manual"); window.setTimeout(() => document.getElementById("way-manual")?.scrollIntoView({ block: "start" }), 60); };
   useEffect(() => {
-    if (route.page === "vessels" && route.astrbot) setConnectTab("chat");
-    else if (route.page === "vessels" && route.dsh) setConnectTab("apps");
+    if (route.page !== "vessels" || !route.app) return;
+    if (route.app.startsWith("token:")) { manual(); return; }
+    show(route.app);
+    const id = route.app;
+    const timer = window.setTimeout(() => document.getElementById("app-" + id)?.scrollIntoView({ block: "nearest" }), 80);
+    return () => window.clearTimeout(timer);
   }, [route]);
-
-  // Show the part of the page where one connection is set up.
-  const reveal = (tab: ConnectTab, id: string) => {
-    setConnectTab(tab);
-    window.setTimeout(() => (document.getElementById(id) ?? document.getElementById("more-ways"))?.scrollIntoView({ block: "start" }), 60);
-  };
-  const openPlace = (place: Place) => {
-    if (isBot(place)) { go("vessels/astrbot"); reveal("chat", "more-ways"); }
-    else if (place === "deepseek") { go("vessels/dsh"); reveal("apps", "more-ways"); }
-    else reveal("apps", "vessel-antigravity");
-  };
 
   const traveller = travellerOf(currentSoul, chars);
   const identityOf = (v: DetectedVessel) => whoGoes(v, identity, traveller);
@@ -123,7 +118,7 @@ export default function Connect() {
     return own ? mems.filter(m => m.namespace_id === own && !m.locked && m.temporal !== "expired" && m.realm === "reality") : [];
   };
   const infuseVessel = async (v: DetectedVessel) => {
-    if (v.id === "astrbot" && !await ask({ title: "这台机器人只有你自己用吗？", note: "通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请使用「聊天与网页」里的「QQ 和微信」。", yes: "只有我用，继续" })) return;
+    if (v.id === "astrbot" && !await ask({ title: "这台机器人只有你自己用吗？", note: "通用 MCP 使用同一个应用身份，无法区分聊天者。多人机器人请用上面的 QQ 或微信。", yes: "只有我用，继续" })) return;
     setInfusingId(v.id);
     const who = chars.find(c => c.id === identityOf(v));
     const res = await act.run(() =>
@@ -139,7 +134,7 @@ export default function Connect() {
       setChanging("");
       if (res.guide_note) toast.warning("已连接，但没能写入使用说明：" + res.guide_note);
       toast(`${who ? `「${who.name}」可以去 ${v.name} 了` : `${v.name} 已连接`}。重新打开 ${v.name} 后生效${res.backup_path ? "，原来的配置已备份" : ""}`);
-      await Promise.all([loadVessels(), reload()]);
+      await Promise.all([loadVessels(), loadBoard(), reload()]);
     }
   };
 
@@ -150,7 +145,7 @@ export default function Connect() {
     if (res) {
       if (res.guide_note) toast.warning("使用说明没能移除：" + res.guide_note);
       toast(res.removed ? `已从 ${v.name} 移除 Anima MCP 配置` : `${v.name} 中未发现 Anima 条目`);
-      await Promise.all([loadVessels(), reload()]);
+      await Promise.all([loadVessels(), loadBoard(), reload()]);
     }
   };
 
@@ -169,7 +164,7 @@ export default function Connect() {
       setSelectedSlug(a.slug);
       setAdding(false);
       setForm({ name: "", platform: "mcp", category: "agent", description: "" });
-      await Promise.all([loadVessels(), reload()]);
+      await Promise.all([loadVessels(), loadBoard(), reload()]);
     }
   };
 
@@ -195,7 +190,7 @@ export default function Connect() {
     if (t) {
       setIssued(t);
       setSelectedSlug(a.slug);
-      setConnectTab("advanced");
+      manual();
       setShowAdvanced(true);
       toast(`已为 ${a.name} 签发令牌（仅显示这一次）`);
       await Promise.all([reload(), loadVessels()]);
@@ -217,7 +212,7 @@ export default function Connect() {
     if (result) {
       setSelectedSlug(result.slug);
       setSharing(prev => ({ ...prev, [result.slug]: false }));
-      await Promise.all([loadVessels(), reload()]);
+      await Promise.all([loadVessels(), loadBoard(), reload()]);
       toast("已恢复「" + result.name + "」的专属空间。选择共享范围后重新连接。");
     }
   };
@@ -228,7 +223,7 @@ export default function Connect() {
       if (issued?.principal_id === a.id) setIssued(null);
       if (capsuleScope === a.id) setCapsuleScope("global");
       toast(`已停用「${a.name}」并吊销其全部令牌`);
-      await Promise.all([loadVessels(), reload()]);
+      await Promise.all([loadVessels(), loadBoard(), reload()]);
     }
   };
 
@@ -278,32 +273,127 @@ export default function Connect() {
   -H "Authorization: Bearer ${tokenVal}" \\
   -d '{"agent_slug":"${slug}","platform":"${slug}","scope":"agent","content":"用户偏好简洁直接的代码风格"}'`;
 
-  const detectedCount = vessels.filter((v) => v.detected).length;
-  const connectedCount = vessels.filter((v) => v.infused).length;
+
+  /* What one app on this computer needs to be joined up. Whether it works is said by its row. */
+  const vesselBody = (v: DetectedVessel) => { const busy = infusingId === v.id; return <div className="grid gap-3">
+    <p className="place-way">{v.id === "astrbot" ? "这是通用接法，只适合你自己一个人用。要在 QQ 或微信里聊，请用上面的 QQ、微信。" : v.description}</p>
+    <div className="flex flex-wrap items-center gap-2">
+    {v.transport === "import_export" ? (
+      <Button size="sm" variant="outline" className="h-8 w-full text-[13.5px]" onClick={() => go("import")}>
+        <FileUp className="size-3.5" />导入酒馆记录 / 角色卡
+      </Button>
+    ) : v.archived && v.agent_id ? (
+      <Button size="sm" variant="outline" className="w-full" disabled={act.busy}
+        aria-label={"重新启用 " + v.name} onClick={() => void reactivate(v.agent_id!, v.name)}>
+        <RefreshCw />重新启用
+      </Button>
+    ) : v.infused && changing !== v.id ? (
+      <>
+        <span className="w-full text-[12.5px] font-medium text-primary">
+          {/* The row above already says when it was last used. */}
+          {!board?.apps.find(a => a.id === v.id)?.last_at && <span className="flex items-center gap-1"><Check className="size-3.5" />{connectionState(live?.clients[v.id])}</span>}
+          <span className="mt-0.5 block font-normal text-muted-foreground">
+            {v.soul ? v.soul.name + "住在这里" : v.id === "astrbot" ? "用自己的记忆" : "没带伙伴，只用记忆"}{v.guide_path && (v.guided ? " · 会主动使用" : " · 要你提醒才用")}
+          </span>
+        </span>
+        {v.id !== "astrbot" && <Button size="sm" variant={v.soul ? "ghost" : "default"} disabled={busy} onClick={() => setChanging(v.id)}>{v.soul ? "更改" : "带伙伴过来"}</Button>}
+        <Button
+          size="sm"
+          variant="ghost"
+          className=" text-muted-foreground hover:text-destructive"
+          disabled={busy}
+          onClick={() => void uninfuseVessel(v)}
+        >
+          <Unplug className="size-3" />解除连接
+        </Button>
+      </>
+    ) : v.can_infuse && v.connection !== "custom" ? (
+      v.id !== "astrbot" && !chars.length && identity[v.id] === undefined ?
+      <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
+        <p className="leading-relaxed">先有一个伙伴，再带 TA 去 {v.name}。换到哪个应用，TA 都是同一个。</p>
+        <Button size="sm" onClick={() => go("new-soul")}><Plus className="size-3.5"/>新建伙伴</Button>
+        <button type="button" className="text-link" onClick={() => setIdentity({ ...identity, [v.id]: "" })}>先不带伙伴，只用记忆</button>
+      </div>
+      : <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
+        {v.id !== "astrbot" && chars.length > 0 && <label className="grid gap-1.5">带谁过去
+          <select aria-label={"带谁去 " + v.name} value={identityOf(v)}
+            className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[13.5px] text-foreground"
+            onChange={e => setIdentity({ ...identity, [v.id]: e.target.value })}>
+            {chars.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="">不带伙伴，只用记忆</option>
+          </select>
+        </label>}
+        {identityOf(v) && <p className="leading-relaxed">{`在 ${v.name} 里和你说话的就是${chars.find(c => c.id === identityOf(v))?.name}，带着 TA 的性格和你们的记忆。这些内容会经过 ${v.name} 使用的模型。`}</p>}
+        {!souls.find(s => s.id === identityOf(v))?.share_global && <label className="flex items-center gap-2">
+          <input type="checkbox" checked={sharing[v.id] ?? false}
+            onChange={e => setSharing({ ...sharing, [v.id]: e.target.checked })}/>
+          {identityOf(v) ? "TA 也能读「关于我」" : "可以读取「关于我」"}
+        </label>}
+        {identityOf(v) && keptBy(v).length > 0 && <label className="flex items-center gap-2">
+          <input type="checkbox" checked={!leaving[v.id]} onChange={e => setLeaving({ ...leaving, [v.id]: !e.target.checked })}/>
+          {v.name} 记过的 {keptBy(v).length} 条也交给 TA
+        </label>}
+        {v.guide_path && <label className="flex items-start gap-2" title={v.guide_path}>
+          <input type="checkbox" className="mt-0.5" checked={!unguided[v.id]}
+            onChange={e => setUnguided({ ...unguided, [v.id]: !e.target.checked })}/>
+          <span>{identityOf(v) ? "让 TA 主动想起你" : "主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
+        </label>}
+        <div className="flex gap-2">
+          {changing === v.id && <Button size="sm" variant="ghost" onClick={() => setChanging("")}>取消</Button>}
+          <Button size="sm" className="flex-1" disabled={busy} onClick={() => void infuseVessel(v)}>
+            <Flame className="size-3.5" />{busy ? "正在连接…" : v.connection === "missing" || changing === v.id ? identityOf(v) ? "带 TA 过去" : "只连接记忆" : "重新授权"}
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <button
+        type="button"
+        onClick={() => { setSelectedSlug(v.id); setShowAdvanced(true); manual(); }}
+        className="text-link"
+      >
+        手动配置
+      </button>
+    )}
+    </div>
+    {v.config_path && <p className="break-all text-[12.5px] text-faint">{v.config_path}</p>}
+  </div>; };
+  const setSend = async (card: Connection, on: boolean) => {
+    if (!await act.run(() => api.patch("/astrbot/links/" + card.delivery!.token_id, { deliver: on }))) return;
+    await loadVessels();
+    toast(on ? card.delivery!.soul + "想先开口时，会送到你的 QQ" : "以后只在 Anima 里等你");
+  };
+  const placeBody = (id: string) => {
+    const card = cards.find(c => c.key === id), vessel = vessels.find(v => v.id === id);
+    if (id === "qq" || id === "wechat") return <>
+      <p className="place-way">{PLACES[id].way}。</p>
+      {card?.delivery && <label className="switch-line"><span>TA 先开口时送到 QQ<small>{deliveryWords(card.delivery)}</small></span>
+        <Switch aria-label="把想说的话送到 QQ" checked={card.delivery.on} disabled={act.busy} onCheckedChange={v => void setSend(card, v)}/></label>}
+      <AstrBotPanel platform={id} legacy={vessels.some(v => v.id === "astrbot" && v.infused)}/></>;
+    if (vessel) return vesselBody(vessel);
+    return <p className="place-way">这是你手动加的。权限和令牌在下面的「手动接别的应用」里管。<button type="button" className="text-link" onClick={manual}>去看看</button></p>;
+  };
+  const apps = (overview.preview_mode || overview.remote_mode ? board?.apps.filter(a => a.state !== "off") : board?.apps) ?? [];
+  const using = apps.filter(a => a.state !== "off"), idle = apps.filter(a => a.state === "off");
+  const others = vessels.filter(v => !apps.some(a => a.id === v.id));
+  const row = (a: BoardApp) => { const on = open === a.id; return <li key={a.id} id={"app-" + a.id} data-state={a.state}>
+    <button type="button" aria-expanded={on} onClick={() => show(on ? "" : a.id)}>
+      <strong>{a.name}</strong><span>{appWords(a, stampWords)}</span>
+      <small>{a.soul && (a.soul.name === a.name ? "没带伙伴，只用记忆" : a.soul.name + "在那边")}</small>
+      <em>{on ? "收起" : a.state === "off" ? "接上" : a.state === "fix" ? "重新接" : a.state === "wait" ? "继续" : "管理"}</em></button>
+    {a.id !== "deepseek" && visited.includes(a.id) && <div className="place-body" hidden={!on}>{placeBody(a.id)}</div>}
+    {/* The grant of DeepSeek Harness lives in this panel only, so the panel is never thrown away. */}
+    {a.id === "deepseek" && !overview.preview_mode && <div className="place-body" hidden={!on}><DeepSeekHarness bare active={on}/></div>}
+  </li>; };
+  const way = (key: string, title: string, note: string, body: ReactNode) => <section id={"way-" + key} className="way">
+    <button type="button" aria-expanded={ways === key} onClick={() => setWays(ways === key ? "" : key)}><strong>{title}</strong><span>{note}</span><ChevronDown/></button>
+    {ways === key && <div className="way-body">{body}</div>}
+  </section>;
 
   return (
-    <Page
-      title="连接应用"
-      desc="不管在哪里聊，都是同一个 TA。授权随时能收回。"
-      actions={<Button variant="outline" onClick={() => { setConnectTab("advanced"); setAdding(true); }}><Plus />手动添加应用</Button>}
-    >
-      <ErrorNote error={act.error} />
-      <ConnectionCards open={openPlace} carry={() => reveal("chat", "prompt-editor")}/>
-
-      <section className="more-ways" id="more-ways">
-      <h2>全部接法</h2>
-      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-        <Segmented id="connect" value={connectTab} onChange={setConnectTab} items={[
-          { k: "apps", l: "本机应用" }, { k: "chat", l: "聊天与网页" },
-          { k: "advanced", l: agents.length ? "授权与手动配置 " + agents.length : "授权与手动配置" },
-        ]} />
-        {!overview.preview_mode && !overview.remote_mode && connectTab === "apps" && (
-          <Button size="sm" variant="ghost" onClick={() => void loadVessels()} disabled={loadingVessels}>
-            <RefreshCw className={cn(loadingVessels && "animate-spin")} />重新检测
-          </Button>
-        )}
-      </div>
-
+    <Page title="连接应用" desc="在哪儿聊都是同一个 TA。首页的连接状态说的就是这里，点一行就能管理。"
+      actions={!overview.preview_mode && !overview.remote_mode && <Button size="sm" variant="ghost" onClick={() => { void loadVessels(); void loadBoard(); }} disabled={loadingVessels}>
+        <RefreshCw className={cn(loadingVessels && "animate-spin")}/>重新检测</Button>}>
+      <ErrorNote error={act.error}/>
       {issued?.token && (
         <Callout tone="blue" className="mb-5" icon={<KeyRound className="size-4" />}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -323,161 +413,13 @@ export default function Connect() {
         </Callout>
       )}
 
-      {/* Keep the grant in this page only. The panel unmounts the code field while away. */}
-      {!overview.preview_mode && <DeepSeekHarness active={connectTab === "apps"}/>}
-      {connectTab === "apps" && (
-        <div className="space-y-6">
-          {overview.preview_mode || overview.remote_mode ? (
-            <Callout tone="blue">
-              {overview.preview_mode ? "试用版不会扫描或改动你电脑上的应用。想把记忆带到网页版 AI，请看「聊天与网页」；也可以在「授权与手动配置」里添加一个应用试试。" :
-                "服务器版不能自动配置你的电脑。请在「授权与手动配置」里为每个应用签发令牌。"}
-            </Callout>
-          ) : (
-            <div>
-              <H2
-                className="mt-2"
-                right={<span className="text-[13.5px] text-muted-foreground">{detectedCount} 个已安装，{connectedCount} 个已连接。改动前会备份原来的配置</span>}
-              >
-                本机应用
-              </H2>
-
-              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {vessels.map((v) => {
-                  const busy = infusingId === v.id;
-                  return (
-                    <div
-                      key={v.id}
-                      id={"vessel-" + v.id}
-                      className={cn(
-                        "flex flex-col justify-between rounded-2xl border p-4 transition-colors",
-                        v.infused && "border-primary/45",
-                      )}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-3">
-                              <SoulAvatar name={v.name} size={30} />
-                              <span className="text-[15.5px] font-semibold">{v.id === "astrbot" ? "AstrBot · 通用 MCP" : v.name}</span>
-                            </div>
-                            <div className="mt-1.5 text-[13px] text-muted-foreground">
-                              {v.kind_label} · {v.archived ? "已停用" : v.infused ? "已连接" : v.connection === "legacy" ? "旧版连接，需重新授权" :
-                                v.connection === "revoked" ? "授权已失效" : v.connection === "custom" ? "保留自定义配置" :
-                                v.detected ? "已检测到" : "本机未检测到"}
-                            </div>
-                          </div>
-                        </div>
-                        <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">{v.id === "astrbot" ? "仅适合个人工具调用。QQ 和微信私聊请在「聊天与网页」使用专用插件。" : v.description}</p>
-                        {v.config_path && (
-                          <p className="mt-2 truncate text-[12.5px] text-muted-foreground" title={v.config_path}>
-                            {v.config_path}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        {v.transport === "import_export" ? (
-                          <Button size="sm" variant="outline" className="h-8 w-full text-[13.5px]" onClick={() => go("import")}>
-                            <FileUp className="size-3.5" />导入酒馆记录 / 角色卡
-                          </Button>
-                        ) : v.archived && v.agent_id ? (
-                          <Button size="sm" variant="outline" className="w-full" disabled={act.busy}
-                            aria-label={"重新启用 " + v.name} onClick={() => void reactivate(v.agent_id!, v.name)}>
-                            <RefreshCw />重新启用
-                          </Button>
-                        ) : v.infused && changing !== v.id ? (
-                          <>
-                            <span className="w-full text-[12.5px] font-medium text-primary">
-                              <span className="flex items-center gap-1"><Check className="size-3.5" />{connectionState(live?.clients[v.id])}</span>
-                              <span className="mt-0.5 block font-normal text-muted-foreground">
-                                {v.soul ? v.soul.name + "住在这里" : v.id === "astrbot" ? "用自己的记忆" : "没带伙伴，只用记忆"}{v.guide_path && (v.guided ? " · 会主动使用" : " · 要你提醒才用")}
-                              </span>
-                            </span>
-                            {v.id !== "astrbot" && <Button size="sm" variant={v.soul ? "ghost" : "default"} disabled={busy} onClick={() => setChanging(v.id)}>{v.soul ? "更改" : "带伙伴过来"}</Button>}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className=" text-muted-foreground hover:text-destructive"
-                              disabled={busy}
-                              onClick={() => void uninfuseVessel(v)}
-                            >
-                              <Unplug className="size-3" />解除连接
-                            </Button>
-                          </>
-                        ) : v.can_infuse && v.connection !== "custom" ? (
-                          v.id !== "astrbot" && !chars.length && identity[v.id] === undefined ?
-                          <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
-                            <p className="leading-relaxed">先有一个伙伴，再带 TA 去 {v.name}。换到哪个应用，TA 都是同一个。</p>
-                            <Button size="sm" onClick={() => go("new-soul")}><Plus className="size-3.5"/>新建伙伴</Button>
-                            <button type="button" className="text-link" onClick={() => setIdentity({ ...identity, [v.id]: "" })}>先不带伙伴，只用记忆</button>
-                          </div>
-                          : <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
-                            {v.id !== "astrbot" && chars.length > 0 && <label className="grid gap-1.5">带谁过去
-                              <select aria-label={"带谁去 " + v.name} value={identityOf(v)}
-                                className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[13.5px] text-foreground"
-                                onChange={e => setIdentity({ ...identity, [v.id]: e.target.value })}>
-                                {chars.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                <option value="">不带伙伴，只用记忆</option>
-                              </select>
-                            </label>}
-                            {identityOf(v) && <p className="leading-relaxed">{`在 ${v.name} 里和你说话的就是${chars.find(c => c.id === identityOf(v))?.name}，带着 TA 的性格和你们的记忆。这些内容会经过 ${v.name} 使用的模型。`}</p>}
-                            {!souls.find(s => s.id === identityOf(v))?.share_global && <label className="flex items-center gap-2">
-                              <input type="checkbox" checked={sharing[v.id] ?? false}
-                                onChange={e => setSharing({ ...sharing, [v.id]: e.target.checked })}/>
-                              {identityOf(v) ? "TA 也能读「关于我」" : "可以读取「关于我」"}
-                            </label>}
-                            {identityOf(v) && keptBy(v).length > 0 && <label className="flex items-center gap-2">
-                              <input type="checkbox" checked={!leaving[v.id]} onChange={e => setLeaving({ ...leaving, [v.id]: !e.target.checked })}/>
-                              {v.name} 记过的 {keptBy(v).length} 条也交给 TA
-                            </label>}
-                            {v.guide_path && <label className="flex items-start gap-2" title={v.guide_path}>
-                              <input type="checkbox" className="mt-0.5" checked={!unguided[v.id]}
-                                onChange={e => setUnguided({ ...unguided, [v.id]: !e.target.checked })}/>
-                              <span>{identityOf(v) ? "让 TA 主动想起你" : "主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
-                            </label>}
-                            <div className="flex gap-2">
-                              {changing === v.id && <Button size="sm" variant="ghost" onClick={() => setChanging("")}>取消</Button>}
-                              <Button size="sm" className="flex-1" disabled={busy} onClick={() => void infuseVessel(v)}>
-                                <Flame className="size-3.5" />{busy ? "正在连接…" : v.connection === "missing" || changing === v.id ? identityOf(v) ? "带 TA 过去" : "只连接记忆" : "重新授权"}
-                              </Button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSlug(v.id);
-                              setConnectTab("advanced");
-                              setShowAdvanced(true);
-                            }}
-                            className="text-link"
-                          >
-                            手动配置
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {connectTab === "chat" && (
-        <div className="space-y-6">
-          {!overview.preview_mode && <AstrBotPanel legacy={vessels.some(v => v.id === "astrbot" && v.infused)}/>}
-          {!overview.preview_mode && <MobileTasks active={tokens.map(t => t.principal_id)} setup={slug => {
-            if (slug) setSelectedSlug(slug);
-            setConnectTab("advanced");
-            setShowAdvanced(true);
-            requestAnimationFrame(() => document.getElementById("mcp-settings")?.scrollIntoView({ block: "start" }));
-          }}/>}
-          <section className="grid gap-4 rounded-2xl border p-5">
-            <div className="flex items-center gap-2">
-              <h2 id="prompt-editor" className="text-[17px] font-semibold">带到网页版 AI</h2>
-            </div>
+      {overview.preview_mode && <Callout tone="blue">这是独立试用，不会碰你电脑上的应用。真正连接请用日常安装的 Anima。</Callout>}
+      {!board ? <Loading/> : <>
+        {using.length > 0 && <section className="places"><h2>在用的</h2><ul>{using.map(row)}</ul></section>}
+        {idle.length > 0 && <section className="places"><h2>还能接的</h2><ul>{idle.map(row)}</ul></section>}
+      </>}
+      <section className="ways"><h2>别的接法</h2>
+        {way("web", "带一份记忆去网页版 AI", "ChatGPT、Claude、DeepSeek、Gemini 的网页版", <>
             <p className="text-sm leading-relaxed text-muted-foreground">
               把挑选好的记忆复制到 ChatGPT、Claude 或 Gemini。发送前你能看到全部内容，Anima 不会改动那边的账号。
             </p>
@@ -494,12 +436,16 @@ export default function Connect() {
               </Select>
               <CapsulePicker principal={capsuleScope === "global" ? undefined : capsuleScope} />
             </div>
-          </section>
-        </div>
-      )}
-
-      {connectTab === "advanced" && (
-        <div className="space-y-6">
+        </>)}
+        {!overview.preview_mode && way("phone", "从手机发任务", "手机发消息，电脑上的助手去做", <MobileTasks active={tokens.map(t => t.principal_id)} setup={slug => {
+              if (slug) setSelectedSlug(slug);
+              setShowAdvanced(true); manual();
+              requestAnimationFrame(() => document.getElementById("mcp-settings")?.scrollIntoView({ block: "start" }));
+            }}/>)}
+        {others.length > 0 && !overview.preview_mode && way("rest", "没检测到的应用", others.map(v => v.name).join("、"), <div className="grid gap-6">
+          {others.map(v => <div key={v.id}><h3 className="mb-1 font-medium">{v.id === "astrbot" ? "AstrBot（通用 MCP）" : v.name}</h3>{vesselBody(v)}</div>)}</div>)}
+        {way("manual", "手动接别的应用", "MCP、令牌和自己的脚本" + (agents.length ? "，已登记 " + agents.length + " 个" : ""), <div className="space-y-6">
+          {!adding && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus/>添加应用</Button>}
           {adding && (
             <form
               onSubmit={(e) => {
@@ -563,8 +509,8 @@ export default function Connect() {
             </H2>
             {agents.length === 0 ? (
               <Empty title="还没有授权应用">
-                {overview.preview_mode || overview.remote_mode ? "可以点击右上角「手动添加应用」，只有获得授权的应用才能使用对应记忆。" :
-                  "可以先在「本机应用」一键连接，或点击右上角「手动添加应用」。"}
+                {overview.preview_mode || overview.remote_mode ? "可以点上面的「添加应用」，只有获得授权的应用才能使用对应记忆。" :
+                  "上面列出的应用点一下就能接，别的可以点「添加应用」。"}
               </Empty>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
@@ -766,9 +712,9 @@ export default function Connect() {
               </div>
             )}
           </div>
-        </div>
-      )}
+        </div>)}
       </section>
     </Page>
   );
 }
+const stampWords = (iso: string) => stampOf(iso) + (daysAgo(iso) === 0 ? " " : "");

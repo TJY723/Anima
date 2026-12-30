@@ -108,6 +108,8 @@ def test_nothing_is_written_until_the_owner_turns_it_on_and_approves_the_model(s
     read = s.a.life.read(s.soul)
     assert not (read["day"] or read["journal"] or read["care"]) and read["model"]["model"] == "model-a"
     home = s.a.life.home(s.soul, TZ)
+    outside = home.pop("outside")
+    assert outside == {"lunar": "五月初三", "today": [], "weather": None}
     assert home == {"life": {"day": False, "journal": False, "care": False}, "today": None, "note": None}
     assert s.a.life.for_turn(s.soul, "在干嘛") == "" and not s.calls
     with pytest.raises(PolicyViolation, match="TA 的一天"):

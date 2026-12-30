@@ -5,6 +5,8 @@ import hashlib
 import io
 import json
 import logging
+import platform
+import sys
 import zipfile
 
 import httpx
@@ -156,7 +158,7 @@ def test_the_qq_plugin_comes_from_the_connection_page(tmp_path):
         assert hashlib.sha256(got.content).hexdigest() == info["sha256"] and info["filename"] in got.headers["content-disposition"]
         assert info["filename"] == f"astrbot_plugin_anima-v{info['version']}.zip"
         with zipfile.ZipFile(io.BytesIO(got.content)) as z:
-            assert "astrbot_plugin_anima/main.py" in z.namelist() and len(z.namelist()) == 8
+            assert {"astrbot_plugin_anima/main.py", "astrbot_plugin_anima/views/home/index.html"} <= set(z.namelist()) and len(z.namelist()) == 13
         token = a.agents.issue_token(a.characters.create("样例"))["token"]
         assert c.get("/api/astrbot/package", headers={"Authorization": "Bearer " + token}).status_code in (401, 403)
 
@@ -267,6 +269,21 @@ def test_no_network_is_an_ordinary_answer(tmp_path):
     with library(tmp_path) as a, client(a, update_transport=httpx.MockTransport(gone)) as c:
         r = c.post("/api/updates/check")
         assert r.status_code == 502 and "GitHub" in r.json()["message"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows is asked this way")
+def test_the_windows_version_is_known_without_asking_a_service(tmp_path, monkeypatch):
+    """Python's own way of asking can take the whole program down on a busy computer."""
+    import _wmi
+
+    asked = []
+    monkeypatch.setattr(_wmi, "exec_query", lambda q: asked.append(q) or "")
+    monkeypatch.setattr(platform, "_uname_cache", None)
+    now = sys.getwindowsversion()
+    build = str(max(now[:3], now.platform_version)[2])
+    with library(tmp_path) as a, client(a) as c:
+        text = c.get("/api/support/report").json()["text"]
+    assert build in text and platform.version().endswith(build) and platform.machine() and not asked
 
 
 def test_the_report_has_facts_but_nothing_personal(tmp_path):

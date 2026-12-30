@@ -258,11 +258,11 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
   }, [step, overview.preview_mode]);
   /* The box on the last page counts only for someone who has reached it. */
   const settle = () => { if (step === 4) void watchUpdates(news).catch(() => {}); };
-  const leave = (done = false, chat = false) => {
+  const leave = (done = false, chat = false, to = "") => {
     settle();
     setupState(owner, done ? "done" : String(step));
     onLeave();
-    go(chat && created.current ? `workbench/${created.current}/playground` : "me" + (created.current ? "/" + created.current : ""));
+    go(to ? to : chat && created.current ? `workbench/${created.current}/playground` : "me" + (created.current ? "/" + created.current : ""));
   };
   async function next(destination: "soul" | "global" = "soul") {
     if (saving || act.busy) return;
@@ -343,6 +343,7 @@ export default function Setup({ onLeave }: { onLeave: () => void }) {
               onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim()) void next(); }} />
           </label>
           <p className="start-tip">先用 Anima 也可以。新灵魂默认只读自己的记忆，可在角色权限里调整。</p>
+          {!overview.remote_mode && !currentSoul && <button className="start-link" disabled={busy} onClick={() => leave(false, false, "settings/data")}>以前用过？从备份找回 <ArrowRight size={14}/></button>}
           {!created.current && <button className="start-link" disabled={busy || card.busy} onClick={card.pick}>有酒馆角色卡？直接带 TA 来 <ArrowRight size={14}/></button>}
           {card.ui}<ErrorNote error={card.error}/>
         </>}

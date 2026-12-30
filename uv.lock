@@ -18,6 +18,7 @@ dependencies = [
 
 [package.optional-dependencies]
 server = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "mcp" },
     { name = "uvicorn" },
@@ -31,6 +32,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", marker = "extra == 'server'", specifier = ">=42" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.110" },
     { name = "httpx", specifier = ">=0.25" },
     { name = "mcp", marker = "extra == 'server'", specifier = ">=1.0" },

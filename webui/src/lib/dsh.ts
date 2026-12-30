@@ -5,7 +5,7 @@ export type DshLink = {
   mode: DshMode; can_write: boolean; include_global: boolean; created_at: string;
   last_recall_at: string | null; last_recall_count?: number | null; last_capture_at: string | null;
 };
-export type Plugin = { filename: string; sha256: string; version: string; local_path: string | null };
+export type Plugin = { filename: string; sha256: string; version: string; local_path: string | null; url?: string | null };
 export const dshModes = { memory: "只补记忆", soul: "角色与记忆" } as const;
 
 // Reopening a tab must not revive an expired or consumed invitation.
@@ -34,6 +34,16 @@ export function invitation(origin: string, token: string) {
         !(u.protocol === "https:" || (u.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)))) return null;
     return ["Anima1", origin, token].join("|");
   } catch { return null; }
+}
+
+export type Door = { available: boolean; open: boolean; addresses: string[]; origin: string; fingerprint: string };
+
+// For a phone the code also carries this computer's fingerprint. The phone checks it before it sends anything.
+export function phoneInvitation(door: Pick<Door, "open" | "origin" | "fingerprint"> | undefined, token: string) {
+  if (!door?.open || !/^adp_[\w-]{32}$/.test(token) || !/^[\w-]{43}$/.test(door.fingerprint)) return null;
+  const all = door.origin.split(",");
+  return all.length <= 4 && all.every(o => /^https:\/\/\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$/.test(o))
+    ? ["Anima2", door.origin, token, door.fingerprint].join("|") : null;
 }
 
 export function dshReceipt(link: DshLink) {

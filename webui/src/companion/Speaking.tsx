@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, MessageCircle, Plus, RotateCcw, ScanText, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type SoulProfile } from "../api";
 import { Block, ErrorNote, Loading, useAction } from "../bits";
 import {
-  ACTIONS, EMOJI, HEATS, INITIATIVES, LENGTHS, LIMITS, MARKS, MENDS, RATES, TONES, addWords, same, spokenLine, toggled,
+  ACTIONS, EMOJI, HEATS, INITIATIVES, LENGTHS, LIMITS, MARKS, RATES, TONES, ready, same, spokenLine, toggled,
   type Draft, type Heard, type Manner, type MannerPage, type Spoken,
 } from "../lib/manner";
 import { useGlide } from "../feel";
@@ -17,7 +17,9 @@ import { zone } from "../lib/time";
 import type { Relationship } from "../pages/RelationshipPanel";
 import { useApp } from "../store";
 import { DrawingBlock } from "./DrawingBlock";
+import { StickerPart } from "./Stickers";
 import { VoiceBlock } from "./VoiceBlock";
+import { Words } from "./Words";
 import "./home.css";
 import "./speaking.css";
 
@@ -26,7 +28,7 @@ type Loaded = { page: MannerPage; bond: Relationship; heard: Heard; start: Draft
 /* What was changed but not saved stays while other pages are visited. It is gone once the window is locked or closed. */
 const drafts = new Map<string, Draft>();
 /* Three short pages instead of one long one. What is not saved yet stays while you change between them. */
-const PARTS = [["tone", "语气"], ["voice", "声音和画图"], ["fine", "细调"]] as const;
+const PARTS = [["tone", "语气"], ["stickers", "表情包"], ["voice", "声音和画图"], ["fine", "细调"]] as const;
 type Part = typeof PARTS[number][0];
 addEventListener("anima-lock", () => drafts.clear());
 
@@ -55,32 +57,6 @@ function OwnLines({ label, lines, max, example, set }: { label: string; lines: s
       <Input aria-label={label} maxLength={60} value={text} placeholder={"自己写一条，例如 " + example} onChange={e => write(e.target.value)}
         onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }}/>
       <Button type="button" variant="outline" disabled={!text.trim()} onClick={add}><Plus/>添加</Button></div>}
-  </div>;
-}
-
-/* Words as small slips. Enter or a comma adds what was written. */
-function Words({ label, words, other, max, placeholder, set, note: aside }: {
-  label: string; words: string[]; other: string[]; max: number; placeholder: string; set: (next: string[]) => void; note?: (word: string) => ReactNode;
-}) {
-  const [text, write] = useState(""), [note, tell] = useState("");
-  const add = () => {
-    if (!text.trim()) return;
-    const { next, note } = addWords(words, text, max, other);
-    tell(note); if (next.length > words.length) { set(next); write(""); }
-  };
-  const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === "Enter") { e.preventDefault(); add(); }
-    if (e.key === "Backspace" && !text && words.length) set(words.slice(0, -1));
-  };
-  return <div className="words">
-    {words.length > 0 && <ul aria-label={label}>{words.map(w => <li key={w}><span>{w}</span>{aside?.(w)}
-      <button type="button" aria-label={"去掉「" + w + "」"} onClick={() => set(words.filter(x => x !== w))}><X/></button></li>)}</ul>}
-    <div className="inline-form">
-      <Input aria-label={"添加" + label} value={text} placeholder={placeholder} onChange={e => { write(e.target.value); tell(""); }} onKeyDown={key}/>
-      <Button type="button" variant="outline" disabled={!text.trim()} onClick={add}><Plus/>添加</Button>
-    </div>
-    {note && <p className="words-note" role="status">{note}</p>}
   </div>;
 }
 
@@ -118,9 +94,10 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
   const reset = () => { drafts.delete(soul.id); setDraft(undefined); act.setError(null); };
   async function save() {
     const saved = await run(async () => {
-      const examples = m.examples.filter(e => e.you.trim() && e.ta.trim());
-      if (examples.length < m.examples.filter(e => e.you.trim() || e.ta.trim()).length) throw new Error("示例对话里有一句还没写完");
-      await api.put(path, { revision: page.revision, manner: { ...m, examples }, address: now.address });
+      const examples = ready(m.examples), signs = ready(m.signs);
+      if (!examples) throw new Error("示例对话里有一句还没写完");
+      if (!signs) throw new Error("有一个暗号还没写完");
+      await api.put(path, { revision: page.revision, manner: { ...m, examples, signs }, address: now.address });
       if (toneChanged) {
         // Saving may have moved older phrases out of the relationship, so read it again first.
         const fresh = await api.get<Relationship>(bond);
@@ -139,7 +116,6 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
     const next = await run(() => api.patch<Relationship>(bond, { revision: state.bond.revision, muted }));
     if (next) setState({ ...state, bond: next }); else void load();
   };
-  const tics = new Map(heard.tics.map(t => [t.key, t.count]));
   const said = new Map(heard.phrases.map(p => [p.text, p.count]));
   const fresh = heard.often.filter(o => ![...m.phrases, ...m.avoid].includes(o.text));
   const pairs = m.examples, card = page.card;
@@ -195,20 +171,26 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
         <OwnLines label="自己写的小习惯" lines={m.marks_own} max={LIMITS.marks} example="说完会停一下，再补半句" set={marks_own => set({ marks_own })}/></div></div>
       </Block>
 
-      <Block title="去掉 AI 腔" hint={heard.replies > 0 ? `数字是 TA 最近 ${heard.replies} 句话里出现的次数，在本机统计。` : "打开的会写进对模型的要求。聊过之后，这里会显示 TA 说了多少次。"}
-        action={<button type="button" className="text-link" onClick={() => set({ plain: m.plain.length === page.tics.length ? [] : page.tics.map(t => t.key) })}>
-          {m.plain.length === page.tics.length ? "全部关掉" : "全部打开"}</button>}>
-        <div className="tics">{page.tics.map(t => <button key={t.key} type="button" aria-pressed={m.plain.includes(t.key)} onClick={() => set({ plain: toggled(m.plain, t.key) })}>
-          <strong>{t.label}{!!tics.get(t.key) && <b title={"最近出现 " + tics.get(t.key) + " 次"}>{tics.get(t.key)}</b>}</strong><span>{t.example}</span></button>)}</div>
-        <h3 className="say-sub">还有这些话，也别说</h3>
-        <Words label="少说的话" words={m.avoid} other={m.phrases} max={LIMITS.avoid} placeholder="例如 你说得太对了、说到底" set={avoid => set({ avoid })}/>
-        <h3 className="say-sub">TA 还是说了怎么办</h3>
-        <div className="choices thirds" role="group" aria-label="TA 还是说了怎么办">{MENDS.map(([key, title, text]) =>
-          <button key={key} type="button" aria-pressed={m.mend === key} onClick={() => set({ mend: key })}><strong>{title}</strong><span>{text}</span></button>)}</div>
-        <p className="part-hint say-scope">清理和改口只在 Anima 的对话里做。QQ 等应用自己生成回复，Anima 只把要求带过去。</p>
+      <Block title="默契和暗号" hint="只有你们懂的话。你说了前面那句，TA 就知道是什么意思，或者照后面那句接。只在和你私聊时用。"
+        action={m.signs.length < LIMITS.signs && m.signs.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => set({ signs: [...m.signs, { you: "", ta: "" }] })}><Plus/>加一个</Button>}>
+        {m.signs.map((sign, i) => {
+          const edit = (next: Partial<typeof sign>) => set({ signs: m.signs.map((p, n) => n === i ? { ...p, ...next } : p) });
+          return <div className="pair sign" key={i}>
+            <label><span>你说</span><Input maxLength={40} value={sign.you} placeholder="下雨了" onChange={e => edit({ you: e.target.value })}/></label>
+            <label><span>就是</span><Input maxLength={120} value={sign.ta} placeholder="我想你了，别问，直接来陪我说会话" onChange={e => edit({ ta: e.target.value })}/></label>
+            <button type="button" className="quiet-icon" aria-label={"删除第 " + (i + 1) + " 个暗号"} onClick={() => set({ signs: m.signs.filter((_, n) => n !== i) })}><Trash2/></button>
+          </div>;
+        })}
+        {!m.signs.length && <button type="button" className="text-link" onClick={() => set({ signs: [{ you: "", ta: "" }] })}><Plus/>定下第一个暗号</button>}
+      </Block>
+
+      <Block title="TA 不会说的话" hint={"不符合" + soul.name + "性子的词。换哪个模型都不说。"}>
+        <Words label="不会说的话" words={m.avoid} other={m.phrases} max={LIMITS.avoid} placeholder="例如 宝贝、加油哦" set={avoid => set({ avoid })}/>
+        <p className="part-hint say-scope">「首先其次」「不是……而是……」这类 AI 腔来自模型，每个模型毛病不同，改在模型那边设。<a className="text-link" href="#/settings/plain">去 AI 腔<ChevronRight/></a></p>
       </Block>
       </>}
 
+      {part === "stickers" && <StickerPart soul={soul}/>}
       {part === "voice" && <><VoiceBlock soul={soul}/><DrawingBlock soul={soul}/></>}
 
       {part === "fine" && <>
@@ -231,6 +213,7 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
         {card.prompt && !m.prompt.includes(card.prompt) && <button type="button" className="text-link" title={card.prompt.slice(0, 300)}
           onClick={() => set({ prompt: (m.prompt ? m.prompt + "\n" : "") + card.prompt.slice(0, Math.max(0, 1199 - m.prompt.length)) })}>从角色卡带入系统提示词<ChevronRight/></button>}
         <label className="field say-group">在群里换个样子<Input maxLength={200} value={m.in_group} placeholder="例如，少说一点，别人没问就不插话" onChange={e => set({ in_group: e.target.value })}/></label>
+        <label className="field say-group">想不起来的时候<Input maxLength={80} value={m.forgot} placeholder="例如，说这一页好像被水打湿了" onChange={e => set({ forgot: e.target.value })}/></label>
       </Block>
 
       <Block title="TA 从你身上学到的" hint="来自最近的私聊。看错了可以单独停用。">
@@ -238,7 +221,6 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
           <Switch aria-label={s.label} checked={!s.muted} disabled={act.busy} onCheckedChange={on => void mute(s.id, !on)}/></label>)}
         {!state.bond.signals.length && <p className="empty-line">{state.bond.paused ? "已暂停学习。" : "先聊几次，反复提起的偏好会出现在这里。"}</p>}
       </Block>
-      <p className="part-hint">想叮嘱某个模型，让所有伙伴都照做，去「AI 模型」里写。<a className="text-link" href="#/settings">去写<ChevronRight/></a></p>
       </>}
     </div>
 
@@ -264,7 +246,7 @@ function Trial({ soul, draft, dirty, later, models }: { soul: SoulProfile; draft
   const [sent, setSent] = useState<{ text: string; tokens: number; model: string | null }>();
   const speaks = models.find(m => m.speaks);
   const path = "/souls/" + soul.id + "/manner";
-  const body = () => ({ message: message.trim(), manner: { ...draft.manner, examples: draft.manner.examples.filter(e => e.you.trim() && e.ta.trim()) },
+  const body = () => ({ message: message.trim(), manner: { ...draft.manner, examples: draft.manner.examples.filter(e => e.you.trim() && e.ta.trim()), signs: draft.manner.signs.filter(e => e.you.trim() && e.ta.trim()) },
     address: draft.address, tz: zone() });
   const speak = async () => {
     const asked = message.trim();

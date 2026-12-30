@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dshGrant, dshReceipt, invitation, pendingInvite } from "../src/lib/dsh.ts";
+import { dshGrant, dshReceipt, invitation, pendingInvite, phoneInvitation } from "../src/lib/dsh.ts";
 
 test("DSH starts read-only with independent consent for new messages and global memory", () => {
   const s = { id: "role", share_global: true };
@@ -103,4 +103,14 @@ test("DSH tab return retains only the original, still pending and unexpired code
   for (const links of [[], [{...row, token_id:"b"}], [{...row, state:"expired"}], [{...row, state:"paired"}]]) {
     assert.equal(pendingInvite(grant, links, 1), undefined);
   }
+});
+
+test("a phone gets the fingerprint with its code, and no code at all while the door is closed", () => {
+  const token = "adp_" + "s".repeat(32), fingerprint = "f".repeat(43);
+  const door = { open: true, origin: "https://192.168.1.8:8740,https://100.70.1.2:8740", fingerprint };
+  assert.equal(phoneInvitation(door, token), ["Anima2", door.origin, token, fingerprint].join("|"));
+  for (const bad of [undefined, { ...door, open: false }, { ...door, origin: "" }, { ...door, fingerprint: "" },
+    { ...door, origin: "http://192.168.1.8:8740" }, { ...door, origin: "https://example.org:8740" }])
+    assert.equal(phoneInvitation(bad, token), null);
+  assert.equal(phoneInvitation(door, "anm_" + "s".repeat(32)), null);
 });

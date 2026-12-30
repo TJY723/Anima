@@ -3,6 +3,24 @@
     "description": "Anima 专属配对串",
     "type": "text",
     "default": "",
-    "hint": "在 Anima 的「连接应用 → 聊天与网页 → QQ 和微信」选择灵魂、机器人和账号，复制配对串，5 分钟内粘贴并保存。每行一条，每个机器人只保留一条，最多 8 条。不要填管理令牌。"
+    "hint": "也可以直接在插件页「TA 的房间」里粘贴。在 Anima 的「连接应用 → 聊天与网页 → QQ 和微信」选择灵魂、机器人和账号，复制配对串，5 分钟内粘贴并保存。每行一条，每个机器人只保留一条，最多 8 条。不要填管理令牌。"
+  },
+  "gather_seconds": {
+    "description": "等你把话说完（秒）",
+    "type": "int",
+    "default": 0,
+    "hint": "私聊里连着发几条时，等你停下这么多秒，再合成一段一起回。0 是不等，最多 8。只对已绑定的账号有效。"
+  },
+  "rest_after_goodbye": {
+    "description": "道过别就不再抢话",
+    "type": "bool",
+    "default": false,
+    "hint": "TA 已经说过晚安或再见，你只回了一句晚安、嗯、好，这时 TA 不再接话。问题和新话题照常回复。"
+  },
+  "chat_commands": {
+    "description": "聊天里的指令",
+    "type": "bool",
+    "default": true,
+    "hint": "在私聊里发「/伙伴 帮助」。只有你本人能用，而且要先在 Anima 里允许打开 TA 的房间。"
   }
 }

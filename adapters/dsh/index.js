@@ -1,10 +1,12 @@
 /** Owner-only settings served by the existing DSH web service. No new listener. */
 import { randomBytes } from "node:crypto";
 import { createBridge, name } from "./bridge.js";
+import { phonePage } from "./phone.js";
 
 export { name };
-export const inject = ["credentials", "workspaceRegistry", "systemPrompt", "webServer"];
-const errors = new Set(["invite", "workspace", "note", "busy", "connected", "revoked", "denied", "invalid", "conflict"]);
+// Only what every DSH has. Phone apps offer no web server and refuse a plugin that asks for one here.
+export const inject = ["credentials", "systemPrompt"];
+const errors = new Set(["invite", "workspace", "note", "busy", "connected", "revoked", "denied", "invalid", "conflict", "address", "stranger"]);
 
 function trusted(req, proof) {
   const { host, origin } = req.headers;
@@ -12,13 +14,23 @@ function trusted(req, proof) {
   return req.method === "POST" && ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(ip) &&
     /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(host) &&
     origin === (req.socket.encrypted ? "https://" : "http://") + host &&
-    req.headers["x-anima-view"] === proof && /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "");
+    // Gateways that show this page on a paired phone pass on "x-dsh-" headers only.
+    (req.headers["x-dsh-anima-view"] ?? req.headers["x-anima-view"]) === proof && /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "");
 }
 
-export function apply(ctx) {
+function listen(ctx, bridge) {
+  ctx.effect(() => bridge.dispose);
+  ctx.systemPrompt.context({
+    name: name + ":workspace", order: 205, interpolate: false, text: bridge.context,
+  });
+  ctx.on("agent/pre-step", bridge.prepare);
+  ctx.on("session/event", bridge.observe);
+}
+
+function web(ctx) {
   const bridge = createBridge(ctx);
   const proof = randomBytes(24).toString("base64url");
-  ctx.effect(() => bridge.dispose);
+  listen(ctx, bridge);
   ctx.on("webserver/index-inject", (table, peer) => {
     if (peer?.principal?.kind === "owner") table.push({ kind: "global", name: "__ANIMA_DSH_VIEW__", value: proof });
   });
@@ -47,9 +59,15 @@ export function apply(ctx) {
       }
     },
   }));
-  ctx.systemPrompt.context({
-    name: name + ":workspace", order: 205, interpolate: false, text: bridge.context,
-  });
-  ctx.on("agent/pre-step", bridge.prepare);
-  ctx.on("session/event", bridge.observe);
+}
+
+function phone(ctx) {
+  const bridge = createBridge(ctx, undefined, { phone: true });
+  listen(ctx, bridge);
+  ctx.androidPanel.page(phonePage(bridge));
+}
+
+export function apply(ctx) {
+  ctx.inject([...inject, "workspaceRegistry", "webServer"], web);
+  ctx.inject([...inject, "androidPanel"], phone);
 }

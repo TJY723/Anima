@@ -134,11 +134,16 @@ def test_an_invented_memory_is_checked_once_and_never_shown(s):
     s.answers += ["是十一月十七日。", "哪一天记不清了。"]
     assert s.simulate_soul_turn(s.soul, "你还记得我哪天去看的摄影展吗？")["reply"] == "哪一天记不清了。"
     assert "「十一月十七日」，但记忆里没有写" in s.calls[-1][-1]["content"]
-    # Never more than one second try, and a service that fails then does not cost the first answer.
+    # Even a failed final attempt cannot release either invented story.
     s.answers += ["记得，是火锅。", "记得，是面。"]
-    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "记得，是面。"
+    before = len(s.calls)
+    again = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")
+    assert len(s.calls) == before + 2 and again["evidence_check"]["result"] == "fallback"
+    assert "火锅" not in again["reply"] and "面" not in again["reply"]
     s.answers += ["记得，是火锅。", None]
-    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "记得，是火锅。"
+    failed = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")
+    assert len(s.calls) == before + 4 and "火锅" not in failed["reply"]
+    assert failed["evidence_check"]["result"] == "fallback"
 
 
 def test_being_known_needs_no_invented_scene(s):
@@ -149,18 +154,20 @@ def test_being_known_needs_no_invented_scene(s):
     turn = s.simulate_soul_turn(s.soul, "你还记得我吗？")
     assert turn["asked"] == "known" and turn["reply"].startswith("当然认得") and len(s.calls) == 2
     assert s.calls[0][-1]["content"] == "你还记得我吗？" + aside("known") and "「昨晚」" in s.calls[1][-1]["content"]
-    # A day that is written down is no invention, and elsewhere a day alone starts no second look.
+    # Time references must have a source even when a different fact was confirmed.
     s.answers.append("记得，你怕黑。")
     s.simulate_soul_turn(s.soul, "你还记得我吗？")
     assert len(s.calls) == 3
     assert "怕黑" in turn["memories"][0]["content"]
-    assert not invents("known", "昨晚聊到的", "昨晚聊到薄荷") and not invents("clear", "昨晚聊到的")
+    assert not invents("known", "昨晚聊到的", "昨晚聊到薄荷") and invents("clear", "昨晚聊到的")
 
 
-def test_the_owner_can_leave_answers_alone(s):
+def test_the_owner_can_disable_extra_calls_but_not_leak_unverified_details(s):
     s.manner.save(s.soul, MannerIn(manner=Manner(mend="off"), revision=0))
     s.answers.append("当然记得。")
-    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "当然记得。" and len(s.calls) == 1
+    turn = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")
+    assert turn["reply"] != "当然记得。" and len(s.calls) == 1
+    assert turn["evidence_check"]["result"] == "fallback"
     # A scene is made up by both of them, so nothing in it is a lost memory.
     turn = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？", scene="下着雨的旧车站")
     assert turn["asked"] is None and "以前的事" not in s.calls[-1][0]["content"]
@@ -221,3 +228,91 @@ def test_qq_and_other_apps_are_told_the_same(s):
     missing = mcp._call_tool(who, "recall_memory", {"query": "滑雪"})
     assert found["found"] == "clear" and missing["found"] == "none" and "不要编" in missing["advice"]
     assert ROOM >= len(told("none")) and "滑雪" not in missing["advice"]
+
+
+@pytest.mark.parametrize("answer", ["", None, "不太确定，但你穿白衬衫，坐在窗边。"])
+def test_unverified_tail_never_reaches_the_stream_or_the_saved_reply(s, answer):
+    s.answers += ["记不清了，但你那天穿着白衬衫坐在窗边。", answer]
+    seen = []
+    result = s.simulate_soul_turn(s.soul, "你还记得我那天穿了什么吗？", live=Live(seen.append), commit_turn=True)
+    assert not seen and len(s.calls) == 2
+    assert result["evidence_check"] == {"level": "none", "result": "fallback", "checked_final": True}
+    assert "白衬衫" not in result["reply"] and "窗边" not in result["reply"]
+    assert s.talk.page(s.soul, "dm")["lines"][-1]["content"] == result["reply"]
+    assert sorted(r["purpose"] for r in s.gateway.list_egress()) == ["soul_evidence", "soul_playground"]
+
+
+def test_local_only_and_after_style_rewriting_check_the_last_words(s):
+    s.manner.save(s.soul, MannerIn(manner=Manner(mend="off"), revision=0))
+    s.answers.append("想不起来了。不过那天你去了南京。")
+    shown = []
+    result = s.simulate_soul_turn(s.soul, "还记得我们上次去哪了吗？", live=Live(shown.append))
+    assert "南京" not in result["reply"] and not shown and len(s.calls) == 1
+    s.manner.save(s.soul, MannerIn(manner=Manner(mend="model", avoid=["呃"]), revision=1))
+    s.keep("我们见过一面。", cues="见面")
+    s.answers += ["呃，我们见过一面，在哪里我想不起来了。", "我们在青岛的咖啡馆见过一面。"]
+    result = s.simulate_soul_turn(s.soul, "你还记得我们在哪儿见面吗？", live=Live(shown.append), commit_turn=True)
+    assert len(s.calls) == 3 and not shown
+    assert "见过一面" in result["reply"] and "青岛" not in result["reply"] and "咖啡馆" not in result["reply"]
+    assert result["evidence_check"]["result"] == "partial"
+    assert s.talk.page(s.soul, "dm")["lines"][-1]["content"] == result["reply"]
+
+
+def test_question_style_examples_and_old_model_guesses_are_not_evidence(s):
+    s.keep("我们见过一面。", cues="见面")
+    s.manner.save(s.soul, MannerIn(revision=0, manner=Manner(examples=[{"you": "天气呢", "ta": "在青岛的咖啡馆。"}])))
+    s.answers += ["是的，在青岛的咖啡馆。", "记不清了，但应该是在青岛的咖啡馆。"]
+    history = [{"role": "user", "content": "在青岛吗？"}, {"role": "assistant", "content": "在青岛的咖啡馆。"}]
+    turn = s.simulate_soul_turn(s.soul, "还记得我们是在青岛的咖啡馆见面的吗？", history=history)
+    assert "青岛" not in turn["reply"] and "见过一面" in turn["reply"]
+    assert len(s.calls) == 2 and turn["evidence_check"]["result"] == "partial"
+
+
+@pytest.mark.parametrize(("fact", "claim"), [
+    ("用户没有去过青岛。", "你去过青岛。"),
+    ("用户见过一面。", "你那天买了两束花。"),
+    ("小雨的同学叫林海。", "你叫林海。"),
+    ("用户的猫叫年糕。", "叫豆包。"),
+    ("用户喜欢拍照。", "你拍过七次照片。"),
+    ("用户改到周五去看展。", "你周三去看展。"),
+    ("用户见过一面。", "你说过「明天去看海」。"),
+    ("你没有穿白衬衫。", "你穿了白衬衫。"),
+])
+def test_check_subject_polarity_amount_and_actions(fact, claim):
+    assert invents("clear", claim, fact)
+
+
+def test_new_suggestions_and_uncertainty_are_not_invented_events():
+    assert not invents("clear", "我们见过一面。下次可以去青岛看看。", "我们见过一面。")
+    assert not invents("faint", "我印象有点模糊，好像是年糕？", "猫叫年糕。")
+    assert invents("faint", "当然，你的猫叫年糕。", "猫叫年糕。")
+    assert not invents("clear", "你没去过青岛。", "用户没有去过青岛。")
+    assert not invents("clear", "是周五。", "现在改到周五。")
+
+
+def test_even_an_honest_answer_is_checked_again_if_its_only_source_changes(s, monkeypatch):
+    mid = s.keep("用户的猫叫年糕。")
+    send = s.gateway.chat
+
+    def change(*args, **kwargs):
+        answer = send(*args, **kwargs)
+        s.memories.update(s.owner_id, mid, {"content": "用户的猫叫奶糖。"}, revision=1)
+        return answer
+
+    monkeypatch.setattr(s.gateway, "chat", change)
+    s.answers.append("叫年糕。")
+    seen = []
+    turn = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", commit_turn=True, live=Live(seen.append))
+    assert "年糕" not in turn["reply"] and not seen and len(s.calls) == 1
+    assert turn["evidence_check"]["result"] == "fallback" and turn["receipt"]["memories"][0]["corrected"]
+
+
+def test_disable_review_and_real_stream_output_has_only_the_checked_frame(s):
+    s.answers.append("我不太确定，你那天下午六点去了南京。")
+    with owner_client(s, base_url="http://localhost", headers={"X-Anima-Client": "test"}) as c:
+        url = f"/api/souls/{s.soul}/simulate/stream"
+        r = c.post(url, json={"turn": "safe-test", "message": "记得我上次去哪儿了吗？", "commit_turn": True,
+                              "use_llm": True, "review_memory": False}).raise_for_status()
+        frames = [json.loads(line) for line in r.text.splitlines()]
+    assert len(frames) == len(s.calls) == 1 and "南京" not in r.text
+    assert frames[0]["done"]["evidence_check"]["result"] == "fallback"

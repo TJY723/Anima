@@ -289,6 +289,7 @@ class SoulSimulateRequest(SenderContext):
     mode: Literal["auto", "eco", "fast", "deep"] = "auto"
     use_llm: bool = Field(False, strict=True)
     commit_turn: bool = Field(False, strict=True)
+    review_memory: bool = Field(True, strict=True)
     # What was just said in this window, so that a chat can go on. Sent to the model only.
     history: list[PastLine] = Field([], max_length=24)
     # Names this exchange. Sending it again after a failure never saves the same words twice.
@@ -2730,7 +2731,7 @@ def _line_by_line(work: Callable[[Callable[[dict], None]], dict]) -> StreamingRe
 
 def _turn(body: SoulSimulateRequest) -> dict[str, Any]:
     names = ("message", "audience", "channel_label", "mode", "use_llm", "commit_turn", "sender_platform", "sender_external_id",
-             "turn", "tz", "again", "scene", "pictures", "eyes")
+             "turn", "tz", "again", "scene", "pictures", "eyes", "review_memory")
     return {**{name: getattr(body, name) for name in names}, "history": [line.model_dump() for line in body.history]}
 
 

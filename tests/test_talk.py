@@ -220,3 +220,28 @@ def test_a_malformed_turn_key_is_refused(chat):
     with owner_client(a, **OPTIONS) as c:
         for turn in ("short", "a:b:c:d:e", "x" * 65):
             assert c.post(f"/api/souls/{sid}/simulate", json={"message": "在吗", "turn": turn}).status_code == 422
+
+
+def test_a_turn_cannot_be_replayed_in_another_audience_or_with_different_words(chat):
+    from anima.core.errors import Conflict
+
+    a, model, sid = chat
+    a.simulate_soul_turn(sid, "继续摄影展", commit_turn=True, turn="private-1")
+    for audience, text in [("group", "继续摄影展"), ("public", "继续摄影展"), ("dm", "完全不同的内容")]:
+        with pytest.raises(Conflict):
+            a.simulate_soul_turn(sid, text, audience=audience, commit_turn=True, turn="private-1")
+    assert len(model.sent) == 1
+
+
+def test_same_turn_name_cannot_mix_receipts_and_an_edit_is_marked(chat):
+    a, _, sid = chat
+    other = a.characters.create("薄雾")
+    one = a.memories.add(a.owner_id, a.characters.get(sid)["character_namespace_id"], "周三去摄影展")
+    two = a.memories.add(a.owner_id, a.characters.get(other)["character_namespace_id"], "周日去摄影展")
+    for soul in (sid, other):
+        a.simulate_soul_turn(soul, "摄影展哪天去", commit_turn=True, turn="same-turn")
+    a.memories.update(a.owner_id, one, {"content": "改到周五去摄影展"}, revision=1)
+    first = a.talk.page(sid, "dm")["lines"][-1]["receipt"]["memories"]
+    second = a.talk.page(other, "dm")["lines"][-1]["receipt"]["memories"]
+    assert [m["id"] for m in first] == [one] and [m["id"] for m in second] == [two]
+    assert first[0]["corrected"] and first[0]["revision"] == 2 and not second[0]["corrected"]

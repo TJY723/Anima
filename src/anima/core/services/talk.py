@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import NotFound, PolicyViolation
+from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.services.events import EventService
 from anima.core.services.pictures import PictureService
 from anima.core.services.reminders import ReminderService
@@ -94,6 +94,14 @@ def sent_refs(compiled: dict[str, Any]) -> list[str]:
     return [ref for section in compiled["sections"] for ref in section.get("refs", ())]
 
 
+def receipt_refs(soul: str, audience: str, turn: str, rec: dict, level: str | None) -> list[str]:
+    sent = sent_refs(rec["compiled_context"])
+    revisions = [f"revision:{m['id']}:{m['revision']}" for m in rec["memories"]
+                 if m["id"] in sent and "revision" in m]
+    return [*sent, f"turn:{turn}", f"thread:{session_key(soul, audience)}", *revisions,
+            *([f"asked:{level}"] if level else [])]
+
+
 class Talk:
     def __init__(self, db: Database, events: EventService, pictures: PictureService) -> None:
         self.db = db
@@ -117,7 +125,7 @@ class Talk:
             parts = (line.pop("key") or "").split(":")
             line["turn"] = parts[1] if len(parts) == 3 else None
         turns = {line["turn"] for line in lines if line["turn"]}
-        receipts = self._receipts(turns, lines[0]["occurred_at"], lines[-1]["occurred_at"]) if turns else {}
+        receipts = self._receipts(soul, audience, turns, lines[0]["occurred_at"], lines[-1]["occurred_at"]) if turns else {}
         pictures = self.pictures.of_events([line["id"] for line in lines])
         stickers = self.stickers.of_events([line["id"] for line in lines]) if self.stickers else {}
         kept = self.reminders.of_turns({f"talk:{soul}:{turn}": turn for turn in turns}) if self.reminders else {}
@@ -138,6 +146,15 @@ class Talk:
         own = [r for r in rows if key and r["key"] == key]
         rest = [r for r in rows if r not in own]
         return frozenset(r["id"] for r in own + rest[:count]), rest[0]["occurred_at"] if rest else None
+
+    def check_retry(self, soul: str, audience: str, turn: str, message: str) -> None:
+        rows = self.db.query(
+            "SELECT e.role,e.content,s.external_session_id FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+            " WHERE e.platform=? AND e.external_event_id IN (?,?)",
+            (PLATFORM, line_key(soul, turn, "me"), line_key(soul, turn, "ta")))
+        if any(r["external_session_id"] != session_key(soul, audience)
+               or r["role"] == "user" and r["content"] != message for r in rows):
+            raise Conflict("这轮对话已经用过，请重新发送。")
 
     def answered(self, soul: str, turn: str) -> str | None:
         row = self.db.query_one("SELECT content FROM raw_events WHERE platform=? AND external_event_id=?",
@@ -189,10 +206,10 @@ class Talk:
         self.pictures.sweep(only=shown)
         return result
 
-    def receipt(self, turn: str, since: str) -> dict[str, Any] | None:
-        return self._receipts({turn}, since, utcnow()).get(turn)
+    def receipt(self, soul: str, audience: str, turn: str, since: str) -> dict[str, Any] | None:
+        return self._receipts(soul, audience, {turn}, since, utcnow()).get(turn)
 
-    def _receipts(self, turns: set[str], first: str, last: str) -> dict[str, dict[str, Any]]:
+    def _receipts(self, soul: str, audience: str, turns: set[str], first: str, last: str) -> dict[str, dict[str, Any]]:
         """What the outbound log says about these answers. A memory deleted since then is only counted."""
         if not turns:
             return {}
@@ -201,23 +218,41 @@ class Talk:
         found: dict[str, dict[str, Any]] = {}
         for r in self.db.query(
             "SELECT provider, model, tokens_in, tokens_out, duration_ms, item_refs_json FROM egress_log"
-            " WHERE purpose=? AND status='ok' AND at BETWEEN ? AND ? ORDER BY at",
+            " WHERE purpose=? AND status='ok' AND at BETWEEN ? AND ? ORDER BY at,rowid",
             (PURPOSE, since.isoformat(timespec="milliseconds"), until.isoformat(timespec="milliseconds"))):
             call = dict(r)
             refs = json.loads(call.pop("item_refs_json") or "[]")
             turn = next((ref[5:] for ref in refs if ref.startswith("turn:")), None)
-            if turn in turns:
-                found[turn] = {**call, "refs": [ref for ref in refs if ref.startswith("mem_")]}
+            thread_id = next((ref[7:] for ref in refs if ref.startswith("thread:")), None)
+            if turn not in turns or thread_id and thread_id != session_key(soul, audience):
+                continue
+            if not thread_id:
+                # Legacy receipts have no scope. Do not guess if the turn is ambiguous.
+                matches = self.db.query(
+                    "SELECT DISTINCT s.external_session_id FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+                    " WHERE e.platform=? AND e.external_event_id LIKE ? LIMIT 2", (PLATFORM, f"%:{turn}:ta"))
+                if len(matches) != 1 or matches[0][0] != session_key(soul, audience):
+                    continue
+            versions = {key: int(version) for ref in refs if ref.startswith("revision:") and ref.count(":") == 2
+                        for _, key, version in [ref.split(":")] if version.isdecimal() and len(version) < 20}
+            asked = next((ref[6:] for ref in refs if ref.startswith("asked:")), None)
+            found[turn] = {**call, "asked": asked, "versions": versions, "refs": [ref for ref in refs if ref.startswith("mem_")]}
         wanted = {ref for call in found.values() for ref in call["refs"]}
         known: dict[str, dict[str, Any]] = {}
         if wanted:
             marks = ",".join("?" * len(wanted))
-            known = {r["id"]: {"id": r["id"], "content": r["content"], "level": tier_of(r)} for r in self.db.query(
-                "SELECT id,content,kind,pinned,tier,epistemic,emotion_intensity FROM memories"
-                f" WHERE deleted_at IS NULL AND id IN ({marks})", tuple(wanted))}
+            known = {r["id"]: {"id": r["id"], "content": r["content"], "level": tier_of(r), "revision": r["revision"]}
+                     for r in self.db.query(
+                         "SELECT id,content,kind,pinned,tier,epistemic,emotion_intensity,revision FROM memories"
+                         f" WHERE deleted_at IS NULL AND id IN ({marks}) AND namespace_id IN (SELECT target_id FROM grants"
+                         " WHERE target_kind='namespace' AND principal_id=? AND can_read=1 AND revoked_at IS NULL)"
+                         " AND (?='dm' OR visibility='public' OR (?='group' AND visibility='shareable'))",
+                         (*wanted, soul, audience, audience))}
         for call in found.values():
             refs = call.pop("refs")
-            call["memories"] = [known[ref] for ref in refs if ref in known]
+            versions = call.pop("versions")
+            call["memories"] = [{**known[ref], "corrected": ref in versions and versions[ref] != known[ref]["revision"]}
+                                for ref in refs if ref in known]
             call["gone"] = sum(ref not in known for ref in refs)
         return found
 

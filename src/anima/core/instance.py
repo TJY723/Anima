@@ -31,6 +31,7 @@ from anima.core.services.dates import DateService
 from anima.core.services.digest import DigestService
 from anima.core.services.dreaming import DreamingService, _norm_text
 from anima.core.services.events import EventIn, EventService
+from anima.core.services.evidence import Evidence, collect, fallback
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.imports import ImportService
 from anima.core.services.interaction import Decision, Interactions
@@ -64,8 +65,8 @@ from anima.core.services.talk import (
     clock,
     imagined,
     line_key,
+    receipt_refs,
     retry,
-    sent_refs,
     session_key,
     spoke_first,
     thread,
@@ -350,6 +351,7 @@ class Anima:
         eyes: str = "",
         live: Live | None = None,
         allow_handoff: bool = True,
+        review_memory: bool = True,
     ) -> dict[str, Any]:
         """Built-in chat: one soul turn without any external host.
 
@@ -384,6 +386,8 @@ class Anima:
                 live.check()
         spoken_at = utcnow()
         turn = check_turn(turn) or new_id("event").removeprefix("evt_")
+        if commit_turn:
+            self.talk.check_retry(soul_id, audience, turn, clean_msg)
         nearby, last = self.talk.before(soul_id, audience, len(history or []), turn)
         role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
         real_chat = (commit_turn and audience == "dm" and not scene and not pictures and manner is None
@@ -417,8 +421,15 @@ class Anima:
 
         # Something said a moment ago in this conversation is remembered as well. In an imagined scene anything goes.
         level = None if scene else compiled["asked"]
-        if level == "none" and (question := asks(clean_msg)) and question.told_by(history or []):
-            level = "clear"
+        thread_sent = thread(history or [])
+        evidence = Evidence()
+        check_result = "unchecked"
+        if level and (question := asks(clean_msg)):
+            evidence = collect(self.db, self.owner_id, rec, thread_sent, question)
+            if level == "none" and evidence.facts:
+                level = "clear"
+            elif level == "clear" and not evidence.facts:
+                level = "none"
         reply = ""
         generated_by = "dry_run"
         spoken: dict[str, Any] = {"tidied": False, "rewritten": False, "left": []}
@@ -463,14 +474,17 @@ class Anima:
                 + (self.stickers.for_turn(soul_id, clean_msg) if may_send else "")
                 + ("\n" + remind.hint if remind.hint else "")
                 + ("对方想看画面。你能画图，画会跟在你这句话后面送到。先自然地应一句，不要说自己画不了，也不要用文字把整张画写出来。" if drawing else ""))
-            checked = level is not None and manner.mend != "off"
+            checked = level is not None
+            known = evidence.known
 
-            def ask(note: str) -> str:
+            def ask(note: str, *, review: bool = False) -> str:
+                if live:
+                    live.check()
                 res = self.gateway.chat(
-                    [{"role": "system", "content": sys_prompt}, *thread(history or []), {"role": "user", "content": clean_msg + note}],
+                    [{"role": "system", "content": sys_prompt}, *thread_sent, {"role": "user", "content": clean_msg + note}],
                     role=role_used,
-                    purpose=PURPOSE,
-                    item_refs=[*sent_refs(compiled), f"turn:{turn}"],
+                    purpose="soul_evidence" if review else PURPOSE,
+                    item_refs=receipt_refs(soul_id, audience, turn, rec, level),
                     temperature=manner.temperature,
                     heard=live.ear(manner, clean_msg, hold=checked) if live else None,
                 )
@@ -478,16 +492,32 @@ class Anima:
 
             try:
                 reply = ask(aside(level, bare=not (rec["memories"] or rec["history"] or history)))
-                known = "\n".join([sys_prompt, *(h["content"] for h in history or []), clean_msg])
-                if checked and reply and invents(level, reply, known):
-                    # Once more, and only here: something nobody ever said must not become a shared memory.
+                if (checked and reply and review_memory and manner.mend != "off" and invents(level, reply, known)
+                        and evidence.valid(self.db, soul_id)):
                     try:
-                        reply = ask(think_again(level, reply, known)) or reply
+                        reply = ask(think_again(level, reply, known), review=True)
                     except AnimaError:
-                        pass
-                if reply:
+                        reply = ""
+                if live:
+                    live.check()
+                if checked and (not reply or invents(level, reply, known)):
+                    reply, check_result = fallback(level, clean_msg, known)
                     generated_by = "llm"
+                elif reply:
+                    generated_by = "llm"
+                    before = reply
                     reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used)
+                    if checked:
+                        if invents(level, reply, known):
+                            # The first wording passed. Do not let the stylist introduce an event or a place.
+                            reply = before
+                            spoken = {"tidied": False, "rewritten": False, "left": []}
+                        if level in ("none", "vague") or not known:
+                            check_result = "clarify"
+                        elif level == "faint" or any(word in reply for word in ("想不起来", "记不清", "不确定", "没印象", "说不上来")):
+                            check_result = "partial"
+                        else:
+                            check_result = "supported"
                 else:
                     meta.setdefault("notes", []).append("模型没有返回文字，以下只展示记忆检查结果。")
             except AnimaError as exc:
@@ -513,9 +543,12 @@ class Anima:
 
         saved = None
         with live or nullcontext():  # From here on it is too late to stop.
+            if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
+                reply, check_result = fallback(level, clean_msg, "")
             if commit_turn:
                 # Persist both lines and any replacement atomically. Never wait on a model under this lock.
                 with self.db.tx():
+                    self.talk.check_retry(soul_id, audience, turn, clean_msg)
                     title = title_for(soul["name"], audience)
                     logged = [EventIn("user", clean_msg, spoken_at, external_event_id=line_key(soul_id, turn, "me"),
                                       sender_principal_id=self.owner_id)]
@@ -560,13 +593,14 @@ class Anima:
             "reply": reply,
             "said": clean_msg,
             "asked": level,
+            "evidence_check": {"level": level, "result": check_result, "checked_final": check_result != "unchecked"},
             **({"continuity": received} if received else {}),
             "pictures": shown,
             "draw": drawing and generated_by == "llm",
             "sticker": may_send and generated_by == "llm",
             "reminders": self.reminders.shown(remind.ids),
             "turn": turn,
-            "receipt": self.talk.receipt(turn, spoken_at) if generated_by == "llm" else None,
+            "receipt": self.talk.receipt(soul_id, audience, turn, spoken_at) if generated_by == "llm" else None,
             "saved": saved,
             "spoken": spoken,
             "decision": {

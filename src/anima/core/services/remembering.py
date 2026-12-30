@@ -29,6 +29,8 @@ _REMEMBER = re.compile(
 _ERRAND = re.compile(r"(?:好吗|好不好|行吗|行不行|可以吗|知道吗|知道了吗|听到没有?)[?。！!]*$|(?:要|得|请|麻烦)(?:你)?记得")
 _SAID = re.compile(r"(?:我|你|咱).{0,12}?(?<!听)(?:说|讲|提|聊|告诉|答应|约|推荐|介绍)(?:到|起)?过")
 _PAST = re.compile(rf"(?:{_WHEN}|今天).*(?:(?<!为)什么|啥|哪|谁|几[点号个次]|多少|怎么(?!没|不|办|回事|写|做|改|用))(?!都|也)")
+_PLAN = re.compile(r"(?:原定|原来|本来|最初|原先|改到|改成|现在|约好|说好|定在|约的).{0,12}(?:周几|星期几|哪天|几号|几点)|"
+                   r"(?:上次|那天|那次|第一次).{0,12}(?:见面|碰面|遇到|约会).{0,6}(?:在哪|哪里|哪儿|什么时候|几点)")
 _FACT = re.compile(
     r"我(?:的|家的?)?[一-鿿]{0,8}?(?:叫(?:什么|啥)|生日|多大|几岁|住(?:在)?哪|(?:是)?(?:在)?哪(?:里|儿)?(?:工作|上班|上学|读书|长大|出生))|"
     r"我(?:平时|一直|一般|从小)?(?:最|更|比较|特别)?(?:喜欢|讨厌|爱|怕|不吃|不喝|不爱|不喜欢)[^，,]{0,12}?(?:(?<!为)什么|啥|哪|谁)|我对(?:什么|啥|哪)[^，,]{0,4}过敏"
@@ -138,7 +140,7 @@ def asks(message: str) -> Asked | None:
         if not remember and (_AHEAD.search(line) or _WORK.search(line)):
             continue
         said, past = _SAID.search(line), _PAST.search(line) and re.search(r"[我你咱]", line)
-        if not (remember or said or past or _FACT.search(line)):
+        if not (remember or said or past or _FACT.search(line) or _PLAN.search(line)):
             continue
         units = subject(line)
         if not units and not past and re.search(r"(?:记得|忘了|忘记|认得)(?:了)?(?:我们|我|咱们)(?:是谁|吗|嘛|了|没有?|呢|[?。！!])*$", line):
@@ -217,11 +219,14 @@ def baseless(level: Level | None, reply: str, known: str) -> list[str]:
 
 
 def invents(level: Level | None, reply: str, known: str = "") -> bool:
-    """Nothing was found, and the answer neither says so nor asks which matter is meant. Or it names a date, an age
-    or a time that stands nowhere in ``known``."""
-    if level in ("none", "vague"):
-        return not _ADMITS.search(reply)
-    return level is not None and bool(baseless(level, reply, known))
+    """A disclaimer cannot excuse an unsupported claim in the rest of the answer."""
+    from anima.core.services.evidence import unsupported
+
+    if level is None:
+        return False
+    if level in ("none", "vague") and not _ADMITS.search(reply):
+        return True
+    return bool(baseless(level, reply, known)) or unsupported(level, reply, known)
 
 
 _PICK = "从写着的关于对方的事里挑一两件，直接说出来，比如喜欢什么、怕什么、在做什么。不说是哪天，不编在哪里发生过什么。什么都没写，就只说认得。"

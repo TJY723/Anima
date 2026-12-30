@@ -18,6 +18,7 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.gateway import ModelGateway
+from anima.core.services.interaction import IDLE, Decision, match_sign
 from anima.core.services.people import PeopleService
 from anima.core.services.relationship_signals import read_turn
 from anima.core.services.relationships import Correction, RelationshipService
@@ -144,6 +145,8 @@ class Sign(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     you: str = Field(min_length=1, max_length=40)
     ta: str = Field(min_length=1, max_length=120)
+    match: Literal["direct", "contains", "exact"] = "direct"
+    until_exit: bool = False
 
     @field_validator("you", "ta")
     @classmethod
@@ -211,7 +214,7 @@ class Manner(BaseModel):
         return self.heat_own if self.heat_own is not None else HEAT[self.heat]
 
     def lines(self, message: str, *, audience: Audience = "dm", to_owner: bool = True, recent: list[str] | None = None,
-              ) -> list[str]:
+              decision: Decision | None = None) -> list[str]:
         """Most important first, so that a tight place can take the beginning only."""
         close, plainly = audience == "dm" and to_owner, grave(message)
         out = [self.length_own or LENGTHS[self.length]]
@@ -231,14 +234,11 @@ class Manner(BaseModel):
             out.insert(0, f"真的想不起来时，照这个意思说：{self.forgot}")
         if self.prompt and close:
             out.append(self.prompt)
-        if close:
-            low = message.casefold()
-            given = [s for s in self.signs if s.you.casefold() in low]
-            if given:
-                # What was just said decides this answer, so it stands before everything else.
-                out.insert(0, "对方刚说了你们的暗号，照着它的意思回应，不要解释：" + "；".join(f"「{s.you}」：{s.ta}" for s in given))
-            elif self.signs and not plainly:
-                out.append("你们之间的暗号，只有你们懂，不要对别人说起：" + "；".join(f"「{s.you}」：{s.ta}" for s in self.signs[:8]))
+        if close and self.signs:
+            sign = decision.sign if decision else match_sign(self.signs, message, serious=plainly)
+            if sign:
+                lead = "对方刚说了你们的暗号" if not decision or not decision.previous else "这轮仍按你们的约定"
+                out.insert(0, f"{lead}，照着它的意思回应，不要解释：「{sign.you}」：{sign.ta}")
         if self.examples and close:
             out.append("下面几句是你平时说话的样子，只学语气，不照抄内容：\n"
                        + "\n".join(f"对方：{e.you}\n你：{e.ta}" for e in self.examples))
@@ -311,15 +311,38 @@ def _layout_wanted(text: str, message: str) -> bool:
 
 
 def saved(db: Database, soul: str) -> Manner | None:
-    row = db.query_one("SELECT manner_json FROM soul_manner WHERE soul_id=?", (soul,))
-    return Manner.model_validate_json(row["manner_json"]) if row else None
+    row = db.query_one("SELECT m.manner_json,m.revision,s.value_json FROM soul_manner m"
+                       " LEFT JOIN settings s ON s.key='interaction.signs.' || m.soul_id WHERE m.soul_id=?", (soul,))
+    if not row:
+        return None
+    manner = Manner.model_validate_json(row["manner_json"])
+    if row["value_json"]:
+        try:
+            extra = json.loads(row["value_json"])
+            if extra["revision"] == row["revision"]:
+                signs = [Sign(you=s.you, ta=s.ta, match=p["match"], until_exit=p["until_exit"])
+                         for s, p in zip(manner.signs, extra["modes"], strict=True)]
+                manner = manner.model_copy(update={"signs": signs})
+        except (TypeError, ValueError, KeyError):
+            pass  # Invalid or incomplete options fall back to direct, one-turn matching.
+    return manner
 
 
 def keep(db: Database, soul: str, manner: Manner) -> None:
     with db.tx() as c:
+        # Older servers strictly validate Sign. A revision guards against reordered signs on an old client.
+        basic = manner.model_dump_json(exclude={"signs": {"__all__": {"match", "until_exit"}}})
         c.execute("INSERT INTO soul_manner(soul_id,manner_json,revision,updated_at) VALUES (?,?,1,?)"
                   " ON CONFLICT(soul_id) DO UPDATE SET manner_json=excluded.manner_json,revision=revision+1,"
-                  "updated_at=excluded.updated_at", (soul, manner.model_dump_json(), utcnow()))
+                  "updated_at=excluded.updated_at", (soul, basic, utcnow()))
+        key = "interaction.signs." + soul
+        if any(s.match != "direct" or s.until_exit for s in manner.signs):
+            revision = c.execute("SELECT revision FROM soul_manner WHERE soul_id=?", (soul,)).fetchone()[0]
+            modes = [s.model_dump(include={"match", "until_exit"}) for s in manner.signs]
+            c.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
+                      (key, json.dumps({"revision": revision, "modes": modes}), utcnow()))
+        else:
+            c.execute("DELETE FROM settings WHERE key=?", (key,))
 
 
 def note_for(db: Database, model: str) -> str:
@@ -461,12 +484,13 @@ class MannerService:
     def read(self, soul: str) -> dict[str, Any]:
         with self.db.tx():
             who = self._soul(soul)
-            row = self.db.query_one("SELECT manner_json,revision FROM soul_manner WHERE soul_id=?", (soul,))
-            manner = Manner.model_validate_json(row["manner_json"]) if row else Manner()
+            row = self.db.query_one("SELECT revision FROM soul_manner WHERE soul_id=?", (soul,))
+            manner = self.of(soul)
             if not row and (voice := self._voice(soul)):
                 old = json.loads(voice["voice_json"] or "{}")
                 manner = manner.model_copy(update={"phrases": old.get("phrases", []), "avoid": old.get("avoid", [])})
             return {"manner": manner.model_dump(), "address": self.people.address(self.owner, soul, "dm"), "revision": row["revision"] if row else 0,
+                    "sign_modes": ["direct", "contains", "exact"], "sign_idle_seconds": IDLE,
                     "tics": [{"key": k, "label": t.label, "example": t.example} for k, t in TICS.items()],
                     "card": from_card(json.loads(who["fields_json"] or "{}"), who["name"]), "models": self.models()}
 
@@ -478,7 +502,18 @@ class MannerService:
                 raise Conflict("说话方式已在其他窗口改过，请载入最新内容后再保存")
             if body.address is not None and private_chat_text(body.address):
                 raise PolicyViolation("称呼里像是包含密码或密钥，请换一个")
-            keep(self.db, soul, body.manner)
+            manner = body.manner
+            if manner.signs and row:
+                old_signs = {s.you: s for s in self.of(soul).signs}
+                signs = []
+                for sign in manner.signs:
+                    before = old_signs.get(sign.you)
+                    if before:
+                        sign = sign.model_copy(update={k: getattr(before, k) for k in ("match", "until_exit")
+                                                       if k not in sign.model_fields_set})
+                    signs.append(sign)
+                manner = manner.model_copy(update={"signs": signs})
+            keep(self.db, soul, manner)
             if body.address is not None:
                 names = {k: self.people.address(self.owner, soul, k) for k in ("dm", "group", "public")}
                 self.people.set_address(self.owner, soul, names | {"dm": body.address})
@@ -591,9 +626,9 @@ class MannerService:
         return "\n".join(out)
 
     def speaking(self, soul: str, message: str, *, audience: Audience, to_owner: bool, manner: Manner, model: str,
-                 address: str | None = None) -> str:
+                 address: str | None = None, decision: Decision | None = None) -> str:
         """The last part of the built-in chat's instructions, where models follow it best."""
-        lines = manner.lines(message, audience=audience, to_owner=to_owner,
+        lines = manner.lines(message, audience=audience, to_owner=to_owner, decision=decision,
                              recent=self.recent(soul) if manner.phrases else [])
         name = "" if not to_owner else address if address is not None and audience == "dm" \
             else self.people.address(self.owner, soul, audience)

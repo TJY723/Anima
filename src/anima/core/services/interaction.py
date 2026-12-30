@@ -1,0 +1,133 @@
+"""Private cues. Ambiguous mentions are ordinary speech. Only committed web turns may extend a cue."""
+
+from __future__ import annotations
+
+import re
+import time
+import unicodedata
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from anima.core.db import Database
+
+if TYPE_CHECKING:
+    from anima.core.services.manner import Sign
+
+IDLE = 15 * 60
+_QUOTES = {"“": "”", "‘": "’", "「": "」", "『": "』", "《": "》", '"': '"', "'": "'", "\x60": "\x60"}
+_STOP = re.compile(r"^(?:先|请|好了[, ]*|我们)?(?:停(?:下|一下|止)?|退出|结束|暂停|别闹了|正常说话|说正事|不玩了|算了|恢复日常|回到日常|切回日常)(?:吧|啦|了)?[。,! ]*$"
+                   r"|(?:退出|结束|停止|暂停|关掉|关闭|取消|别再|不要再|不用再|切回|恢复)(?:.{0,12})(?:模式|扮演|称呼|叫|这样说|这样聊|正常|日常)"
+                   r"|(?:模式|扮演|称呼)(?:先|就此|到此)?(?:结束|关闭|停止|暂停|退出|取消|到此为止)|(?:别|不要|不用|不许)(?:再|继续)?(?:当|叫|喊|说|演|这样|开启|进入|用)")
+_WORK = re.compile(r"写代码|代码|程序报错|修复|排查|调试|写报告|改论文|工作任务|说正事|工作模式|认真点|严肃点|开会|接口设计|\b(?:bug|debug|sql|python)\b", re.I)
+_DISCUSS = re.compile(r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|怎么写|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)")
+_DENY = re.compile(r"别|不要|不用|不许|不再|不想|并非|不是|禁止|拒绝|不准|不当")
+_VOCATIVE = re.compile(r"^(?:喂|嘿|嗨|诶|哎|那个|亲爱的)?[ ,!~]*$")
+_CALL = re.compile(r"^(?:[啊呀哇呢啦哦噢嘛~]*[ ,。!?、~:…]|[啊呀哇呢啦哦噢嘛~]*$|过来|来一下|在吗|听我说|陪我|抱抱)")
+_ENTER = re.compile(r"^(?:请|你|就|现在|从现在起|从现在开始|今天|我想让你|你来|给我|切换到|先|我们|[ ,])*(?:当|做|扮演|变成|切换到|切到|开启|打开|进入|启动|用)(?:一下|我的|一个|一只)?\s*$")
+_TAIL = re.compile(r"^(?:的)?(?:模式|身份|语气|方式)?(?:跟我聊天|陪我|说话|回答|回应)?(?:吧|啦|哦|呀)?[ 。!,~]*$")
+
+
+def _outside(message: str) -> str:
+    text = unicodedata.normalize("NFKC", message).casefold()
+    stack: list[str] = []
+    out = []
+    for ch in text:
+        if stack and stack[-1] == ch:
+            stack.pop()
+        elif ch in _QUOTES:
+            if not stack:
+                out.append(" ")
+            stack.append(_QUOTES[ch])
+        elif not stack:
+            out.append(ch)
+    return "".join(out).strip()
+
+
+def match_sign(signs: list[Sign], message: str, *, serious: bool = False, active: Sign | None = None) -> Sign | None:
+    if not signs or len(message) > 2048:
+        return None
+    text = _outside(message)
+    if not text or _STOP.search(text) or _WORK.search(text):
+        return None
+    for sign in sorted(signs, key=lambda s: -len(s.you)):
+        name = unicodedata.normalize("NFKC", sign.you).casefold()
+        before, found, after = text.partition(name)
+        if not found:
+            continue
+        if _DENY.search(before) or re.search(r"(?:模式)?(?:结束|退出|停下|暂停|取消|关闭)", after):
+            return None
+        if serious and sign.until_exit:
+            return None
+        if text == name or sign.match == "contains":
+            return sign
+        if sign.match == "exact":
+            continue
+        if _DISCUSS.search(before + after.split("。", 1)[0]) or re.search(r"^(?:模式)?(?:是什么|是指|是|不是|怎么|吗[?。]?$)", after):
+            continue
+        if _VOCATIVE.fullmatch(before) and _CALL.match(after) or _ENTER.fullmatch(before) and _TAIL.fullmatch(after):
+            return sign
+    if serious or _DISCUSS.search(text) or _DENY.search(text):
+        return None
+    return active if active in signs else None
+
+
+@dataclass(frozen=True)
+class Session:
+    sign: Sign
+    first: tuple[str, str]
+    latest: tuple[str, str]
+    until: float
+
+
+@dataclass(frozen=True)
+class Decision:
+    sign: Sign | None
+    previous: Session | None
+
+
+class Interactions:
+    """There is one saved DM thread per companion on an instance. Other hosts only get match_sign."""
+
+    def __init__(self, db: Database):
+        self.db = db
+        self.now = time.monotonic
+        self._live: OrderedDict[str, Session] = OrderedDict()
+
+    def reset(self, soul: str) -> None:
+        with self.db.tx():
+            self._live.pop(soul, None)
+
+    def _valid(self, state: Session) -> bool:
+        return self.now() < state.until and all(self.db.query_one("SELECT 1 FROM raw_events WHERE id=?", (key,))
+                                               for key in set(state.first + state.latest))
+
+    def sweep(self) -> None:
+        with self.db.tx():
+            for soul, state in list(self._live.items()):
+                if not self._valid(state):
+                    self._live.pop(soul, None)
+
+    def plan(self, soul: str, signs: list[Sign], message: str, serious: bool) -> Decision:
+        with self.db.tx():
+            current = self._live.get(soul)
+            if current and (current.sign not in signs or not self._valid(current)):
+                self._live.pop(soul)
+                current = None
+            sign = match_sign(signs, message, serious=serious, active=current.sign if current else None)
+            if current and sign is None:
+                self._live.pop(soul)
+                current = None
+            return Decision(sign, current)
+
+    def commit(self, soul: str, decision: Decision, events: tuple[str, str]) -> None:
+        with self.db.tx():
+            current = self._live.get(soul)
+            if current is not decision.previous:
+                return
+            self._live.pop(soul, None)
+            if decision.sign and decision.sign.until_exit and all(events):
+                start = current.first if current and current.sign == decision.sign else events
+                self._live[soul] = Session(decision.sign, start, events, self.now() + IDLE)
+                if len(self._live) > 128:
+                    self._live.popitem(last=False)

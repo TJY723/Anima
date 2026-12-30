@@ -141,8 +141,9 @@ def test_a_sign_is_understood_at_once_and_stays_between_the_two(s):
     s.manner.save(s.one, MannerIn(revision=0, manner=Manner(signs=SIGNS)))
     told = talk(s, s.one, "红灯")[1].split("## 你怎么说话\n")[1]
     assert told.startswith("对方刚说了你们的暗号") and "不要问" in told.split("\n")[0] and "旧书店" not in told
-    # When none is given they are only known, and at a sad moment not even that.
-    assert "你们之间的暗号" in talk(s, s.one, "在干嘛")[1]
+    # Unused response rules should never be forwarded, even in an ordinary private chat.
+    ordinary = talk(s, s.one, "在干嘛")[1]
+    assert "你们之间的暗号" not in ordinary and "陪着就好" not in ordinary and "旧书店" not in ordinary
     assert "旧书店" not in talk(s, s.one, "我外婆今天去世了")[1]
     # A sign counts at a hard moment as well: that may be what it is for.
     assert "陪着就好" in talk(s, s.one, "红灯，我外婆今天去世了")[1]

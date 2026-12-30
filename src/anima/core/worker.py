@@ -84,6 +84,7 @@ class DreamWorker:
             return
         self.jr.backups.tick(self._stop)  # Before anything that could fail, and no matter what is paused.
         optional(lambda: self.jr.continuity.sweep())
+        optional(lambda: self.jr.interaction.sweep())
         if self._stop.is_set():
             return
         policy = self.jr.gateway.get_policy()

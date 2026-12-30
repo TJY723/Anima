@@ -33,6 +33,7 @@ from anima.core.services.dreaming import DreamingService, _norm_text
 from anima.core.services.events import EventIn, EventService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.imports import ImportService
+from anima.core.services.interaction import Decision, Interactions
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.life import LifeService
 from anima.core.services.live import Live, Running, without_thoughts
@@ -98,6 +99,7 @@ class Anima:
         self.pictures = PictureService(db, data_dir, self.gateway, self.owner_id)
         self.talk = Talk(db, self.events, self.pictures)
         self.continuity = Continuity(db, self.owner_id)
+        self.interaction = Interactions(db)
         self.running = Running()
         self.writer = StoryWriter(self.memoirs, self.gateway)
         self.world = WorldService(db, self.gateway, self.owner_id)
@@ -388,6 +390,7 @@ class Anima:
                      and sender_external_id is None and sender_platform is None and use_llm and role_used)
         grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
         choice = received = None
+        interaction = None
         rec = self.recall.recall(
             soul_id,
             clean_msg,
@@ -448,8 +451,14 @@ class Anima:
                         prompt_context = {**compiled, "sections": [*compiled["sections"], section]}
                     else:
                         choice = None
+            if real_chat and manner.signs:
+                if choice or again:
+                    interaction = Decision(None, None)
+                else:
+                    interaction = self.interaction.plan(soul_id, manner.signs, clean_msg, grave(clean_msg))
             sys_prompt = self._instructions(
                 soul_id, soul["name"], clean_msg, prompt_context, audience=audience, to_owner=to_owner, manner=manner, address=address,
+                decision=interaction,
                 model=model, level=level, opening=clock(tz, last) + spoke_first(history) + imagined(scene) + (retry(already) if again else "")
                 + (self.stickers.for_turn(soul_id, clean_msg) if may_send else "")
                 + ("\n" + remind.hint if remind.hint else "")
@@ -530,6 +539,8 @@ class Anima:
                     saved = self.talk.saved(soul_id, turn)
                     if pictures and saved["mine"]:
                         self.pictures.belong(soul_id, pictures, saved["mine"])
+                    if interaction and not again and len(logged) == 2 and result["inserted"] and saved["answer"]:
+                        self.interaction.commit(soul_id, interaction, (saved["mine"], saved["answer"]))
                 if grant and len(logged) == 2 and result["inserted"] and saved["answer"]:
                     if choice and choice.item_id:
                         received = optional(lambda: self.continuity.used(grant, "webui", choice))
@@ -578,6 +589,7 @@ class Anima:
     def stop_turn(self, soul_id: str, turn: str, *, again: bool = False) -> dict[str, bool]:
         """The owner stopped waiting. Whatever was already saved of a new exchange is taken back."""
         self.running.stop(soul_id, check_turn(turn), early=not again)
+        self.interaction.reset(soul_id)
         if not again:
             self.reminders.forget_turn(f"talk:{soul_id}:{turn}")
         ids = [] if again else [i for i in (self.talk.saved(soul_id, turn)[k] for k in ("mine", "answer")) if i]
@@ -587,10 +599,10 @@ class Anima:
 
     def _instructions(self, soul_id: str, name: str, message: str, compiled: dict[str, Any], *, audience: Any,
                       to_owner: bool, manner: Manner, model: str, opening: str, address: str | None = None,
-                      level: Level | None = None) -> str:
+                      level: Level | None = None, decision: Decision | None = None) -> str:
         """Everything a model reads before the conversation itself. The page shows exactly this text."""
         how = self.manner.speaking(soul_id, message, audience=audience, to_owner=to_owner, manner=manner, model=model,
-                                   address=address)
+                                   address=address, decision=decision)
         # Written by the owner about the companion, and it may tell who they are to each other. Private chats only.
         who = self.characters.about(soul_id) if audience == "dm" and to_owner else ""
         # What to do about something forgotten is easily overlooked further up, so it stands last.

@@ -497,6 +497,34 @@ def test_retries_concurrent_on_same_plugin_message_are_exactly_once(pair):
     assert len(a.c.get(a.items).json()) == 1
 
 
+def test_each_turn_publishes_only_after_sql_commit_and_before_another_reader(pair, monkeypatch):
+    a = pair
+    granted(a)
+    enable(a)
+    phases = []
+
+    def can_enter():
+        if not a.db._lock.acquire(blocking=False):
+            return False
+        a.db._lock.release()
+        return True
+
+    def observe(method):
+        def wrapped(*args, **kwargs):
+            phases.append((method.__name__, a.db._conn.in_transaction, worker.submit(can_enter).result(timeout=3)))
+            return method(*args, **kwargs)
+
+        return wrapped
+
+    with ThreadPoolExecutor(1) as worker:
+        monkeypatch.setattr(a.continuity, "remember", observe(a.continuity.remember))
+        monkeypatch.setattr(a.continuity, "used", observe(a.continuity.used))
+        web(a)
+        qq(a, SPEC["qq_request"], reply=SPEC["qq_reply"]).raise_for_status()
+        web(a, SPEC["resume_request"]["message"], "好。")
+    assert phases == [("remember", False, False), ("remember", False, False), ("used", False, False)]
+
+
 def test_exclusions_capacity_and_no_additional_model_calls(pair):
     a = pair
     granted(a)

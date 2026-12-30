@@ -71,6 +71,12 @@ class Database:
                     )
 
     @contextmanager
+    def serialized(self) -> Iterator[None]:
+        """Keep a short in-memory update in commit order without extending the SQLite transaction."""
+        with self._lock:
+            yield
+
+    @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         """Serialize writes. Inner service calls participate in the caller's atomic batch."""
         with self._lock:

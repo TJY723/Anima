@@ -574,49 +574,50 @@ class AstrBotLinks:
         return "\n".join([*lines, self._told(asked, lines, "group")] if asked else lines)
 
     def capture(self, token_id: str, key: str, body: CompletedTurn) -> dict:
-        with self.a.db.tx() as c:
-            soul, actor = self._authorize(token_id, key, body, "capture")
-            if private_chat_text(body.reply):
-                raise PolicyViolation("这次回复不参与记忆")
-            person = actor["principal_id"]
-            # A token rotation shouldn't duplicate a retried event.
-            group = body.group_tag is not None
-            sid = self._talk_id(soul, body, actor)
-            now = utcnow()
-            events = [
-                EventIn(
-                    role=role,
-                    content=text,
-                    occurred_at=now,
-                    sender_principal_id=author,
-                    external_event_id=_key(sid, body.message_id, role),
-                    seq=seq,
+        with self.a.db.serialized():
+            with self.a.db.tx() as c:
+                soul, actor = self._authorize(token_id, key, body, "capture")
+                if private_chat_text(body.reply):
+                    raise PolicyViolation("这次回复不参与记忆")
+                person = actor["principal_id"]
+                # A token rotation shouldn't duplicate a retried event.
+                group = body.group_tag is not None
+                sid = self._talk_id(soul, body, actor)
+                now = utcnow()
+                events = [
+                    EventIn(
+                        role=role,
+                        content=text,
+                        occurred_at=now,
+                        sender_principal_id=author,
+                        external_event_id=_key(sid, body.message_id, role),
+                        seq=seq,
+                    )
+                    for seq, (role, text, author) in enumerate(
+                        [
+                            ("user", body.message, person),
+                            ("assistant", body.reply, soul),
+                        ]
+                    )
+                ]
+                result = self.a.log_realtime_events(
+                    platform=body.platform,
+                    external_session_id=sid,
+                    character_id=soul,
+                    audience=body.audience,
+                    title="AstrBot · 群聊" if group else "AstrBot · 私聊",
+                    events=events,
+                    separate_senders=group or person != self.a.owner_id,
                 )
-                for seq, (role, text, author) in enumerate(
-                    [
-                        ("user", body.message, person),
-                        ("assistant", body.reply, soul),
-                    ]
-                )
-            ]
-            result = self.a.log_realtime_events(
-                platform=body.platform,
-                external_session_id=sid,
-                character_id=soul,
-                audience=body.audience,
-                title="AstrBot · 群聊" if group else "AstrBot · 私聊",
-                events=events,
-                separate_senders=group or person != self.a.owner_id,
-            )
-            c.execute("UPDATE astrbot_links SET last_capture_at=? WHERE token_id=?", (now, token_id))
+                c.execute("UPDATE astrbot_links SET last_capture_at=? WHERE token_id=?", (now, token_id))
             if not group and person == self.a.owner_id and body.platform == "qq" and result["inserted"] == 2:
                 def remember():
                     cache = self.a.continuity
                     grant = cache.grants.active(soul)
                     if not grant or grant.token != token_id or grant.account != actor["id"]:
                         return
-                    ids = tuple(c.execute("SELECT id FROM raw_events WHERE platform='qq' AND external_event_id=?",
-                                          (event.external_event_id,)).fetchone()[0] for event in events)
+                    ids = tuple(self.a.db.query_one("SELECT id FROM raw_events WHERE platform='qq' AND external_event_id=?",
+                                                   (event.external_event_id,))[0] for event in events)
                     cache.remember(grant, "qq", body.message, body.reply, ids)
 
                 optional(remember)

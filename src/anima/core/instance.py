@@ -590,7 +590,8 @@ class Anima:
             reply = "\n".join(parts)
 
         saved = None
-        with live or nullcontext():  # From here on it is too late to stop.
+        # Publish a handoff only after COMMIT, without letting a later turn overtake it.
+        with (live or nullcontext()), (self.db.serialized() if grant else nullcontext()):
             if not commit_turn and level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                 reply, check_result = fallback(level, clean_msg, "")
             if commit_turn:

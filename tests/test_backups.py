@@ -21,7 +21,7 @@ from anima.core.services import backups
 from anima.core.services.backups import BackupIn, Kept, fading
 from anima.core.worker import DreamWorker
 
-ZONE = timezone(timedelta(hours=8))
+ZONE = datetime(2026, 12, 30, 9).astimezone().tzinfo  # Days are counted by the clock of the computer, wherever it stands.
 
 
 class Clock:

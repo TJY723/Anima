@@ -274,7 +274,7 @@ def test_no_network_is_an_ordinary_answer(tmp_path):
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows is asked this way")
 def test_the_windows_version_is_known_without_asking_a_service(tmp_path, monkeypatch):
     """Python's own way of asking can take the whole program down on a busy computer."""
-    import _wmi
+    _wmi = pytest.importorskip("_wmi")  # New in Python 3.12. Before that nothing was asked.
 
     asked = []
     monkeypatch.setattr(_wmi, "exec_query", lambda q: asked.append(q) or "")

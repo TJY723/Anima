@@ -408,7 +408,7 @@ class AnimaPlugin(Star):
             yield event.plain_result("Anima 没有及时回应，等一会儿再试。")
 
     async def _answer(self, link: Bridge, tag: str, verb: str, rest: str) -> str:
-        tz = int((datetime.now().astimezone().utcoffset() or 0).total_seconds() // 60)
+        tz = int(datetime.now().astimezone().utcoffset().total_seconds() // 60)
 
         async def ask(do: str, **data) -> dict:
             return await link.room(do, data, tz, tag)

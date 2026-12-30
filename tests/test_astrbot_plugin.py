@@ -5,6 +5,7 @@ import base64
 import hashlib
 import importlib
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -199,6 +200,21 @@ def test_a_goodbye_may_be_the_last_word(plugin, said, answer, quiet):
         event = Event(answer)
         await plugin.before_reply(event)
         assert event.stopped is quiet
+
+    asyncio.run(run())
+
+
+def test_a_computer_on_utc_answers_too(plugin, monkeypatch):
+    """No difference to UTC is still a difference that can be asked for."""
+    class There(datetime):
+        def astimezone(self, tz=timezone.utc):
+            return super().astimezone(tz)
+
+    monkeypatch.setattr(sys.modules["astrbot_plugin_anima.main"], "datetime", There)
+
+    async def run():
+        await plugin.call("pair", line=LINE)
+        assert [x async for x in plugin.in_chat(Event("伙伴 心情", "001"))] == ["安心。你回来了"]
 
     asyncio.run(run())
 

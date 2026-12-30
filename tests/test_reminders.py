@@ -487,3 +487,15 @@ def test_the_worker_rings_on_its_own_and_is_not_held_up(tmp_path):
         finally:
             blocked.set()
             worker.stop(timeout=10)
+
+
+@pytest.mark.parametrize("line", ["嗯" * 24 + "x", "哦" * 24 + "x", "麻烦你请你" * 9 + "x", "提醒我" + "啊" * 24 + "x"])
+def test_repeated_words_are_read_at_once(line):
+    """These took from seconds to minutes, twice as long with every further word."""
+    from time import perf_counter
+
+    from anima.core.services.wishes import clean, wants
+
+    begun = perf_counter()
+    clean(line), wants(line), wants(line + "，明天三点提醒我交房租")
+    assert perf_counter() - begun < 1

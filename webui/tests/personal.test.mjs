@@ -113,6 +113,18 @@ test("a memory kept in the third person speaks to you on your own pages", () => 
   assert.equal(asYou("用户体验课的作业，要改用户名和用户界面"), "用户体验课的作业，要改用户名和用户界面");
 });
 
+test("other people's users stay users", () => {
+  for (const [kept, shown] of [
+    ["用户在做一个给老年用户的应用", "你在做一个给老年用户的应用"],
+    ["产品上线后有 300 个用户，用户想先拉一批新用户", "产品上线后有 300 个用户，你想先拉一批新用户"],
+    ["用户觉得付费用户太少，只有 20 用户", "你觉得付费用户太少，只有 20 用户"],
+    ["目标用户是学生，产品用户还少", "目标用户是学生，产品用户还少"],
+    ["2026 年用户去了海边，今年用户想学琴", "2026 年你去了海边，今年你想学琴"],
+    ["原本用户打算周六去，应该用户自己定", "原本你打算周六去，应该你自己定"],
+    ["TA 和用户约好看展，会提醒该用户带伞", "TA 和你约好看展，会提醒你带伞"],
+  ]) assert.equal(asYou(kept), shown);
+});
+
 test("a memory is found by the words on the page and by the words in the library", () => {
   const text = searchable("用户的风筝是橘色的。");
   assert.ok(text.includes("你的风筝") && text.includes("用户的风筝"));

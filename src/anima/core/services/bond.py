@@ -62,6 +62,13 @@ RULES = """你就是「{me}」。
 _GUESS = re.compile(r"我猜|我看(?:出|到|见|得出)|其实|心里(?:有|在|的|那)|说明你|等着?我|怕我")
 _HARSH = re.compile(r"[推甩]卸?(?:责|锅)|懒|笨|蠢|傻|差劲|矫情|自私|小气|没用|丢人|活该|烦人|不靠谱|不负责|添乱|捡漏|抠")
 _ALWAYS = re.compile(r"从不|从没|从来|每次|每天|一直|天天|老是")
+# Memories call the owner 用户. Other people's users stay users, as on the pages (asYou in webui/src/lib/personal.ts).
+_OWNER = re.compile(
+    r"(?<![个位名批类种些新老多少每\d百千万亿的])(?<![\d百千万亿] )(?<![老青中少成]年)"
+    r"(?<!付费|免费|活跃|目标|注册|潜在|忠实|普通|真实|种子|核心|早期|所有|全部|部分|其他|其它|任何|大量|多数|产品|网站|软件|平台|应用|游戏"
+    r"|企业|个人|商业|终端|最终|手机|移动|电脑|安卓|苹果|海外|国内|学生|女性|男性|内测|测试|匿名|陌生|基本|日本)"
+    r"(?:(?<!应)该|(?<![原基日根])本)?用户"
+    r"(?!名|界面|体验|协议|手册|反馈|研究|画像|群|量|数|端|们|增长|调研|需求|行为|访谈|留存|流失|权限|中心|旅程)")
 _COUNT = re.compile(r"[一二三四五六七八九十百两\d]*[二三四五六七八九十百两\d](?=[遍次版天年月个张只首])")
 _EXAMPLE = ("伞", "只看一集", "马上睡", "先想到别人", "信不得")
 
@@ -250,7 +257,7 @@ class BondService:
         found: dict[str, str] = {}
         for rows, most, says in ((moments, 3, "对方说："), (known, 8, ""), (lines, 12, "对方说：")):
             fit = [r for r in rows if r["id"] not in found and len(r["content"].strip()) >= 8 and permitted(r["content"])]
-            found |= {r["id"]: says + clip(r["content"].replace("用户", "对方"), 100) for r in fit[:most]}
+            found |= {r["id"]: says + clip(r["content"] if says else _OWNER.sub("对方", r["content"]), 100) for r in fit[:most]}
         used = {r["source_id"] for r in self.db.query("SELECT source_id FROM bond_sources WHERE soul_id=?", (soul,))}
         items = [x for x in found.items() if x[0] not in used] or list(found.items())
         random.shuffle(items)
@@ -308,7 +315,7 @@ class BondService:
     @staticmethod
     def checked(parsed: dict[str, Any], fact: str, avoid: list[str]) -> str:
         """What happened and what that says about the owner. Anything the line does not hold, and anything that hurts or pushes, is out."""
-        parts = [re.sub(r"\s+", " ", v).replace("用户", "你").replace("对方", "你").strip("「」\"“”。，, ") if isinstance(v := parsed.get(k), str) else ""
+        parts = [re.sub(r"\s+", " ", _OWNER.sub("你", v)).replace("对方", "你").strip("「」\"“”。，, ") if isinstance(v := parsed.get(k), str) else ""
                  for k in ("first", "second")]
         view = "。".join(parts) + "。"
         added = [*_COUNT.findall(view), *_ALWAYS.findall(view), *_HARSH.findall(view), *(w for w in _EXAMPLE if w in view)]

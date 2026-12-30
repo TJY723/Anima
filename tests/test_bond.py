@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -340,3 +341,18 @@ def test_it_travels_in_a_private_package_but_never_in_a_shared_one(s):
     assert (there["stage"], there["held"], there["stages"][3]["name"], there["view"]["text"]) == (4, True, "搭档", "你是我见过最倔的人。")
     shared = s.a.archive.export_soul_bundle(s.soul, mode="share_sanitized")
     assert "搭档".encode() not in shared and b"bond.json" not in shared
+
+
+def test_other_peoples_users_stay_users():
+    from anima.core.services.bond import _OWNER
+
+    for kept, shown in [
+        ("用户在做一个给老年用户的应用", "你在做一个给老年用户的应用"),
+        ("有 300 个用户，用户想先拉一批新用户", "有 300 个用户，你想先拉一批新用户"),
+        ("今年用户想学琴，应该用户自己定", "今年你想学琴，应该你自己定"),
+    ]:
+        assert _OWNER.sub("你", kept) == shown
+    # The pages follow the same list of words.
+    page = (Path(__file__).parents[1] / "webui/src/lib/personal.ts").read_text("utf-8")
+    words = page.split("[老青中少成]年|", 1)[1].split('"', 1)[0].split("|")
+    assert len(words) > 30 and all(w in _OWNER.pattern for w in words)

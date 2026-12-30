@@ -11,6 +11,7 @@ from access_helpers import owner_client
 from anima import Anima
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.events import EventIn
+from anima.core.services.gateway import Stopped
 from anima.core.services.live import Live
 from anima.core.services.manner import Manner, MannerIn
 from anima.core.services.remembering import FAINT, GUESS, ROOM, aside, asks, invents, looked_up, told
@@ -126,6 +127,7 @@ def test_an_invented_memory_is_checked_once_and_never_shown(s):
     seen = []
     turn = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？", commit_turn=True, live=Live(seen.append))
     assert turn["reply"] == "想不起来了，你讲给我听。" and "海风" not in "".join(seen) and len(s.calls) == 2
+    assert turn["evidence_check"]["review"] == "completed"
     assert "当然记得，那天海风很大。" in s.calls[1][-1]["content"]
     page = s.talk.page(s.soul, "dm")["lines"]
     assert [line["content"] for line in page] == ["还记得我们上次去哪里吃饭吗？", "想不起来了，你讲给我听。"]
@@ -144,6 +146,7 @@ def test_an_invented_memory_is_checked_once_and_never_shown(s):
     failed = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")
     assert len(s.calls) == before + 4 and "火锅" not in failed["reply"]
     assert failed["evidence_check"]["result"] == "fallback"
+    assert failed["evidence_check"]["review"] == "failed"
 
 
 def test_being_known_needs_no_invented_scene(s):
@@ -236,7 +239,8 @@ def test_unverified_tail_never_reaches_the_stream_or_the_saved_reply(s, answer):
     seen = []
     result = s.simulate_soul_turn(s.soul, "你还记得我那天穿了什么吗？", live=Live(seen.append), commit_turn=True)
     assert not seen and len(s.calls) == 2
-    assert result["evidence_check"] == {"level": "none", "result": "fallback", "checked_final": True}
+    checked = "completed" if answer else "failed"
+    assert result["evidence_check"] == {"level": "none", "result": "fallback", "checked_final": True, "review": checked}
     assert "白衬衫" not in result["reply"] and "窗边" not in result["reply"]
     assert s.talk.page(s.soul, "dm")["lines"][-1]["content"] == result["reply"]
     assert sorted(r["purpose"] for r in s.gateway.list_egress()) == ["soul_evidence", "soul_playground"]
@@ -248,14 +252,50 @@ def test_local_only_and_after_style_rewriting_check_the_last_words(s):
     shown = []
     result = s.simulate_soul_turn(s.soul, "还记得我们上次去哪了吗？", live=Live(shown.append))
     assert "南京" not in result["reply"] and not shown and len(s.calls) == 1
-    s.manner.save(s.soul, MannerIn(manner=Manner(mend="model", avoid=["呃"]), revision=1))
+    assert result["evidence_check"]["review"] == "local_only"
+    s.manner.save(s.soul, MannerIn(manner=Manner(mend="model", avoid=["嗯"]), revision=1))
     s.keep("我们见过一面。", cues="见面")
-    s.answers += ["呃，我们见过一面，在哪里我想不起来了。", "我们在青岛的咖啡馆见过一面。"]
+    s.answers += ["嗯，我们见过一面，在哪里我想不起来了。", "我们在青岛的咖啡馆见过一面。"]
     result = s.simulate_soul_turn(s.soul, "你还记得我们在哪儿见面吗？", live=Live(shown.append), commit_turn=True)
     assert len(s.calls) == 3 and not shown
+    assert sorted(r["purpose"] for r in s.gateway.list_egress()) == ["soul_playground", "soul_playground", "soul_rewrite"]
     assert "见过一面" in result["reply"] and "青岛" not in result["reply"] and "咖啡馆" not in result["reply"]
     assert result["evidence_check"]["result"] == "partial"
     assert s.talk.page(s.soul, "dm")["lines"][-1]["content"] == result["reply"]
+
+
+def test_stop_during_fact_review_never_releases_either_draft(s, monkeypatch):
+    live = Live(lambda _: pytest.fail("Unchecked draft reached stream"))
+    original = s.gateway.chat
+
+    def stop(*args, **kwargs):
+        if kwargs["purpose"] == "soul_evidence":
+            live.stop()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(s.gateway, "chat", stop)
+    s.answers += ["你在青岛的咖啡馆。", "我记不清了，但你去过厦门。"]
+    with pytest.raises(Stopped):
+        s.simulate_soul_turn(s.soul, "还记得我们上次在哪儿吗？", live=live, commit_turn=True)
+    assert len(s.calls) == 2 and s.talk.page(s.soul, "dm")["lines"] == []
+
+
+def test_retracted_source_cannot_reach_a_later_style_request(s, monkeypatch):
+    s.manner.save(s.soul, MannerIn(manner=Manner(mend="model", avoid=["嗯"]), revision=0))
+    mid = s.keep("用户的猫叫年糕。")
+    s.answers += ["嗯，叫年糕。", "叫年糕。"]
+    original = s.gateway.chat
+
+    def retract(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if kwargs["purpose"] == "soul_playground":
+            s.memories.update(s.owner_id, mid, {"content": "用户的猫叫豆包。"}, revision=1)
+        return result
+
+    monkeypatch.setattr(s.gateway, "chat", retract)
+    result = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", commit_turn=True)
+    assert len(s.calls) == 1 and "年糕" not in result["reply"] and "豆包" not in result["reply"]
+    assert result["evidence_check"]["review"] == "not_run"
 
 
 def test_question_style_examples_and_old_model_guesses_are_not_evidence(s):

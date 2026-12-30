@@ -11,8 +11,8 @@ from test_continuity import SPEC, pair  # noqa: F401
 from test_remembering import s  # noqa: F401
 
 
-def simulate(a, request, answer):
-    a.answers.append(answer)
+def simulate(a, request, answer, *following):
+    a.answers.extend([answer, *following])
     result = a.c.post(f"/api/souls/{a.soul}/simulate/stream", json=request).raise_for_status()
     frames = [json.loads(line) for line in result.text.splitlines()]
     assert frames and "done" in frames[-1]
@@ -72,6 +72,10 @@ def test_legacy_sign_clients_and_the_final_evidence_frame(pair):  # noqa: F811
     result, frames = simulate(a, SPEC["evidence_request"], "我记不清了，但你那天穿白衬衫。")
     assert "白衬衫" not in str(frames) and result["evidence_check"] == SPEC["local_fallback"]
     assert "continuity" not in result and len(a.calls) == 1
+    failed = {**SPEC["evidence_request"], "turn": "demo-safe-0002", "review_memory": True}
+    result, frames = simulate(a, failed, "我记不清了，但你那天穿白衬衫。", None)
+    assert "白衬衫" not in str(frames) and result["evidence_check"] == SPEC["failed_review"]
+    assert len(a.calls) == 3
     mid = a.keep("用户周三去摄影展", cues="摄影展", temporal="planned")
     body = {"message": "我现在周几去摄影展？", "use_llm": True, "commit_turn": True, "turn": "demo-plan-0001"}
     result, _ = simulate(a, body, "是周三。")

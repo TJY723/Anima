@@ -402,6 +402,10 @@ class Anima:
                      and sender_external_id is None and sender_platform is None and use_llm and role_used)
         grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
         choice = received = None
+
+        def resolve_choice():
+            return self.continuity.resolve(grant, "webui", clean_msg, history=local_context)
+
         shareable_reply = True
         interaction = None
         change = corrections.proposed(self, soul_id, clean_msg) if real_chat and not again else None
@@ -439,6 +443,7 @@ class Anima:
             thread_sent = thread(line for line in thread_sent if not blocked(line["content"]))
         evidence = Evidence()
         check_result = "unchecked"
+        review_status = "not_run"
         if level and (question := asks(clean_msg)):
             evidence = collect(self.db, self.owner_id, rec, thread_sent, question, history_ids=history_ids)
             if evidence.ambiguous:
@@ -472,7 +477,7 @@ class Anima:
             to_owner = sender_external_id is None or self.people.resolve(sender_platform or "", sender_external_id) == self.owner_id
             prompt_context = compiled
             if grant and not level and not remind.hint and not drawing:
-                choice = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=local_context))
+                choice = optional(resolve_choice)
                 if choice:
                     # Do not send the snippet back in the diagnostic payload or record it in the egress log.
                     tokens = estimate_tokens(choice.text)
@@ -514,21 +519,39 @@ class Anima:
 
             try:
                 reply = ask(aside(level, bare=not (rec["memories"] or rec["history"] or history)))
-                if (checked and reply and review_memory and manner.mend != "off" and invents(level, reply, known)
-                        and evidence.valid(self.db, soul_id)):
-                    try:
-                        reply = ask(think_again(level, reply, known), review=True)
-                    except AnimaError:
-                        reply = ""
+                supported_sources = not checked or evidence.valid(self.db, soul_id)
+                if checked and reply and supported_sources:
+                    if not review_memory or manner.mend == "off":
+                        review_status = "local_only"
+                    elif not invents(level, reply, known):
+                        review_status = "not_needed"
+                    else:
+                        try:
+                            reply = ask(think_again(level, reply, known), review=True)
+                            review_status = "completed" if reply else "failed"
+                        except AnimaError:
+                            reply, review_status = "", "failed"
+                        supported_sources = evidence.valid(self.db, soul_id)
                 if live:
                     live.check()
-                if checked and (not reply or invents(level, reply, known)):
+                # A withdrawn detail must not go into a second request, including a style rewrite.
+                if not supported_sources:
+                    reply, check_result = fallback(level, clean_msg, "")
+                    generated_by = "llm"
+                elif checked and (not reply or invents(level, reply, known)):
                     reply, check_result = fallback(level, clean_msg, known)
                     generated_by = "llm"
                 elif reply:
                     generated_by = "llm"
                     before = reply
-                    reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used)
+                    valid = True
+                    if manner.mend == "model":
+                        if choice and choice.item_id:
+                            valid = choice == optional(resolve_choice)
+                        if change:
+                            valid = valid and corrections.proposed(self, soul_id, clean_msg) == change
+                    if valid:
+                        reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used)
                     if checked:
                         if invents(level, reply, known):
                             # The first wording passed. Do not let the stylist introduce an event or a place.
@@ -575,7 +598,7 @@ class Anima:
                     if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                         reply, check_result = fallback(level, clean_msg, "")
                     if generated_by == "llm" and choice and choice.item_id:
-                        latest = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=local_context))
+                        latest = optional(resolve_choice)
                         if latest != choice:
                             choice, reply, shareable_reply = None, "你想接着聊哪一个？", False
                     if generated_by == "llm" and change and not already:
@@ -629,7 +652,8 @@ class Anima:
             "reply": reply,
             "said": clean_msg,
             "asked": level,
-            "evidence_check": {"level": level, "result": check_result, "checked_final": check_result != "unchecked"},
+            "evidence_check": {"level": level, "result": check_result, "checked_final": check_result != "unchecked",
+                               "review": review_status},
             **({"continuity": received} if received else {}),
             **({"correction": correction} if correction else {}),
             "pictures": shown,

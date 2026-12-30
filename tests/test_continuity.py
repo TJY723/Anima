@@ -12,6 +12,7 @@ from anima.core.services.continuity import CLARIFY, TTL
 from anima.core.services.gateway import Stopped
 from anima.core.services.handoff_text import follow, proposal
 from anima.core.services.live import Live
+from anima.core.services.manner import Manner, MannerIn
 from anima.mcp_server import McpDispatcher
 from test_astrbot_links import MANAGE, ROUTE, auth, create_link, request
 from test_remembering import s  # noqa: F401
@@ -529,8 +530,10 @@ def test_permission_changes_during_generation_cannot_republish_old_answers(pair,
 
 
 @pytest.mark.parametrize("action", ["off", "clear", "expire"])
-def test_loss_of_a_source_during_streaming_never_publishes_its_answer(pair, monkeypatch, action):
+@pytest.mark.parametrize("mend", ["off", "model"])
+def test_loss_of_a_source_during_streaming_never_publishes_its_answer(pair, monkeypatch, action, mend):
     a = pair
+    a.manner.save(a.soul, MannerIn(manner=Manner(mend=mend, avoid=["好"]), revision=0))
     granted(a)
     enable(a)
     qq(a, "给三个配色", reply=COLORS).raise_for_status()
@@ -553,6 +556,7 @@ def test_loss_of_a_source_during_streaming_never_publishes_its_answer(pair, monk
     pieces = []
     turn = web(a, "接着 QQ 的配色，选第三个", "好，选暗红。", live=Live(pieces.append))
     assert "暗红" in a.calls[0][0]["content"] and "暗红" not in turn["reply"]
+    assert len(a.calls) == 1
     assert not pieces and "continuity" not in turn
     assert a.talk.page(a.soul, "dm")["lines"][-1]["content"] == turn["reply"]
 

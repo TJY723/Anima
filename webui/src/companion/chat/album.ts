@@ -16,6 +16,9 @@ export const rename = (from: string, to: string) => { const seen = album.get(fro
 export async function fetchPicture(soul: string, id: string): Promise<Seen> {
   return album.get(id) ?? pasted(id, await api.picture("/souls/" + soul + "/pictures/" + id));
 }
+export async function fetchSticker(soul: string, id: string): Promise<Seen> {
+  return album.get(id) ?? pasted(id, await api.picture("/souls/" + soul + "/stickers/" + id + "/picture"));
+}
 
 export function useDrawing(soul: SoulProfile) {
   const [page, keep] = useState<DrawingPage>();

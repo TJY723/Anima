@@ -7,7 +7,7 @@
 }
 .task-head h3 {
   font-size: 18px;
-  font-weight: 650;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .task-head p,
@@ -36,7 +36,7 @@
 .next-action strong,
 .next-action strong span {
   color: var(--primary);
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .next-action strong span {
@@ -56,7 +56,7 @@
   border-radius: 6px;
 }
 .quiet-empty { display: grid; justify-items: start; gap: 12px; color: var(--muted-foreground); font-size: 14px; }
-.quiet-empty h3 { font-size: 17px; font-weight: 600; color: var(--foreground); }
+.quiet-empty h3 { font-size: 17px; font-weight: 500; color: var(--foreground); }
 .stage-container {
   container-type: inline-size;
   width: 100%;
@@ -109,7 +109,7 @@
 }
 .stage-track .here .stage-mark {
   color: var(--primary);
-  font-weight: 650;
+  font-weight: 500;
 }
 .stage-track .node {
   display: grid;

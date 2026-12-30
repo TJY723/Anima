@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BookHeart, FolderOpen } from "lucide-react";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { SoulAvatar } from "../components/SoulAvatar";
-import { matchProject, personalMemories } from "../lib/personal";
+import { asYou, matchProject, personalMemories, searchable } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 import { useApp } from "../store";
 import { EVERYWHERE } from "./places";
@@ -18,13 +18,13 @@ export default function CommandMenu() {
   }, [cmd, route.page]);
   const query = term.trim().toLowerCase();
   const pool = !cmd ? [] : all ? mems : personalMemories(mems, currentSoul, overview.global_namespace_id, true);
-  const matches = pool.filter(m => m.content.toLowerCase().includes(query));
+  const matches = pool.filter(m => searchable(m.content).includes(query));
   const pick = (f: () => void) => { setCmd(false); f(); };
   // With nothing typed the list opens on places and a few recent notes, not on every memory.
   const shown = matches.slice(0, query ? 60 : 5);
   const notes = <CommandGroup heading={!query ? "最近的记忆" : matches.length > 60 ? "记忆 · 前 60 条，输入更多文字缩小范围" : "记忆"}>
-    {shown.map(m => <CommandItem key={m.id} value={m.content + " " + m.id} onSelect={() => pick(() => setPeek(m.id))}>
-      <BookHeart/><span className="truncate">{m.content}</span>
+    {shown.map(m => <CommandItem key={m.id} value={asYou(m.content) + " " + m.content + " " + m.id} onSelect={() => pick(() => setPeek(m.id))}>
+      <BookHeart/><span className="truncate">{asYou(m.content)}</span>
     </CommandItem>)}
   </CommandGroup>;
   return <CommandDialog open={cmd} onOpenChange={setCmd} title="搜索" description="搜索记忆、项目、伙伴和页面">

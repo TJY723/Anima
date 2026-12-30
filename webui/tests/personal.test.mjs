@@ -1,7 +1,7 @@
 // Run with Node.js 24's built-in TypeScript support. No test server or credentials needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
+import { asYou, searchable, fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
 import { deadline, localDate } from "../src/lib/deadlines.ts";
 
 test("个人视图只列所选灵魂与本人的记忆，不能混入角色设定或其他助手", () => {
@@ -106,4 +106,27 @@ test("刚作废的内容不挤掉首页有效记忆", () => {
     temporal, namespace_id: "private", updated_at: String(i), created_at: "1",
   }));
   assert.deepEqual(personalMemories(records, { character_namespace_id: "private" }, "global"), [records[0]]);
+});
+
+test("a memory kept in the third person speaks to you on your own pages", () => {
+  assert.equal(asYou("用户计划下周出差，用户会想念青藤"), "你计划下周出差，你会想念青藤");
+  assert.equal(asYou("用户体验课的作业，要改用户名和用户界面"), "用户体验课的作业，要改用户名和用户界面");
+});
+
+test("other people's users stay users", () => {
+  for (const [kept, shown] of [
+    ["用户在做一个给老年用户的应用", "你在做一个给老年用户的应用"],
+    ["产品上线后有 300 个用户，用户想先拉一批新用户", "产品上线后有 300 个用户，你想先拉一批新用户"],
+    ["用户觉得付费用户太少，只有 20 用户", "你觉得付费用户太少，只有 20 用户"],
+    ["目标用户是学生，产品用户还少", "目标用户是学生，产品用户还少"],
+    ["2026 年用户去了海边，今年用户想学琴", "2026 年你去了海边，今年你想学琴"],
+    ["原本用户打算周六去，应该用户自己定", "原本你打算周六去，应该你自己定"],
+    ["TA 和用户约好看展，会提醒该用户带伞", "TA 和你约好看展，会提醒你带伞"],
+  ]) assert.equal(asYou(kept), shown);
+});
+
+test("a memory is found by the words on the page and by the words in the library", () => {
+  const text = searchable("用户的风筝是橘色的。");
+  assert.ok(text.includes("你的风筝") && text.includes("用户的风筝"));
+  assert.equal(searchable("Anima 的用户手册"), "anima 的用户手册");
 });

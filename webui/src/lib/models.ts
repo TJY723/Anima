@@ -20,4 +20,4 @@ export function readyToTry(d: ModelDraft) {
 
 export const connectBody = ({ preset: _, ...d }: ModelDraft, use: boolean) =>
   ({ ...d, name: d.name.trim(), base_url: d.base_url.trim(), api_key: d.api_key.trim(), model: d.model.trim(), use });
-export type Connected = { provider: { id: string; name: string }; model: string; models: string[]; latency_ms: number };
+export type Connected = { provider: { id: string; name: string }; model: string; models: string[]; latency_ms: number; search?: boolean };

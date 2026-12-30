@@ -10,14 +10,16 @@ from anima.core.errors import PolicyViolation
 from anima.core.ids import new_id
 
 
-def picture_kind(data: bytes, what: str = "图片") -> str:
+def picture_kind(data: bytes, what: str = "图片", moving: bool = False) -> str:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     if data[:3] == b"\xff\xd8\xff":
         return "image/jpeg"
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
-    raise PolicyViolation(f"{what}只支持 PNG、JPG 或 WebP 图片。")
+    if moving and data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    raise PolicyViolation(f"{what}只支持 PNG、JPG{'、GIF' if moving else ''} 或 WebP 图片。")
 
 
 def keep(db: Database, data_dir: Path, data: bytes, mime: str) -> str:
@@ -51,7 +53,8 @@ def forget(db: Database, data_dir: Path, file_id: str | None) -> None:
             "SELECT stored_path FROM files f WHERE id=?"
             " AND NOT EXISTS (SELECT 1 FROM document_versions v WHERE v.file_id=f.id)"
             " AND NOT EXISTS (SELECT 1 FROM soul_profiles s WHERE s.portrait_file_id=f.id)"
-            " AND NOT EXISTS (SELECT 1 FROM pictures p WHERE p.file_id=f.id)", (file_id,)).fetchone()
+            " AND NOT EXISTS (SELECT 1 FROM pictures p WHERE p.file_id=f.id)"
+            " AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.file_id=f.id)", (file_id,)).fetchone()
         if not row:
             return
         c.execute("DELETE FROM files WHERE id=?", (file_id,))

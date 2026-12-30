@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import secrets
+import sqlite3
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -46,8 +47,10 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import astrbot, card_import, connections, dsh, memory_feed
+from anima.core.services import astrbot, backups, card_import, connections, dsh, memory_feed, room
 from anima.core.services.agents import AgentCategory, normalize_platform
+from anima.core.services.aloud import AloudIn
+from anima.core.services.bond import BondEdit
 from anima.core.services.chronicle import View
 from anima.core.services.circle import ListenIn, PersonNoteIn, TieIn
 from anima.core.services.dates import DateIn, local_today
@@ -57,14 +60,18 @@ from anima.core.services.gateway import PROVIDER_PRESETS, ModelRole, ProviderKin
 from anima.core.services.journal import EntryPatch, WriteIn
 from anima.core.services.life import LifeIn
 from anima.core.services.live import Live
-from anima.core.services.manner import Manner, MannerIn, NoteIn
+from anima.core.services.manner import HabitsIn, Manner, MannerIn, NoteIn
 from anima.core.services.memoirs import StoryEdit
 from anima.core.services.memory_actions import Batch, MemoryActions
+from anima.core.services.memory_edits import Ask, Edits, MemoryEdits, Move, Split
+from anima.core.services.outside import CityIn, OutsideIn, WeatherError, YoursIn
 from anima.core.services.pictures import DrawIn, DrawingSave
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.recovery import RestoreService
 from anima.core.services.relationships import Correction, StylePreview
+from anima.core.services.reminders import CallAnswer, NewReminder, ReminderEdit, ReminderRules
 from anima.core.services.speech import SayIn, SpeechSave
+from anima.core.services.stickers import Borrow, Exchange, LookAt, Several, StickerEdit, StickerRules
 from anima.core.services.story_writer import Role as WriterRole
 from anima.core.services.story_writer import WriteChoice
 from anima.core.services.talk import TURN_KEY
@@ -74,7 +81,7 @@ from anima.core.services.world import Gathering, WorldSettings
 from anima.core.worker import DreamWorker
 from anima.importers import FORMATS, ImportFormatError
 from anima.mcp_server import McpDispatcher
-from anima.server import astrbot_package, dsh_package, preferences, support
+from anima.server import astrbot_package, dsh_package, nearby, preferences, support
 from anima.server.security import OWNER_HEADER, PAIRING_SECONDS, LocalOnlyGuard, OwnerAccess, extract_bearer
 
 MAX_UPLOAD = 512 * 1024 * 1024
@@ -96,6 +103,7 @@ class _ImportProgress:
 class RestoreSource(BaseModel):
     upload_id: str | None = Field(None, pattern="^[a-f0-9]{32}$")
     point_id: str | None = Field(None, pattern="^[a-f0-9]{32}$")
+    auto_name: str | None = Field(None, max_length=80)
 
 
 class RestoreChoice(BaseModel):
@@ -167,6 +175,7 @@ class MemoryCreate(BaseModel):
     emotion_intensity: float = Field(0.0, ge=0, le=1)
     source_channel: str = ""
     tier: Literal["core", "milestone", "habit", "daily"] | None = None
+    cues: str = Field("", max_length=400)
 
 
 class Transfer(BaseModel):
@@ -226,6 +235,7 @@ class SoulIdentityPatch(BaseModel):
     core_values: list[Any] | None = None
     self_narrative: str | None = None
     will_autonomy: Literal["passive", "suggest", "proactive"] | None = None
+    will_note: str | None = Field(None, max_length=120)
 
 
 class SoulGoalCreate(BaseModel):
@@ -298,9 +308,10 @@ class SoulSimulateRequest(SenderContext):
         return self
 
 
-class DeliverIn(BaseModel):
+class LinkChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    deliver: bool
+    deliver: bool | None = None
+    room: bool | None = None
 
 
 class MannerTrial(BaseModel):
@@ -537,6 +548,7 @@ def create_app(
     tray: preferences.TrayBridge | None = None,
     update_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
+    support.steady_platform()
     worker = DreamWorker(jr) if background_worker else None
     restores = RestoreService(jr.archive)
     updates, trouble = support.Updates(jr, transport=update_transport), support.Trouble()
@@ -579,9 +591,11 @@ def create_app(
             logger.addHandler(trouble)
         if worker:
             worker.start()
+        await door.resume()
         try:
             yield
         finally:
+            await door.stop()
             for logger in loggers:
                 logger.removeHandler(trouble)
             if worker:
@@ -593,6 +607,7 @@ def create_app(
                   openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
     app.state.access = owner_access or OwnerAccess(owner_token)
     app.state.next_access = OwnerAccess(owner_token) if restart_desktop else None
+    door = app.state.door = nearby.Door(jr, app, available=not (allow_remote or preview))
     app.add_middleware(
         LocalOnlyGuard,
         allow_remote=allow_remote,
@@ -615,6 +630,7 @@ def create_app(
             BudgetExceededError: 429,
             ModelGatewayError: 502,
             support.UpdateError: 502,
+            WeatherError: 502,
         }.get(type(exc), 400)
         return JSONResponse({"error": type(exc).__name__, "message": str(exc)}, status_code=status)
 
@@ -852,6 +868,15 @@ def create_app(
         return Response(data, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
+    @app.get("/api/nearby")
+    def nearby_state():
+        return door.state()
+
+    @app.put("/api/nearby")
+    async def change_nearby(body: nearby.DoorChange):
+        await (door.open() if body.open else door.close())
+        return door.state()
+
     @app.get("/api/dsh/links")
     def dsh_links():
         return harness.list_active()
@@ -924,11 +949,27 @@ def create_app(
     def all_connections():
         return connections.overview(jr, bridge, harness, local=not (allow_remote or preview))
 
+    @app.get("/api/board")
+    def status_board():
+        return connections.board(jr, bridge, harness, local=not (allow_remote or preview))
+
     @app.patch("/api/astrbot/links/{token_id}")
-    def change_astrbot(token_id: str, body: DeliverIn):
+    def change_astrbot(token_id: str, body: LinkChange):
         if preview:
             raise PermissionDenied("独立试用不会连接机器人")
-        return bridge.set_deliver(token_id, body.deliver)
+        if body.deliver is not None:
+            bridge.set_deliver(token_id, body.deliver)
+        if body.room is not None:
+            bridge.set_room(token_id, body.room)
+        return bridge.list_active()
+
+    @app.post("/api/v1/astrbot/room")
+    def astrbot_room(request: Request, body: room.Step):
+        return bridge.room(*bridge_auth(request), body, worker.wake if worker else None)
+
+    @app.post("/api/v1/astrbot/home")
+    def astrbot_home(request: Request, body: astrbot.Outbox):
+        return bridge.owner_home(*bridge_auth(request), body)
 
     @app.post("/api/v1/astrbot/outbox")
     def astrbot_outbox(request: Request, body: astrbot.Outbox):
@@ -941,6 +982,22 @@ def create_app(
     @app.post("/api/v1/astrbot/recall")
     def astrbot_recall(request: Request, body: astrbot.Inquiry):
         return bridge.recall(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/sticker")
+    def astrbot_sticker(request: Request, body: astrbot.CompletedTurn):
+        return bridge.sticker(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/sticker/lost")
+    def astrbot_sticker_lost(request: Request, body: astrbot.LostSticker):
+        return bridge.sticker_lost(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/voice")
+    def astrbot_voice(request: Request, body: astrbot.CompletedTurn):
+        return bridge.voice(*bridge_auth(request), body)
+
+    @app.post("/api/v1/astrbot/voice/lost")
+    def astrbot_voice_lost(request: Request, body: astrbot.LostVoice):
+        return bridge.voice_lost(*bridge_auth(request), body)
 
     @app.post("/api/v1/astrbot/capture", status_code=201)
     def astrbot_capture(request: Request, body: astrbot.CompletedTurn):
@@ -1094,6 +1151,8 @@ def create_app(
 
     # ---------- memories
 
+    edits = MemoryEdits(jr.memories, jr.gateway)
+
     @app.get("/api/memories")
     def list_memories(
         namespace_id: str | None = None,
@@ -1166,6 +1225,28 @@ def create_app(
     @app.post("/api/memories/batch")
     def batch_memory(body: Batch):
         return MemoryActions(jr.memories).apply(body)
+
+    def settled(result: dict[str, Any]) -> dict[str, Any]:
+        for ns in result.pop("spaces"):
+            jr.digests.refresh_for_namespace(ns, use_llm=False)
+        return result
+
+    @app.post("/api/memories/edits")
+    def edit_memories(body: Edits):
+        return settled(edits.apply(body))
+
+    @app.post("/api/memories/move")
+    def move_memories(body: Move):
+        return settled(edits.move(body))
+
+    @app.post("/api/memories/{mid}/split")
+    def split_memory(mid: str, body: Split):
+        return settled(edits.split(mid, body))
+
+    @app.post("/api/memories/{mid}/suggest")
+    async def suggest_memory(mid: str, body: Ask):
+        """New wordings from the model that sorts memories. Nothing is saved here."""
+        return await asyncio.to_thread(edits.suggest, mid, body)
 
     @app.get("/api/memories/{mid}")
     def get_memory(mid: str):
@@ -1308,6 +1389,7 @@ def create_app(
 
     @app.get("/api/souls/{sid}/home")
     def soul_home(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        jr.reminders.here(tz)
         return {"met_at": jr.chronicle.met_at(sid), "dates": jr.dates.all(sid, local_today(tz)),
                 "places": jr.chronicle.places(sid), "steps": connections.first_steps(jr, sid), **jr.life.home(sid, tz)}
 
@@ -1352,6 +1434,28 @@ def create_app(
         if worker and (body.day or body.journal or body.care):
             worker.wake()
         return result
+
+    # ---------- the day outside: the owner's city, where a companion lives, and the weather there
+
+    @app.get("/api/souls/{sid}/outside")
+    def soul_outside(sid: str, tz: int = Query(0, ge=-840, le=840)):
+        return jr.outside.read(sid, jr.life.here(sid, tz))
+
+    @app.put("/api/souls/{sid}/outside")
+    async def save_soul_outside(sid: str, body: OutsideIn, tz: int = Query(0, ge=-840, le=840)):
+        jr.outside.set_own(sid, body)
+        await asyncio.to_thread(jr.outside.tick)  # So that the page can show at once that it works.
+        return jr.outside.read(sid, jr.life.here(sid, tz))
+
+    @app.put("/api/outside")
+    async def save_city(body: YoursIn):
+        jr.outside.set_yours(body)
+        await asyncio.to_thread(jr.outside.tick)
+        return {"yours": jr.outside.yours()}
+
+    @app.post("/api/outside/search")
+    async def find_city(body: CityIn):
+        return await asyncio.to_thread(jr.outside.search, body.q)
 
     # ---------- how a companion talks, and what one model needs to be told
 
@@ -1434,6 +1538,20 @@ def create_app(
         data, mime = await asyncio.to_thread(jr.speech.say, sid, body)
         return Response(data, media_type=mime)
 
+    # Speaking in QQ instead of typing there.
+
+    @app.get("/api/souls/{sid}/aloud")
+    def soul_aloud(sid: str):
+        return jr.aloud.read(sid)
+
+    @app.put("/api/souls/{sid}/aloud")
+    def save_soul_aloud(sid: str, body: AloudIn):
+        return jr.aloud.save(sid, body)
+
+    @app.post("/api/souls/{sid}/aloud/sample")
+    async def sample_aloud(sid: str):
+        return Response(await asyncio.to_thread(jr.aloud.sample, sid), media_type="audio/wav")
+
     @app.post("/api/speech/hear")
     async def hear_owner(request: Request, target: str = Query(..., max_length=16)):
         data = await _whole(request, 4_000_000, "这段话太长了，请分开说")
@@ -1468,6 +1586,92 @@ def create_app(
         jr.pictures.remove(sid, pid)
         return {"removed": pid}
 
+    # ---------- reminders
+
+    if desktop:
+        jr.reminders.pop = desktop.note
+
+    @app.get("/api/reminders/now")
+    def reminders_now():
+        """What is due on this screen. ``tray`` says that the desktop program already showed a note."""
+        return {**jr.reminders.now(), "tray": bool(desktop)}
+
+    @app.post("/api/reminders/calls/{call}")
+    def answer_reminder(call: str, body: CallAnswer):
+        jr.reminders.answer(call, body)
+        return jr.reminders.now()
+
+    @app.get("/api/souls/{sid}/reminders")
+    def soul_reminders(sid: str, tz: int | None = Query(None, ge=-840, le=840)):
+        return jr.reminders.shelf(sid, tz)
+
+    @app.post("/api/souls/{sid}/reminders", status_code=201)
+    def add_reminder(sid: str, body: NewReminder, tz: int | None = Query(None, ge=-840, le=840)):
+        return {"added": jr.reminders.add(sid, body, tz)}
+
+    @app.put("/api/souls/{sid}/reminders")
+    def save_reminder_rules(sid: str, body: ReminderRules):
+        jr.reminders.configure(sid, body)
+        return jr.reminders.shelf(sid)
+
+    @app.patch("/api/souls/{sid}/reminders/{rid}")
+    def change_reminder(sid: str, rid: str, body: ReminderEdit, tz: int | None = Query(None, ge=-840, le=840)):
+        return jr.reminders.edit(sid, rid, body, tz)
+
+    @app.delete("/api/souls/{sid}/reminders/{rid}")
+    def remove_reminder(sid: str, rid: str):
+        jr.reminders.remove(sid, rid)
+        return {"removed": rid}
+
+    # ---------- stickers
+
+    @app.get("/api/souls/{sid}/stickers")
+    def sticker_box(sid: str):
+        return jr.stickers.box(sid)
+
+    @app.put("/api/souls/{sid}/stickers")
+    def save_sticker_rules(sid: str, body: StickerRules):
+        return jr.stickers.configure(sid, body)
+
+    @app.post("/api/souls/{sid}/stickers", status_code=201)
+    async def add_sticker(sid: str, request: Request, name: str = Query("", max_length=300)):
+        """Kept on this computer. A model looks at it only when the page asks for that."""
+        data = await _whole(request, 2_000_000, "这张太大了，表情包请控制在 2 MB 以内")
+        return await asyncio.to_thread(jr.stickers.add, sid, data, name)
+
+    @app.post("/api/souls/{sid}/stickers/remove")
+    def remove_stickers(sid: str, body: Several):
+        return {"removed": jr.stickers.remove(sid, body.ids)}
+
+    @app.post("/api/souls/{sid}/stickers/borrow")
+    def borrow_stickers(sid: str, body: Borrow):
+        return jr.stickers.borrow(sid, body.soul_id)
+
+    @app.post("/api/souls/{sid}/stickers/pick")
+    async def pick_sticker(sid: str, body: Exchange):
+        return {"sticker": await asyncio.to_thread(jr.stickers.pick, sid, body)}
+
+    @app.post("/api/souls/{sid}/stickers/try")
+    async def try_sticker(sid: str, body: Exchange):
+        return await asyncio.to_thread(jr.stickers.attempt, sid, body.said)
+
+    @app.patch("/api/souls/{sid}/stickers/{one}")
+    def edit_sticker(sid: str, one: str, body: StickerEdit):
+        return jr.stickers.edit(sid, one, body)
+
+    @app.delete("/api/souls/{sid}/stickers/{one}")
+    def remove_sticker(sid: str, one: str):
+        return {"removed": jr.stickers.remove(sid, [one])}
+
+    @app.post("/api/souls/{sid}/stickers/{one}/look")
+    async def look_at_sticker(sid: str, one: str, body: LookAt):
+        return await asyncio.to_thread(jr.stickers.look, sid, one, body)
+
+    @app.get("/api/souls/{sid}/stickers/{one}/picture")
+    def sticker_picture(sid: str, one: str):
+        data, mime = jr.stickers.picture(sid, one)
+        return Response(data, media_type=mime, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/manner/models")
     def model_notes():
         return jr.manner.models()
@@ -1475,6 +1679,19 @@ def create_app(
     @app.put("/api/manner/models")
     def save_model_note(body: NoteIn):
         return jr.manner.set_note(body)
+
+    @app.get("/api/manner/speakers")
+    def speakers():
+        """Every model and app that speaks for a companion, with what the owner keeps out of its answers."""
+        return jr.manner.speakers()
+
+    @app.put("/api/manner/speakers")
+    def save_speaker(body: HabitsIn):
+        return jr.manner.set_habits(body)
+
+    @app.get("/api/manner/heard")
+    def heard_from_model(model: str = Query(min_length=1, max_length=200)):
+        return jr.manner.heard_from(model)
 
     @app.get("/api/souls/{sid}/today")
     def soul_day(sid: str, tz: int = Query(0, ge=-840, le=840)):
@@ -1528,6 +1745,24 @@ def create_app(
             author="user",
             reason=body.reason,
         )
+
+    @app.delete("/api/souls/{sid}/moods/{event}")
+    def forget_soul_mood(sid: str, event: str):
+        jr.moods.forget(sid, event)
+        return {"forgotten": event}
+
+    @app.get("/api/souls/{sid}/bond")
+    def soul_bond(sid: str):
+        """Where the owner and this companion stand, what brought them closer, and how TA sees the owner."""
+        return jr.bond.read(sid)
+
+    @app.patch("/api/souls/{sid}/bond")
+    def edit_soul_bond(sid: str, body: BondEdit):
+        return jr.bond.edit(sid, body)
+
+    @app.post("/api/souls/{sid}/bond/view")
+    def write_soul_view(sid: str):
+        return jr.bond.write(sid)
 
     @app.post("/api/souls/{sid}/affect/{hid}/revert")
     def revert_soul_affect(sid: str, hid: str):
@@ -1731,6 +1966,29 @@ def create_app(
     def download_full_backup():
         return backup_file()
 
+    @app.get("/api/archive/auto")
+    def automatic_backups():
+        # On a server the folder is part of its set-up, and not for a browser to choose.
+        return {**jr.backups.page(), "elsewhere": not allow_remote,
+                "drives": [] if allow_remote else backups.other_drives(jr.data_dir)}
+
+    @app.put("/api/archive/auto")
+    def set_automatic_backups(body: backups.BackupIn):
+        if allow_remote and body.folder != jr.backups.page()["folder"]:
+            raise PermissionDenied("服务器上的备份只能存在它自己的数据卷里")
+        jr.backups.configure(body)
+        return automatic_backups()
+
+    @app.post("/api/archive/auto")
+    def back_up_now():
+        jr.backups.make()
+        return automatic_backups()
+
+    @app.get("/api/archive/auto/{name}")
+    def download_automatic_backup(name: str):
+        path, _ = jr.backups.find(name)
+        return FileResponse(path, filename=path.name, media_type="application/zip")
+
     @app.get("/api/archive/points/{point_id}")
     def download_point(point_id: str):
         local_restore()
@@ -1744,15 +2002,22 @@ def create_app(
     @app.post("/api/archive/restore/preview")
     def preview_restore(body: RestoreSource):
         local_restore()
-        if bool(body.upload_id) == bool(body.point_id):
+        if sum(map(bool, (body.upload_id, body.point_id, body.auto_name))) != 1:
             raise PolicyViolation("请只选择一个备份文件或本机恢复点")
+        try:
+            counts = jr.stats()
+        except sqlite3.DatabaseError:  # A damaged library cannot be counted, but it can be replaced.
+            counts = {}
         if body.point_id:
-            return {**restores.preview(None, body.point_id), "current_counts": jr.stats()}
+            return {**restores.preview(None, body.point_id), "current_counts": counts}
+        if body.auto_name:
+            path, digest = jr.backups.find(body.auto_name)
+            return {**restores.preview(path, digest=digest), "current_counts": counts}
         source = uploads / str(body.upload_id)
         if source.is_symlink():
             raise PolicyViolation("备份应为普通文件")
         try:
-            return {**restores.preview(source), "current_counts": jr.stats()}
+            return {**restores.preview(source), "current_counts": counts}
         finally:
             source.unlink(missing_ok=True)
             source.with_suffix(".name").unlink(missing_ok=True)
@@ -1793,6 +2058,7 @@ def create_app(
             core_values=body.core_values,
             self_narrative=body.self_narrative,
             will_autonomy=body.will_autonomy,
+            will_note=body.will_note,
         )
 
     @app.get("/api/souls/{sid}/goals")
@@ -1819,7 +2085,10 @@ def create_app(
 
     @app.post("/api/souls/{sid}/simulate")
     async def simulate_soul(sid: str, body: SoulSimulateRequest):
-        return await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+        said = await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+        if worker and said["saved"]:
+            worker.wake()
+        return said
 
     @app.post("/api/souls/{sid}/simulate/stream")
     async def simulate_soul_live(sid: str, body: SoulSimulateRequest):
@@ -1832,7 +2101,10 @@ def create_app(
             if body.turn:
                 jr.running.begin(sid, body.turn, live)
             try:
-                return jr.simulate_soul_turn(sid, **_turn(body), live=live)
+                said = jr.simulate_soul_turn(sid, **_turn(body), live=live)
+                if worker and said["saved"]:
+                    worker.wake()
+                return said
             finally:
                 if body.turn:
                     jr.running.end(sid, body.turn, live)

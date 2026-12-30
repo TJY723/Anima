@@ -116,11 +116,8 @@ export function SoulFlame({ aura, gesture, tone, still = false, kick }: {
       {form !== "off" && tone && <>
         <SoulLandscape tone={tone} paint={paint}/>
         <g stroke={paint("orbit")}>
-          <circle r="92" strokeDasharray="259 35 118 42"/>
-          <circle r="102" strokeDasharray="1.5 7" strokeWidth="1.6"/>
-          <path d="M-70-76A103 103 0 0 1 69-77"/>
+          <circle r="104" strokeWidth=".7"/>
         </g>
-        <path d="M0-134Q1-122 9-121Q1-120 0-108Q-1-120-9-121Q-1-122 0-134" fill="var(--primary)" opacity=".7"/>
       </>}
       <g data-glow="">
         <circle r={tone ? 142 : 78} cy="4" fill={paint("heat")}/>

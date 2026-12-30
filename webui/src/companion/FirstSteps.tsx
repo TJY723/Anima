@@ -27,9 +27,9 @@ export function FirstSteps({ soul, at }: { soul: SoulProfile; at: HomeState }) {
   const count = steps.filter(s => done[s.key]).length;
   const next = steps.find(s => !done[s.key]);
   const hide = () => { try { localStorage.setItem(KEY + soul.id, "off"); } catch { /* It comes back next time. */ } turn(true); };
-  return <section className="first-steps" aria-label="刚认识，先做这几件">
+  return <section className="first-steps" aria-label="先做这几件">
     <header>
-      <h2>刚认识</h2>
+      <h2>先做这几件</h2>
       <span className="first-dots" role="img" aria-label={steps.length + " 件里做好了 " + count + " 件"}>{steps.map(s => <i key={s.key} data-done={done[s.key] || undefined}/>)}</span>
       {next && <p>下一步，{next.to ? <a className="text-link" href={"#/" + next.to(soul.id)}>{next.title}<ChevronRight/></a>
         : <button type="button" className="text-link" onClick={() => at.keep(true)}>{next.title}<ChevronRight/></button>}<small>{next.line}</small></p>}

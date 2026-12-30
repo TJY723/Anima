@@ -21,7 +21,7 @@ from anima.core.errors import AnimaError, Conflict, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.live import Live, Running, thinking, without_thoughts
-from anima.core.services.manner import HEAT, Manner, MannerService, grave
+from anima.core.services.manner import Manner, MannerService, grave
 from anima.core.services.pen import Pen
 from anima.core.services.pictures import unmarked
 from anima.core.services.storytelling import permitted
@@ -308,7 +308,7 @@ class Together:
             talk.insert(0, line)
         message = body.message or next((r["text"] for r in rows if r["soul_id"] != me["id"]), "")
         before = next((r["at"] for r in rows if r["turn"] != body.turn), None)
-        manner = self.manner.of(me["id"])
+        manner = self.manner.through(self.manner.of(me["id"]), target["model"])
         rec = self.recall(me["id"], message, mode="eco", audience="group", limit=6, include_knowledge=False, include_history=False,
                           rehearse=True, include_manner=False)
         if not rec["soul"]:
@@ -326,7 +326,7 @@ class Together:
         names = [m["name"] for m in others]
         res = self.gateway.chat(
             [{"role": "system", "content": system}, {"role": "user", "content": ask}],
-            role=target["role"], purpose=PURPOSE, item_refs=[*sent_refs(compiled), f"turn:{body.turn}"], temperature=HEAT[manner.heat],
+            role=target["role"], purpose=PURPOSE, item_refs=[*sent_refs(compiled), f"turn:{body.turn}"], temperature=manner.temperature,
             approved=target, heard=live.ear(manner, message, shape=lambda raw: growing(raw, me["name"], names)))
         text = unmarked(own_words(without_thoughts(res.content), me["name"], names))
         if not text:

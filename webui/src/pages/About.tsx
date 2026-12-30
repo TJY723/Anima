@@ -11,6 +11,7 @@ import { SoulAvatar } from "../components/SoulAvatar";
 import { aboutGroups, starters } from "../lib/about";
 import { useApp } from "../store";
 import "./about.css";
+import { asYou } from "../lib/personal";
 
 type Names = { dm: string; group: string; public: string };
 type Me = { id: string; name: string; is_owner: boolean; accounts: Account[]; addresses: (Names & { soul_id: string })[] };
@@ -99,7 +100,7 @@ export default function About() {
           onClick={() => { setText(s.text); setKind(s.kind); document.querySelector<HTMLInputElement>(".me-add input")?.focus(); }}>{s.label}</button>)}</div>
         <ErrorNote error={act.error}/>
         {groups.map(g => <Block key={g.title} title={g.title}>
-          <ul className="lines">{g.items.map(m => <li key={m.id}><button className="line-link" onClick={() => setPeek(m.id)}>{m.content}</button></li>)}</ul>
+          <ul className="lines">{g.items.map(m => <li key={m.id}><button className="line-link" onClick={() => setPeek(m.id)}>{asYou(m.content)}</button></li>)}</ul>
         </Block>)}
       </div>
       <aside>

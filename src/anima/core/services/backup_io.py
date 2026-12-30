@@ -9,21 +9,52 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 import zipfile
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from anima.core.db import Database, _migrations, _split_sql, utcnow
 from anima.core.errors import PolicyViolation
 from anima.core.ids import new_id
+from anima.core.services import stages
 from anima.core.services.manner import Manner
 from anima.core.services.projects import PlanEdit
 from anima.core.services.relationships import Correction
 
 _VAULT = re.compile(r"files/([0-9a-f]{2})/([0-9a-f]{64})")
 MANIFEST_SIZE = 4 * 1024**2
+
+
+class Stopped(Exception):
+    """The program is closing. Nothing was written, and nothing went wrong."""
+
+
+@dataclass
+class Own:
+    """A copy this computer made itself, so the keys kept for it here may be used again.
+
+    ``providers`` and ``settings`` are what holds right now. They win over the copy, or going back
+    a week would also bring back a permission taken away since. Without them the copy keeps its own.
+    """
+
+    instance_id: str | None = None
+    providers: list[tuple] | None = None
+    settings: list[tuple] | None = None
+
+
+_HERE = "(key LIKE 'model.%' OR key IN ('dreaming.policy','world.settings','nearby'))"
+
+
+def own_state(db: Database, instance_id: str) -> Own:
+    try:
+        return Own(instance_id, [tuple(r) for r in db.query("SELECT * FROM model_providers")],
+                   [tuple(r) for r in db.query(f"SELECT * FROM settings WHERE {_HERE}")])
+    except sqlite3.DatabaseError:
+        return Own()  # The library is damaged, which may be the very reason for going back.
 
 
 def sha256(path: Path) -> str:
@@ -74,6 +105,8 @@ def _validate_records(conn: sqlite3.Connection, version: int) -> None:
         if version >= 30:
             for (manner,) in conn.execute("SELECT manner_json FROM soul_manner"):
                 Manner.model_validate_json(manner)
+        if version >= 39:
+            stages.readable(conn)
     except (TypeError, ValueError, RecursionError) as exc:
         raise PolicyViolation("备份中的角色、项目阶段或相处偏好无法读取，请检查原始数据") from exc
 
@@ -159,17 +192,19 @@ def copy_for_upgrade(db: Database, directory: Path) -> None:
             raise PolicyViolation("升级前的知识库副本校验失败，未更改数据库")
 
 
-def _stream_into_zip(z: zipfile.ZipFile, name: str, path: Path) -> str:
+def _stream_into_zip(z: zipfile.ZipFile, name: str, path: Path, stop: threading.Event | None = None) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source, z.open(name, "w", force_zip64=True) as dest:
         for block in iter(lambda: source.read(1024 * 1024), b""):
+            if stop and stop.is_set():
+                raise Stopped
             dest.write(block)
             digest.update(block)
     return digest.hexdigest()
 
 
 def export_snapshot(root: Path, target: Path, db: Database | None = None, *,
-                    check_limits: Callable[[zipfile.ZipFile], None]) -> dict:
+                    check_limits: Callable[[zipfile.ZipFile], None], stop: threading.Event | None = None) -> dict:
     """All counts and file references come from the same SQLite snapshot."""
     target = target.expanduser().resolve()
     if (target == (root / "anima.db").resolve() or target.is_relative_to((root / "files").resolve())
@@ -187,11 +222,11 @@ def export_snapshot(root: Path, target: Path, db: Database | None = None, *,
         meta, assets = _inspect(snap)
         created = utcnow()
         with zipfile.ZipFile(packed, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            checks = {"anima.db": _stream_into_zip(z, "anima.db", snap)}
+            checks = {"anima.db": _stream_into_zip(z, "anima.db", snap, stop)}
             for name, (size, digest) in assets.items():
                 path = root / name
                 if (not path.is_file() or not path.resolve().is_relative_to(root.resolve())
-                        or path.stat().st_size != size or _stream_into_zip(z, name, path) != digest):
+                        or path.stat().st_size != size or _stream_into_zip(z, name, path, stop) != digest):
                     raise PolicyViolation("知识库附件缺失或损坏，未覆盖已有备份")
                 checks[name] = digest
             readme = ("# Anima full backup\n\nKeep this unencrypted archive private.\n\n"
@@ -253,31 +288,51 @@ def _extract(z: zipfile.ZipFile, stage: Path) -> dict:
     return {**meta, "created_at": str(manifest.get("created_at", ""))[:40]}
 
 
-def prepare(z: zipfile.ZipFile, stage: Path) -> dict:
+def prepare(z: zipfile.ZipFile, stage: Path, own: Own | None = None) -> dict:
     meta = _extract(z, stage)
     db = Database(stage / "anima.db")
     try:
         with db.tx() as c:
-            # Never reactivate an old client or look up unrelated local secrets
-            # under IDs supplied by an archive. Keep role data and permissions.
-            meta["instance_id"] = new_id("app")
-            c.execute("UPDATE instance_meta SET value=? WHERE key='instance_id'", (meta["instance_id"],))
+            # Never reactivate an old client. Its access may have been taken away since.
             c.execute("UPDATE app_tokens SET revoked_at=? WHERE revoked_at IS NULL", (utcnow(),))
-            c.execute("DELETE FROM managed_connections")
             c.execute("DELETE FROM story_grants")
-            # Conversations stay. Talking in the background needs a new approval here.
-            c.execute("DELETE FROM settings WHERE key='world.settings'")
-            c.execute("DELETE FROM settings WHERE key LIKE 'model.%'")
-            for (pid,) in c.execute("SELECT id FROM model_providers").fetchall():
-                c.execute("UPDATE model_providers SET id=?, key_hint='' WHERE id=?", (new_id("provider"), pid))
-            row = c.execute("SELECT value_json FROM settings WHERE key='dreaming.policy'").fetchone()
-            policy = json.loads(row[0]) if row else {}
-            if not isinstance(policy, dict):
-                raise PolicyViolation("备份中的模型设置无效")
-            policy["paused"] = True
-            c.execute("INSERT OR REPLACE INTO settings VALUES ('dreaming.policy',?,?)", (json.dumps(policy), utcnow()))
             c.execute("DELETE FROM digests")
+            if own:
+                _settle_own(c, meta, own)
+            else:
+                _settle_foreign(c, meta)
     finally:
         db.close()
     _inspect(stage / "anima.db")
     return meta
+
+
+def _settle_foreign(c: sqlite3.Connection, meta: dict) -> None:
+    # Never look up unrelated local secrets under IDs supplied by an archive. Keep role data and permissions.
+    meta["instance_id"] = new_id("app")
+    c.execute("UPDATE instance_meta SET value=? WHERE key='instance_id'", (meta["instance_id"],))
+    c.execute("DELETE FROM managed_connections")
+    # Conversations stay. Talking in the background needs a new approval here.
+    c.execute("DELETE FROM settings WHERE key='world.settings'")
+    c.execute("DELETE FROM settings WHERE key='nearby'")  # Opened again by the owner, on this computer.
+    c.execute("DELETE FROM settings WHERE key LIKE 'model.%'")
+    for (pid,) in c.execute("SELECT id FROM model_providers").fetchall():
+        c.execute("UPDATE model_providers SET id=?, key_hint='' WHERE id=?", (new_id("provider"), pid))
+    row = c.execute("SELECT value_json FROM settings WHERE key='dreaming.policy'").fetchone()
+    policy = json.loads(row[0]) if row else {}
+    if not isinstance(policy, dict):
+        raise PolicyViolation("备份中的模型设置无效")
+    policy["paused"] = True
+    c.execute("INSERT OR REPLACE INTO settings VALUES ('dreaming.policy',?,?)", (json.dumps(policy), utcnow()))
+
+
+def _settle_own(c: sqlite3.Connection, meta: dict, own: Own) -> None:
+    c.execute("UPDATE managed_connections SET token_id=NULL")
+    if own.settings is None or own.providers is None or own.instance_id != meta["instance_id"]:
+        # What runs by itself or opens a door is asked for again. The models stay as they were in the copy.
+        c.execute("DELETE FROM settings WHERE key IN ('world.settings','nearby')")
+        return
+    c.execute("DELETE FROM model_providers")
+    c.executemany("INSERT INTO model_providers VALUES (?,?,?,?,?,?,?)", own.providers)
+    c.execute(f"DELETE FROM settings WHERE {_HERE}")
+    c.executemany("INSERT INTO settings VALUES (?,?,?)", own.settings)

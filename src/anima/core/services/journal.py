@@ -130,9 +130,14 @@ class Journal:
                 [k["id"] for k in lines])
 
     def _mood(self, soul: str, sources: list[str]) -> str:
+        marks = ",".join("?" * len(sources))
+        # What stayed longest in its mind that day, in its own words, before what the fixed rules noticed.
+        if own := self.db.query_one(f"SELECT mood FROM soul_moods WHERE soul_id=? AND mood!='' AND event_id IN ({marks})"
+                                    " ORDER BY strength*hours DESC,at_ms DESC LIMIT 1", (soul, *sources)):
+            return own["mood"]
         row = self.db.query_one(
             "SELECT COALESCE(correction,kind) AS felt FROM relationship_moments WHERE soul_id=? AND person_id=?"
-            f" AND COALESCE(correction,'')!='ignore' AND event_id IN ({','.join('?' * len(sources))})"
+            f" AND COALESCE(correction,'')!='ignore' AND event_id IN ({marks})"
             " ORDER BY spoken_ms DESC LIMIT 1", (soul, self.pen.owner, *sources))
         return SIGNALS[row["felt"]].mood if row and row["felt"] in SIGNALS else ""
 

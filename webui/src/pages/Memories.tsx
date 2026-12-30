@@ -1,532 +1,316 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, ArrowRight, CalendarRange, Clock, Lock, LockOpen, Merge, Gem, Plus, RefreshCw, Search, Sparkles, Table2, Trash2, UserRound, Users, X } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { ArchiveRestore, CalendarRange, ChevronDown, Download, Library, ListFilter, ListPlus, Lock, Plus, RefreshCw, Replace, Rows3, Search, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
-import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { LEVEL, levelOf } from "../lib/time";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { api, type Digest, type Memory, type Namespace } from "../api";
+import { Empty, ErrorNote, Page, useAction } from "../bits";
 import { SoulAvatar } from "../components/SoulAvatar";
-import { api, type Digest, type Memory } from "../api";
+import { KIND, memWhen, memYear, platformLabel } from "../labels";
+import { NO_FILTER, exported, filtersOn, isGuess, placesFor, planSwap, platformOf, readNotes, sift, spaceName, type Filter, type Sort, type State } from "../lib/memories";
+import { LEVEL } from "../lib/time";
+import { Segmented } from "../motion";
 import { useApp, type MemView } from "../store";
-import { Bar, EASE, Segmented } from "../motion";
-import { Callout, Empty, NsTag, Page, Tag, useAction } from "../bits";
-import { EPISTEMIC, IMP_NAMES, KIND, TEMPORAL, fmtTime, kindLabel, memDate, memWhen, memYear, platformLabel, toDots } from "../labels";
-import { MemTags } from "./Peek";
-import { applyBatch, MergeDialog, offerUndo, RecycleBin, type MemoryAction } from "./MemoryTools";
+import { MemoryRow } from "./MemoryRow";
+import { MergeDialog, RecycleBin } from "./MemoryTools";
+import { useMemoryEdit } from "./useMemoryEdit";
+import "./memories.css";
+import { asYou } from "../lib/personal";
 
-const VIEWS: { k: MemView; l: string; icon: React.ReactNode }[] = [
-  { k: "owners", l: "按归属", icon: <Users /> },
-  { k: "years", l: "时光", icon: <CalendarRange /> },
-  { k: "table", l: "全部", icon: <Table2 /> },
-];
-const GUESS = (m: Memory) => m.epistemic === "ai_inferred" || m.epistemic === "speculative";
-type Filter = { kind?: string; year?: number; platform?: string };
+type Subject = { id: string; name: string; note: string; spaces: { id: string; title?: string; hint?: string }[]; digest?: string; kind: "all" | "me" | "soul" | "app" | "project" };
+const STATES: Record<State, string> = { all: "全部", guess: "没确认过的", cued: "有触发词的", faded: "快淡忘的", locked: "锁定的", expired: "已过期的" };
+const SORTS: Record<Sort, string> = { created: "最近记下的在前", date: "最近发生的在前", importance: "重要的在前" };
+const MOST = 200;
 
 export default function Memories() {
-  const { mems, route, go, setCreating } = useApp();
-  const view = route.page === "memories" ? route.view : "owners";
-  const initialSubject = route.page === "memories" ? route.subject : undefined;
-  const [filter, setFilter] = useState<Filter>({});
+  const { mems, chars, agents, namespaces, overview, digests, route, go, setCreating } = useApp();
+  const view: MemView = route.page === "memories" && route.view === "years" ? "years" : "owners";
+  const wanted = (route.page === "memories" && route.subject) || "all";
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  const [more, showMore] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
   const [trash, setTrash] = useState(false);
-  const toTable = (f: Filter) => { setFilter(f); go("memories/table"); };
+  const [swapping, setSwapping] = useState<Memory[]>();
+  const [adding, setAdding] = useState(false);
 
-  return (
-    <Page title="全部记忆" bar={<Segmented id="memview" value={view} onChange={k => go(`memories/${k}`)} items={VIEWS.map(v => ({ k: v.k, l: v.l, icon: v.icon }))} />}
-      actions={<>
-        <Button variant="ghost" onClick={() => setTrash(true)}><ArchiveRestore />回收站</Button>
-        <Button onClick={() => setCreating(true)}><Plus />新建记忆</Button>
-      </>}>
-      {trash && <RecycleBin close={() => setTrash(false)} />}
-      {mems.length === 0 ? (
-        <Empty title="还没有记忆" className="mt-6">
-          先手动记一条，或连接常用的 AI。导入聊天记录后，可以在整理页核对提取结果。
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button size="sm" onClick={() => go("vessels")}>连接应用</Button>
-            <Button size="sm" variant="outline" onClick={() => go("import")}>导入聊天记录</Button>
-            <Button size="sm" variant="ghost" onClick={() => setCreating(true)}><Plus />手动记一条</Button>
-          </div>
-        </Empty>
-      ) : (
-        <AnimatePresence mode="wait">
-          <motion.div key={view} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.24, ease: EASE }}>
-            {view === "owners" && <Owners initialSubject={initialSubject} />}
-            {view === "years" && <Years onAll={(year) => toTable({ year })} />}
-            {view === "table" && <MemTable filter={filter} setFilter={setFilter} />}
-          </motion.div>
-        </AnimatePresence>
-      )}
-    </Page>
-  );
-}
-
-/* 按归属: the clearest, calmest way to read memories — Me vs each Character (about-me / self-lore) vs each Tool/Agent */
-function Owners({ initialSubject }: { initialSubject?: string }) {
-  const { mems, chars, agents, digests, overview, setPeek, reload, go } = useApp();
-  const [selected, setSelected] = useState<string>(initialSubject ?? "global");
-  const [platform, setPlatform] = useState<string>("all");
-  const act = useAction();
-
-  useEffect(() => {
-    if (initialSubject) setSelected(initialSubject);
-  }, [initialSubject]);
-
-  const globalMems = useMemo(
-    () => mems.filter((m) => m.namespace_id === overview.global_namespace_id),
-    [mems, overview.global_namespace_id],
-  );
-  const char = chars.find((c) => c.id === selected);
-  const agent = agents.find((a) => a.id === selected);
-  const isGlobal = !char && !agent;
-  const subjects = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const m of mems) counts.set(m.namespace_id, (counts.get(m.namespace_id) ?? 0) + 1);
-    const of = (id?: string) => id ? counts.get(id) ?? 0 : 0;
+  const subjects = useMemo<Subject[]>(() => {
+    const projects = namespaces.filter(n => n.kind === "project" && n.owner_principal_id === overview.owner_id);
     return [
-      ["伙伴", chars.map(c => ({ id: c.id, name: c.name, count: of(c.character_namespace_id) + of(c.self_namespace_id) }))],
-      ["助手与应用", agents.map(a => ({ id: a.id, name: a.name, count: of(a.namespace_id) }))],
-    ] as const;
-  }, [mems, chars, agents]);
-
-  const platforms = useMemo(() => {
-    const s = new Set<string>();
-    for (const m of mems) s.add((m.source_platform || "manual").replace(/^import:/, ""));
-    return [...s].sort();
+      { id: "all", kind: "all", name: "全部", note: "所有伙伴和应用记住的，都在这里。", spaces: [] },
+      { id: "global", kind: "me", name: "关于我", note: "你自己的事实和偏好。只有你允许的伙伴才能读到。", spaces: [{ id: overview.global_namespace_id }], digest: "global" },
+      ...chars.map((c): Subject => ({ id: c.id, kind: "soul", name: c.name, note: "你们之间的事，和 TA 自己的设定，分开存放。", digest: c.id, spaces: [
+        ...(c.character_namespace_id ? [{ id: c.character_namespace_id, title: "关于你和 TA" }] : []),
+        ...(c.self_namespace_id ? [{ id: c.self_namespace_id, title: c.name + "自己的设定", hint: "背景和经历，不当作现实" }] : [])] })),
+      ...agents.map((a): Subject => ({ id: a.id, kind: "app", name: a.name, digest: a.id, spaces: a.namespace_id ? [{ id: a.namespace_id }] : [],
+        note: "在 " + platformLabel(a.platform) + " 里记下的，" + (a.share_global ? "也能读「关于我」。" : "看不到「关于我」。") })),
+      ...projects.map((n): Subject => ({ id: n.id, kind: "project", name: n.title, note: "这个项目的笔记，换伙伴时会留下来。", spaces: [{ id: n.id }] })),
+    ];
+  }, [chars, agents, namespaces, overview.global_namespace_id, overview.owner_id]);
+  const subject = subjects.find(s => s.id === wanted) ?? subjects[0];
+  const counts = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const m of mems) by.set(m.namespace_id, (by.get(m.namespace_id) ?? 0) + 1);
+    return by;
   }, [mems]);
+  const count = (s: Subject) => s.kind === "all" ? mems.length : s.spaces.reduce((n, p) => n + (counts.get(p.id) ?? 0), 0);
 
-  const filterPlat = (list: Memory[]) =>
-    platform === "all"
-      ? list
-      : list.filter((m) => ((m.source_platform || "manual").replace(/^import:/, "")) === platform);
+  const own = useMemo(() => subject.kind === "all" ? mems : mems.filter(m => subject.spaces.some(s => s.id === m.namespace_id)), [mems, subject]);
+  const settled = useDeferredValue(filter);
+  const list = useMemo(() => sift(own, settled), [own, settled]);
+  const guesses = useMemo(() => own.filter(isGuess).length, [own]);
+  const change = (next: Partial<Filter>) => setFilter(f => ({ ...f, ...next }));
 
-  const aboutMeMems = filterPlat(globalMems);
-  const charAboutMe = char ? filterPlat(mems.filter((m) => m.namespace_id === char.character_namespace_id)) : [];
-  const charSelfLore = char ? filterPlat(mems.filter((m) => m.namespace_id === char.self_namespace_id)) : [];
-  const agentMems = agent ? filterPlat(mems.filter((m) => m.namespace_id === agent.namespace_id)) : [];
+  // Another place or another filter is another list, so nothing out of sight stays picked.
+  useEffect(() => setPicked([]), [subject.id, settled]);
+  const rows = useMemo(() => { const on = new Set(picked); return list.filter(m => on.has(m.id)); }, [list, picked]);
+  const pick = useCallback((m: Memory, on: boolean) => setPicked(p => {
+    if (on && p.length >= MOST) { toast("一次最多选 " + MOST + " 条"); return p; }
+    return on ? [...p, m.id] : p.filter(id => id !== m.id);
+  }), []);
+  const visit = (to: string, as = view) => go("memories/" + as + (to === "all" ? "" : "/" + to));
+  const on = filtersOn(filter);
 
-  const digestKey = isGlobal ? "global" : char ? char.id : agent!.id;
-  const scopeKind: "global" | "character" | "agent" = isGlobal ? "global" : char ? "character" : "agent";
-  const digest: Digest | undefined = digests[digestKey];
-
-  const refreshDigest = async () => {
-    const d = await act.run(() =>
-      api.post<Digest>("/digests/refresh", {
-        scope_kind: scopeKind,
-        scope_id: digestKey,
-        use_llm: true,
-        force: true,
-      })
-    );
-    if (d) {
-      toast(d.generated_by === "llm" ? "已用模型刷新自动摘要" : "已刷新本地摘要");
-      await reload();
-    }
+  const save = (as: "md" | "json", from: Memory[]) => {
+    const text = exported(from, as, m => spaceName(m.namespace_kind, m.namespace_title), k => KIND[k] ?? k);
+    const url = URL.createObjectURL(new Blob([text], { type: as === "json" ? "application/json" : "text/markdown;charset=utf-8" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: "记忆-" + subject.name.replace(/[\\/:*?"<>|]/g, "") + "." + as });
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast("导出了 " + from.length + " 条");
   };
 
-  return (
-    <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+  const options = (key: "kind" | "year" | "platform", label: (v: string) => string) => {
+    const all = [...new Set(own.map(m => key === "kind" ? m.kind : key === "year" ? String(memYear(m)) : platformOf(m)))].sort();
+    return (key === "year" ? all.reverse() : all).map(v => [v, label(v)] as const);
+  };
+  const groups: [string, Subject[]][] = [["伙伴", subjects.filter(s => s.kind === "soul")], ["应用", subjects.filter(s => s.kind === "app")], ["项目", subjects.filter(s => s.kind === "project")]];
+  const item = (s: Subject) => <button key={s.id} onClick={() => visit(s.id)} aria-current={s.id === subject.id ? "true" : undefined}>
+    {s.kind === "all" ? <Library/> : s.kind === "me" ? <UserRound/> : <SoulAvatar id={s.id} name={s.name} size={24}/>}<span>{s.name}</span><small>{count(s)}</small></button>;
+
+  return <Page title="全部记忆">
+    {trash && <RecycleBin close={() => setTrash(false)}/>}
+    {swapping && <SwapDialog rows={swapping} close={() => setSwapping(undefined)}/>}
+    {adding && <ManyDialog subject={subject} close={() => setAdding(false)}/>}
+    <div className="mem-page">
       <nav aria-label="记忆归属" className="subject-list no-sb">
-        <button onClick={() => setSelected("global")} aria-current={isGlobal ? "true" : undefined}>
-          <UserRound /><span>关于我</span><small>{globalMems.length}</small>
-        </button>
-        {subjects.map(([title, rows]) => rows.length > 0 && <section key={title} aria-label={title}>
-          <h3>{title}</h3>
-          {rows.map(row => <button key={row.id} onClick={() => setSelected(row.id)} aria-current={selected === row.id ? "true" : undefined}>
-            <SoulAvatar id={row.id} name={row.name} size={24} /><span>{row.name}</span><small>{row.count}</small>
-          </button>)}
-        </section>)}
-        {!agents.length && <button onClick={() => go("vessels")}><Plus /><span>连接一个应用</span></button>}
+        {item(subjects[0])}{item(subjects[1])}
+        {groups.map(([title, all]) => all.length > 0 && <section key={title} aria-label={title}><h3>{title}</h3>{all.map(item)}</section>)}
       </nav>
-
-      {/* Right calm reading pane */}
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-          <div>
-            <h2 className="text-[19px] font-semibold">
-              {isGlobal ? "关于我" : char ? char.name : agent!.name}
-            </h2>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {isGlobal
-                ? "你自己的事实和偏好。只有你允许的伙伴才能读到。"
-                : char
-                  ? "关于你的事和 TA 自己的设定分开存放。"
-                  : `来自 ${platformLabel(agent!.platform)} ，${agent!.share_global ? "可以读取「关于我」" : "看不到「关于我」"}。`}
-            </p>
-          </div>
-
-          {platforms.length > 1 && (
-            <Select value={platform} onValueChange={setPlatform}>
-              <SelectTrigger size="sm" aria-label="按来源平台筛选" className="h-8 w-auto gap-1.5">
-                <span className="text-muted-foreground">来源</span><SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部平台</SelectItem>
-                {platforms.map((p) => <SelectItem key={p} value={p}>{platformLabel(p)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
+        <header className="mem-head"><h2>{subject.name}</h2><p>{subject.note}</p></header>
+        <WriteLine key={"write-" + subject.id} subject={subject} full={() => setCreating(true)}/>
+        <div className="mem-tools">
+          <label className="mem-search"><Search/><input type="search" aria-label="在这些记忆里找" placeholder="找字，或找触发词" value={filter.q} onChange={e => change({ q: e.target.value })}/></label>
+          {guesses > 0 && <button type="button" className="mem-tool" aria-pressed={filter.state === "guess"} onClick={() => change({ state: filter.state === "guess" ? "all" : "guess" })}>等你核对 {guesses}</button>}
+          <button type="button" className="mem-tool" aria-expanded={more} onClick={() => showMore(!more)}><ListFilter/>筛选{on > 0 && " " + on}</button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><button type="button" className="mem-tool">工具<ChevronDown/></button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-52">
+              <DropdownMenuItem onSelect={() => setAdding(true)}><ListPlus/>一次加很多条</DropdownMenuItem>
+              <DropdownMenuItem disabled={!list.length} onSelect={() => setPicked(list.slice(0, MOST).map(m => m.id))}><Rows3/>选中{on || filter.q ? "筛出的" : "这里的"} {Math.min(MOST, list.length)} 条</DropdownMenuItem>
+              <DropdownMenuItem disabled={!list.length} onSelect={() => setSwapping(list)}><Replace/>查找并替换</DropdownMenuItem>
+              <DropdownMenuItem disabled={!list.length} onSelect={() => save("md", list)}><Download/>导出成文档</DropdownMenuItem>
+              <DropdownMenuItem disabled={!list.length} onSelect={() => save("json", list)}><Download/>导出成数据（JSON）</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setTrash(true)}><ArchiveRestore/>回收站</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Segmented id="memview" value={view === "years" ? "years" : "owners"} onChange={k => visit(subject.id, k)} items={[{ k: "owners", l: "列表", icon: <Rows3/> }, { k: "years", l: "按月份", icon: <CalendarRange/> }]}/>
         </div>
-
-        {/* Auto-Digest summary card: one calm glance, zero manual digging */}
-        {digest && digest.memory_count > 0 && (
-          <section className="mt-4 rounded-2xl bg-[var(--wash)] px-5 py-4">
-            <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <Sparkles className="size-3.5 text-primary" />
-                自动总结 · {digest.generated_by === "llm" ? "模型归纳" : "本地汇总"}
-              </span>
-              <button
-                disabled={act.busy}
-                onClick={() => void refreshDigest()}
-                className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
-              >
-                <RefreshCw className={cn("size-3", act.busy && "animate-spin")} />更新摘要
-              </button>
-            </div>
-            <p className="mt-2 text-[14.5px] leading-relaxed text-foreground">{digest.summary}</p>
-            {digest.highlights.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {digest.highlights.map((h) => (
-                  <span key={h} className="rounded-md bg-card px-2.5 py-0.5 text-[12.5px] text-muted-foreground">
-                    {h}
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Crisp, uncluttered lists */}
-        {isGlobal && (
-          <MemorySection
-            title="我记下的事"
-            count={aboutMeMems.length}
-            empty="还没有内容。"
-            items={aboutMeMems}
-            onPeek={setPeek}
-          />
-        )}
-
-        {char && (
-          <>
-            <MemorySection
-              title={`关于你`}
-              hint="共同经历、约定和话题"
-              count={charAboutMe.length}
-              empty={`${char.name} 还没有记住关于你的事。`}
-              items={charAboutMe}
-              onPeek={setPeek}
-            />
-            <MemorySection
-              title={`${char.name} 自己的设定`}
-              hint="背景、习惯和虚构世界，不当作现实"
-              count={charSelfLore.length}
-              empty={`还没有写下设定。`}
-              items={charSelfLore}
-              onPeek={setPeek}
-            />
-          </>
-        )}
-
-        {agent && (
-          <MemorySection
-            title={`TA 记住的`}
-            hint="使用中留下的偏好和背景"
-            count={agentMems.length}
-            empty={`${agent.name} 还没有写入记忆。`}
-            items={agentMems}
-            onPeek={setPeek}
-          />
-        )}
+        {more && <div className="mem-filters">
+          <Choose label="状态" value={filter.state} set={v => change({ state: v as State })} all={Object.entries(STATES)}/>
+          <Choose label="层级" value={filter.level} set={v => change({ level: v as Filter["level"] })} all={[["all", "全部"], ...Object.entries(LEVEL)]}/>
+          <Choose label="类型" value={filter.kind} set={v => change({ kind: v })} all={[["all", "全部"], ...options("kind", k => KIND[k] ?? k)]}/>
+          <Choose label="来源" value={filter.platform} set={v => change({ platform: v })} all={[["all", "全部"], ...options("platform", platformLabel)]}/>
+          <Choose label="年份" value={filter.year} set={v => change({ year: v })} all={[["all", "全部"], ...options("year", y => y)]}/>
+          <Choose label="顺序" value={filter.sort} set={v => change({ sort: v as Sort })} all={Object.entries(SORTS)}/>
+          {on > 0 && <button type="button" className="text-link" onClick={() => setFilter({ ...NO_FILTER, q: filter.q })}><X/>清掉筛选</button>}
+        </div>}
+        {subject.digest && digests[subject.digest]?.memory_count > 0 && !filter.q && !on && <DigestLine digest={digests[subject.digest]} subject={subject}/>}
+        {!mems.length ? <Empty title="还没有记忆" className="mt-6">
+          在上面写一条就行。也可以接上常用的应用，或把以前的聊天记录导进来，让 TA 从里面整理。
+          <div className="mt-4 flex flex-wrap justify-center gap-2"><Button size="sm" onClick={() => go("vessels")}>连接应用</Button><Button size="sm" variant="outline" onClick={() => go("import")}>导入聊天记录</Button></div>
+        </Empty>
+          : !list.length ? <p className="empty-line mt-6">{filter.q || on ? "没有符合的记忆。" : "这里还是空的，写下第一条吧。"}</p>
+          : view === "years" ? <Months list={list} place={subject.kind === "all"} picked={picked} pick={pick}/>
+          : subject.spaces.length > 1 ? subject.spaces.map(s => { const part = list.filter(m => m.namespace_id === s.id); return part.length > 0 && <Lines key={s.id} title={s.title} hint={s.hint} rows={part} picked={picked} pick={pick}/>; })
+          : <Lines key={subject.id} rows={list} place={subject.kind === "all"} picked={picked} pick={pick}/>}
+        {rows.length > 0 && <Picked rows={rows} all={list} clear={() => setPicked([])} pickAll={() => setPicked(list.slice(0, MOST).map(m => m.id))} swap={() => setSwapping(rows)} save={as => save(as, rows)}/>}
       </div>
     </div>
-  );
+  </Page>;
 }
 
-function MemorySection({
-  title,
-  hint,
-  count,
-  empty,
-  items,
-  onPeek,
-}: {
-  title: string;
-  hint?: string;
-  count: number;
-  empty: string;
-  items: Memory[];
-  onPeek: (id: string) => void;
-}) {
-  const [limit, setLimit] = useState(80);
-  useEffect(() => setLimit(80), [title, items[0]?.namespace_id]);
-  return (
-    <section className="mt-7">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
-        <h3 className="text-[16px] font-semibold">
-          {title} <span className="ml-1 text-[13px] font-normal text-faint">{count}</span>
-        </h3>
-        {hint && <span className="text-[12px] text-faint">{hint}</span>}
-      </div>
-      {items.length === 0 ? (
-        <p className="py-3 text-[13.5px] text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="divide-y">
-          {items.slice(0, limit).map((m) => (
-            <li key={m.id}>
-              <button
-                onClick={() => onPeek(m.id)}
-                className="flex w-full items-baseline gap-3 py-2.5 text-left transition-colors hover:bg-hover/40"
-              >
-                <span className={cn("min-w-0 flex-1 text-[15px] leading-relaxed", m.temporal === "expired" && "text-muted-foreground line-through decoration-border")}>
-                  {m.content}
-                </span>
-                <span className="flex shrink-0 items-center gap-2 text-[12px] text-faint">
-                  {levelOf(m) === "core" && <Gem className="size-3 text-primary" aria-label="铭刻" />}
-                  {!!m.locked && <Lock className="size-3" aria-label="已锁定" />}
-                  <span>{platformLabel(m.source_platform)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {items.length > limit && <Button size="sm" variant="link" onClick={() => setLimit(limit + 80)}>
-        继续查看 · 还有 {items.length - limit} 条
-      </Button>}
-    </section>
-  );
+function Choose({ label, value, set, all }: { label: string; value: string; set: (v: string) => void; all: (readonly [string, string])[] }) {
+  return <label><span>{label}</span><select value={value} data-on={(label === "顺序" ? value !== "created" : value !== "all") || undefined} onChange={e => set(e.target.value)}>
+    {all.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>;
 }
 
-/* 时光: pick a year on the left, read it month by month on the right */
-function Years({ onAll }: { onAll: (year: number) => void }) {
-  const { mems, setPeek } = useApp();
-  const years = useMemo(() => {
-    const by = new Map<number, Memory[]>();
-    for (const m of mems) {
-      const y = memYear(m);
-      const group = by.get(y);
-      if (group) group.push(m);
-      else by.set(y, [m]);
-    }
-    return [...by.entries()].sort((a, b) => b[0] - a[0]);
-  }, [mems]);
-  const [chosen, setYear] = useState(years[0][0]);
-  const [limits, setLimits] = useState<Record<number, number>>({});
-  const [year, list] = years.find(([y]) => y === chosen) ?? years[0];
-  const peak = Math.max(...years.map(([, l]) => l.length));
-  const months = useMemo(() => {
-    const parts: Memory[][] = Array.from({ length: 12 }, () => []);
-    for (const row of list) parts[memWhen(row).getMonth()]?.push(row);
-    for (const part of parts) part.sort((a, b) => memDate(b).localeCompare(memDate(a)));
-    return parts.map((l, i) => [i + 1, l] as const).filter(([, l]) => l.length).reverse();
-  }, [list]);
-  return (
-    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <ol className="flex flex-col lg:sticky lg:top-20 lg:self-start">
-        {years.map(([y, l], i) => (
-          <li key={y}>
-            <button onClick={() => { setYear(y); setLimits({}); }} aria-current={y === year} className={cn("grid w-full grid-cols-[52px_1fr_36px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors", y === year ? "bg-secondary font-medium" : "hover:bg-hover")}>
-              <span className={cn("text-[14px]", y === year ? "text-foreground" : "text-muted-foreground")}>{y}</span>
-              <span className="h-1 rounded-full bg-border"><Bar className="h-1 rounded-full" pct={(l.length / peak) * 100} color="var(--primary)" delay={i * 0.05} /></span>
-              <span className="text-right text-[13px] tabular-nums text-muted-foreground">{l.length}</span>
-            </button>
-          </li>
-        ))}
-        <p className="px-3 pt-2 text-[12px] text-faint">按发生日期归年；没填发生日期的按记录时间。</p>
-      </ol>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b pb-2.5">
-          <h2 className="text-[19px] font-semibold">{year} · 这一年留下了 {list.length} 条</h2>
-          <button onClick={() => onAll(year)} className="flex items-center gap-1 text-[13px] text-primary hover:underline">在表格中整理<ArrowRight className="size-3.5" /></button>
-        </div>
-        {months.map(([mo, l]) => (
-          <section key={mo} className="mt-6">
-            <h3 className="mb-1 text-[14px] font-medium text-muted-foreground">{mo} 月 · {l.length} 条</h3>
-            <ul className="flex flex-col">
-              {l.slice(0, limits[mo] ?? 40).map((m) => (
-                <li key={m.id}>
-                  <button onClick={() => setPeek(m.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-2.5 text-left last:border-0 hover:bg-hover/50">
-                    <span className={cn("text-[15px] leading-relaxed", m.temporal === "expired" && "text-muted-foreground line-through decoration-border")}>{m.content}</span>
-                    <span className="flex items-center gap-2 pt-1 text-[12px] text-faint">
-                      <span>{m.namespace_title ?? ""}</span>
-                      <span>· {platformLabel(m.source_platform)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {l.length > (limits[mo] ?? 40) && <Button size="sm" variant="link"
-              onClick={() => setLimits(v => ({ ...v, [mo]: (v[mo] ?? 40) + 80 }))}>
-              继续查看 {mo} 月 · 还有 {l.length - (limits[mo] ?? 40)} 条
-            </Button>}
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-type Sort = "created" | "date" | "importance";
-const SORTS: Record<Sort, string> = { created: "记录时间（新到旧）", date: "发生时间（新到旧）", importance: "重要度（高到低）" };
-const STATES: Record<string, string> = { all: "全部", guess: "未经确认", locked: "已锁定", expired: "已过期" };
-
-function MemTable({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter) => void }) {
-  const { mems, namespaces, setPeek, reload } = useApp();
-  const [ns, setNs] = useState("all");
-  const [plat, setPlat] = useState(filter.platform ?? "all");
-  const [state, setState] = useState("all");
-  const [level, setLevel] = useState("all");
-  const [sort, setSort] = useState<Sort>("created");
-  const [q, setQ] = useState("");
-  const [selected, setSel] = useState<Memory[]>([]);
-  const [merging, setMerging] = useState(false);
-  const sel = selected.map(m => m.id);
-  const locked = selected.every(m => m.locked);
-  const pinned = selected.every(m => m.pinned);
-  const [limit, setLimit] = useState(200);
-  const [confirmDel, setConfirmDel] = useState(false);
+/* One line to write something down, right where it will be kept. */
+function WriteLine({ subject, full }: { subject: Subject; full: () => void }) {
+  const { namespaces, currentSoul, overview } = useApp();
+  const edit = useMemoryEdit();
+  const places = namespaces.filter(n => ["global", "character", "character_self", "project"].includes(n.kind));
+  const [to, setTo] = useState(() => subject.spaces[0]?.id ?? currentSoul?.character_namespace_id ?? overview.global_namespace_id);
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const kind = filter.kind ?? "all", year = filter.year ? String(filter.year) : "all";
-  const years = [...new Set(mems.map(memYear))].sort((a, b) => b - a);
-  const kinds = [...new Set(mems.map((m) => m.kind))];
-  const platforms = [...new Set(mems.map((m) => (m.source_platform || "manual").replace(/^import:/, "")))].sort();
-  const list = useMemo(() => {
-    let l = mems;
-    if (ns !== "all") l = l.filter((m) => m.namespace_id === ns);
-    if (plat !== "all") l = l.filter((m) => (m.source_platform || "manual").replace(/^import:/, "") === plat);
-    if (kind !== "all") l = l.filter((m) => m.kind === kind);
-    if (year !== "all") l = l.filter((m) => String(memYear(m)) === year);
-    if (state === "guess") l = l.filter(GUESS);
-    if (level !== "all") l = l.filter((m) => levelOf(m) === level);
-    if (state === "locked") l = l.filter((m) => !!m.locked);
-    if (state === "expired") l = l.filter((m) => m.temporal === "expired");
-    const t = q.trim().toLowerCase(); if (t) l = l.filter((m) => m.content.toLowerCase().includes(t));
-    const key: Record<Sort, (m: Memory) => string | number> = { created: (m) => m.created_at, date: (m) => memDate(m), importance: (m) => m.importance };
-    return [...l].sort((a, b) => { const x = key[sort](a), y = key[sort](b); return x < y ? 1 : x > y ? -1 : 0; });
-  }, [mems, ns, plat, kind, year, state, level, q, sort]);
-  const shown = list.slice(0, limit);
-
-  useEffect(() => {
-    setSel([]); setConfirmDel(false); setMerging(false);
-  }, [ns, plat, kind, year, state, level, q, sort]);
-
-  const bulk = async (action: MemoryAction, label: string, content?: string) => {
+  const place = places.find(n => n.id === to), pickable = subject.kind === "all" ? places : places.filter(n => subject.spaces.some(s => s.id === n.id));
+  const save = async () => {
+    if (!text.trim() || busy) return;
     setBusy(true);
-    try {
-      const result = await applyBatch(action, selected, content);
-      setSel([]); setConfirmDel(false); setMerging(false);
-      if (action === "trash" || action === "merge") offerUndo(action, result, reload);
-      else toast("已" + label + " " + result.count + " 条记忆");
-      await reload();
-    } catch (e) {
-      toast.error((e as Error).message, { action: { label: "刷新", onClick: () => {
-        setSel([]); setMerging(false); setConfirmDel(false); void reload();
-      } } });
-    } finally { setBusy(false); }
+    if (await edit.add(to, text.trim(), place?.kind === "character_self")) { setText(""); toast("记下了"); }
+    setBusy(false);
   };
-  const openMerge = () => {
-    if (new Set(selected.map(m => m.namespace_id)).size !== 1 || new Set(selected.map(m => m.realm)).size !== 1) {
-      toast.error("只能合并同一空间、同一世界的记忆");
-    } else if (selected.some(GUESS)) {
-      toast.error("请先逐条确认推测是否属实，再合并记忆");
-    } else if (selected.some(m => m.temporal === "expired")) {
-      toast.error("请先核对已过期的记忆，避免把历史信息带回当前对话");
-    } else setMerging(true);
-  };
-  const Pick = ({ v, set, opts, label }: { v: string; set: (v: string) => void; opts: Record<string, string>; label: string }) => (
-    <Select value={v} onValueChange={set}>
-      <SelectTrigger size="sm" className={cn("h-8 gap-1.5", v !== "all" && "border-primary/50 text-primary")}><span className="text-muted-foreground">{label}</span><SelectValue /></SelectTrigger>
-      <SelectContent>{Object.entries(opts).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
-    </Select>
-  );
-  const toggleSel = (m: Memory, v: boolean) => {
-    if (v && selected.length >= 200) { toast("每次最多整理 200 条记忆"); return; }
-    setSel(x => v ? [...x, m] : x.filter(y => y.id !== m.id));
-  };
-  return (
+  return <form className="mem-write" onSubmit={e => { e.preventDefault(); void save(); }}>
+    <textarea rows={1} aria-label="写一条记忆" placeholder={place?.kind === "character_self" ? "写一条 TA 自己的设定…" : "写一条要记住的事…"} value={text} maxLength={100000} onChange={e => setText(e.target.value)}
+      onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); } }}/>
     <div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Pick label="归属" v={ns} set={setNs} opts={{ all: "全部", ...Object.fromEntries(namespaces.map((n) => [n.id, n.title])) }} />
-        <Pick label="来源" v={plat} set={setPlat} opts={{ all: "全部", ...Object.fromEntries(platforms.map((p) => [p, platformLabel(p)])) }} />
-        <Pick label="类型" v={kind} set={(v) => setFilter({ ...filter, kind: v === "all" ? undefined : v })} opts={{ all: "全部", ...Object.fromEntries(kinds.map((k) => [k, KIND[k] ?? k])) }} />
-        <Pick label="年份" v={year} set={(v) => setFilter({ ...filter, year: v === "all" ? undefined : +v })} opts={{ all: "全部", ...Object.fromEntries(years.map((y) => [String(y), String(y)])) }} />
-        <Pick label="层级" v={level} set={setLevel} opts={{ all: "全部", ...LEVEL }} />
-        <Pick label="状态" v={state} set={setState} opts={STATES} />
-        <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-          <SelectTrigger size="sm" className="h-8 gap-1.5"><span className="text-muted-foreground">排序</span><SelectValue /></SelectTrigger>
-          <SelectContent>{(Object.keys(SORTS) as Sort[]).map((k) => <SelectItem key={k} value={k}>{SORTS[k]}</SelectItem>)}</SelectContent>
-        </Select>
-        <label className="ml-auto flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-muted-foreground focus-within:border-primary/50">
-          <Search className="size-4" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索内容" aria-label="搜索记忆内容" className="w-36 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted-foreground" />
-        </label>
-      </div>
-
-      <ul className="mt-4 pb-16 md:hidden">
-        {shown.map((m) => (
-          <li key={m.id} className="flex items-start gap-3 border-b py-3">
-            <Checkbox className="mt-1" aria-label={"选择 " + m.content.slice(0, 36)} disabled={busy || confirmDel} checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m, !!v)} />
-            <button onClick={() => setPeek(m.id)} className="min-w-0 flex-1 text-left">
-              <span className="block text-[15.5px] leading-relaxed">{m.content}</span>
-              <span className="mt-1.5 flex flex-wrap items-center gap-1.5"><MemTags m={m} /><span className="text-[12.5px] text-faint">{platformLabel(m.source_platform)} · {memDate(m).slice(0, 10)}</span></span>
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-4 hidden overflow-x-auto rounded-xl border md:block">
-        <table className="w-full min-w-[960px] border-collapse text-[14px]">
-          <thead>
-            <tr className="border-b bg-muted/60 text-left text-[12.5px] text-muted-foreground [&>th]:h-10 [&>th]:px-3 [&>th]:font-medium">
-              <th className="w-10"><Checkbox aria-label="全选当前列表" disabled={busy || confirmDel} checked={sel.length > 0 && sel.length === shown.length} onCheckedChange={v => { setSel(v ? shown.slice(0, 200) : []); if (v && shown.length > 200) toast("已选前 200 条记忆"); }} /></th>
-              <th>内容</th><th className="w-[140px]">归属空间</th><th className="w-[96px]">来源平台</th><th className="w-[70px]">类型</th><th className="w-[86px]">状态</th><th className="w-[80px]">重要度</th><th className="w-[100px]">发生</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((m) => (
-              <tr key={m.id} onClick={() => setPeek(m.id)} className={cn("cursor-pointer border-b transition-colors last:border-0 hover:bg-hover/50 [&>td]:px-3 [&>td]:py-2.5", sel.includes(m.id) && "bg-primary/[.06]")}>
-                <td onClick={(e) => e.stopPropagation()}><Checkbox aria-label={"选择 " + m.content.slice(0, 36)} disabled={busy || confirmDel} checked={sel.includes(m.id)} onCheckedChange={(v) => toggleSel(m, !!v)} /></td>
-                <td><span className="flex items-center gap-2"><span className={cn("line-clamp-1 text-[15px]", m.temporal === "expired" && "text-muted-foreground")}>{m.content}</span>{!!m.locked && <Lock className="size-3.5 shrink-0 text-faint" aria-label="已锁定" />}{levelOf(m) === "core" && <Tag color="brown">铭刻</Tag>}</span></td>
-                <td><NsTag kind={m.namespace_kind ?? ""} title={m.namespace_title} /></td>
-                <td className="text-[13px] text-muted-foreground">{platformLabel(m.source_platform)}</td>
-                <td className="text-muted-foreground">{kindLabel(m.kind)}</td>
-                <td className="text-muted-foreground">{TEMPORAL[m.temporal] ?? m.temporal}{GUESS(m) ? ` · ${EPISTEMIC[m.epistemic]}` : ""}</td>
-                <td><span className="inline-flex gap-[3px]" aria-label={`重要度 ${IMP_NAMES[toDots(m.importance)]}`}>{[1, 2, 3, 4, 5].map((d) => <span key={d} className="size-[7px] rounded-full" style={{ background: d <= toDots(m.importance) ? "var(--foreground)" : "var(--border)" }} />)}</span></td>
-                <td className="whitespace-nowrap text-[13px] text-muted-foreground">{fmtTime(memDate(m), false)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!list.length && <div className="py-12 text-center text-muted-foreground">没有符合条件的记忆。</div>}
-      </div>
-      <div className="flex items-center gap-3 pt-2 text-[13px] text-faint">
-        共 {list.length} 条{list.length > limit && <>，显示前 {limit} 条 <button onClick={() => setLimit(limit + 200)} className="text-primary hover:underline">再显示 200 条</button></>}
-      </div>
-
-      {merging && selected.length > 1 && <MergeDialog rows={selected} busy={busy} cancel={() => setMerging(false)}
-        accept={text => void bulk("merge", "合并", text)} />}
-      <AnimatePresence>{sel.length > 0 && (
-        <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }} transition={{ type: "spring", stiffness: 420, damping: 32 }}
-          className="fixed bottom-4 max-[900px]:bottom-[calc(70px+env(safe-area-inset-bottom))] left-1/2 z-30 flex w-max max-w-[calc(100%-24px)] justify-center -translate-x-1/2 flex-wrap items-center gap-1 rounded-xl border bg-popover p-1.5 shadow-[0_8px_30px_rgba(15,15,15,.16)]">
-          {!confirmDel ? (<>
-            <span className="px-2 text-[13.5px] text-primary">已选 {sel.length} 条</span>
-            <div className="mx-1 h-5 w-px bg-border" />
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(locked ? "unlock" : "lock", locked ? "解锁" : "锁定")}>
-              {locked ? <LockOpen /> : <Lock />}{locked ? "解锁" : "锁定"}</Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk(pinned ? "unpin" : "pin", pinned ? "取消铭刻" : "铭刻")}>
-              <Gem />{pinned ? "取消铭刻" : "铭刻"}</Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void bulk("expire", "标记过期")}><Clock />标为过期</Button>
-            {sel.length > 1 && <Button variant="ghost" size="sm" disabled={busy} onClick={openMerge}><Merge />合并</Button>}
-            <Button variant="ghost" size="sm" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => setConfirmDel(true)}><Trash2 />移除</Button>
-            <Button variant="ghost" size="icon" className="size-8" disabled={busy} aria-label="取消选择" onClick={() => setSel([])}><X /></Button>
-          </>) : (
-            <Callout tone="red" className="mx-2 my-1">将这 {sel.length} 条记忆移到回收站？可以随时恢复。
-              <div className="mt-2 flex gap-2"><Button size="sm" variant="destructive" disabled={busy} onClick={() => void bulk("trash", "移除")}>移入回收站</Button><Button size="sm" variant="outline" onClick={() => setConfirmDel(false)}>取消</Button></div>
-            </Callout>
-          )}
-        </motion.div>
-      )}</AnimatePresence>
+      {pickable.length > 1 && <select aria-label="记到哪里" value={to} onChange={e => setTo(e.target.value)}>{pickable.map(n => <option key={n.id} value={n.id}>{placeName(n)}</option>)}</select>}
+      <button type="button" className="text-link" onClick={full}>填得更细</button>
+      <Button size="sm" type="submit" disabled={!text.trim() || busy}><Plus/>记下</Button>
     </div>
-  );
+  </form>;
+}
+const placeName = (n: Namespace) => spaceName(n.kind, n.title);
+
+function DigestLine({ digest, subject }: { digest: Digest; subject: Subject }) {
+  const { reload } = useApp();
+  const act = useAction();
+  const again = async () => {
+    const d = await act.run(() => api.post<Digest>("/digests/refresh", { scope_kind: subject.kind === "me" ? "global" : subject.kind === "soul" ? "character" : "agent", scope_id: subject.digest, use_llm: true, force: true }));
+    if (d) { toast("概括更新了"); await reload(); }
+  };
+  return <details className="mem-digest"><summary><span>概括</span>{asYou(digest.summary)}</summary>
+    <div>{digest.highlights.length > 0 && <p>{asYou(digest.highlights.join("、"))}</p>}
+      <button type="button" className="text-link" disabled={act.busy} onClick={() => void again()}><RefreshCw className={act.busy ? "animate-spin" : undefined}/>重新概括</button>
+      <small>{act.error ?? "每次说话都会带上这段概括"}</small></div></details>;
+}
+
+type Pickable = { picked: string[]; pick: (m: Memory, on: boolean) => void; place?: boolean };
+function Lines({ title, hint, rows, picked, pick, place }: Pickable & { title?: string; hint?: string; rows: Memory[] }) {
+  const [limit, setLimit] = useState(80);
+  return <section className="mem-lines" aria-label={title ?? "记忆"}>
+    {title && <h3>{title}<small>{rows.length}</small>{hint && <span>{hint}</span>}</h3>}
+    <ul>{rows.slice(0, limit).map(m => <MemoryRow key={m.id} m={m} place={place} picked={picked.includes(m.id)} pick={pick} selecting={picked.length > 0}/>)}</ul>
+    {rows.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 80)}>再看 {Math.min(80, rows.length - limit)} 条，还有 {rows.length - limit} 条</Button>}
+  </section>;
+}
+
+/* The same rows by the month they happened in. */
+function Months({ list, ...rest }: Pickable & { list: Memory[] }) {
+  const months = useMemo(() => {
+    const by = new Map<string, Memory[]>();
+    for (const m of [...list].sort((a, b) => +memWhen(b) - +memWhen(a))) {
+      const d = memWhen(m), key = d.getFullYear() + " 年 " + (d.getMonth() + 1) + " 月";
+      by.set(key, [...(by.get(key) ?? []), m]);
+    }
+    return [...by];
+  }, [list]);
+  const [shown, show] = useState(6);
+  return <>{months.slice(0, shown).map(([title, rows]) => <Lines key={title} title={title} rows={rows} {...rest}/>)}
+    {months.length > shown && <Button size="sm" variant="ghost" onClick={() => show(shown + 12)}>更早的 {months.length - shown} 个月</Button>}</>;
+}
+
+/* What can be done with everything that is picked. */
+function Picked({ rows, all, clear, pickAll, swap, save }: { rows: Memory[]; all: Memory[]; clear: () => void; pickAll: () => void; swap: () => void; save: (as: "md" | "json") => void }) {
+  const { namespaces } = useApp();
+  const edit = useMemoryEdit();
+  const [busy, setBusy] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const places = placesFor(rows, namespaces), guess = rows.some(isGuess), locked = rows.every(m => m.locked), pinned = rows.every(m => m.pinned);
+  const run = async (what: () => Promise<unknown>) => { setBusy(true); const done = await what(); setBusy(false); if (done) { setMerging(false); clear(); } };
+  const alone = rows.length < 2 ? "选两条以上" : new Set(rows.map(m => m.namespace_id + m.realm)).size > 1 ? "要在同一个地方" : guess ? "先确认属实" : rows.some(m => m.temporal === "expired") ? "有已过期的" : "";
+  return <div className="mem-picked" role="region" aria-label="选中的记忆">
+    {merging && <MergeDialog rows={rows} busy={busy} cancel={() => setMerging(false)} accept={text => void run(() => edit.act("merge", rows, "", text))}/>}
+    <strong>选了 {rows.length} 条</strong>
+    {rows.length < Math.min(all.length, MOST) && <Button size="sm" variant="ghost" onClick={pickAll}>全选</Button>}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={busy || !places.length}>挪到<ChevronDown/></Button></DropdownMenuTrigger>
+      <DropdownMenuContent className="mem-menu">{places.map(n => <DropdownMenuItem key={n.id} onSelect={() => void run(() => edit.move(rows, n))}>{placeName(n)}</DropdownMenuItem>)}</DropdownMenuContent>
+    </DropdownMenu>
+    <Button size="sm" variant="ghost" disabled={busy || !!alone} title={alone || undefined} onClick={() => setMerging(true)}>合并</Button>
+    <Button size="sm" variant="ghost" disabled={busy} onClick={swap}>替换文字</Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={busy}>更多<ChevronDown/></Button></DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {guess && <DropdownMenuItem onSelect={() => void run(() => edit.changeAll(rows, () => ({ epistemic: "user_confirmed" }), "都确认属实了"))}>都属实</DropdownMenuItem>}
+        <DropdownMenuItem disabled={guess && !pinned} onSelect={() => void run(() => edit.act(pinned ? "unpin" : "pin", rows, pinned ? "不再铭刻" : "铭刻了 " + rows.length + " 条"))}>{pinned ? "取消铭刻" : guess ? "铭刻（先确认属实）" : "铭刻，永不淡忘"}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void run(() => edit.act(locked ? "unlock" : "lock", rows, locked ? "解锁了" : "锁定了，自动整理不会改动"))}><Lock/>{locked ? "解锁" : "锁定，不让自动整理改"}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void run(() => edit.changeAll(rows, () => ({ temporal: "expired" }), "标为已过期，不会再想起"))}>已经过期了</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => save("md")}>导出成文档</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => save("json")}>导出成数据（JSON）</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void run(() => edit.act("trash", rows, ""))}>移除</Button>
+    <button type="button" className="quiet-icon" aria-label="取消选择" title="取消选择" onClick={clear}><X/></button>
+  </div>;
+}
+
+/* A whole list at once, typed or from a file. What was read is shown before anything is kept. */
+function ManyDialog({ subject, close }: { subject: Subject; close: () => void }) {
+  const { namespaces, currentSoul, overview } = useApp();
+  const edit = useMemoryEdit();
+  const places = namespaces.filter(n => ["global", "character", "character_self", "project"].includes(n.kind));
+  const [to, setTo] = useState(() => subject.spaces[0]?.id ?? currentSoul?.character_namespace_id ?? overview.global_namespace_id);
+  const [text, setText] = useState("");
+  const [done, setDone] = useState<number>();
+  const act = useAction();
+  const notes = useMemo(() => readNotes(text), [text]), now = notes.slice(0, 500);
+  const read = async (file?: File) => {
+    if (!file) return;
+    if (file.size > 2_000_000) { act.setError("文件太大了，请分成 2 MB 以内的几份"); return; }
+    const next = await file.text(); setText(t => (t.trim() && !/^[[{]/.test(next.trim()) ? t.trimEnd() + "\n" : "") + next);
+  };
+  const save = async () => {
+    const own = places.find(n => n.id === to)?.kind === "character_self";
+    const left = await act.run(() => edit.addMany(to, now, own, setDone));
+    setDone(undefined);
+    if (left) close();
+  };
+  return <Dialog open onOpenChange={o => { if (!o && !act.busy) close(); }}>
+    <DialogContent className="mem-swap sm:max-w-[620px]">
+      <DialogTitle>一次加很多条</DialogTitle>
+      <DialogDescription>一行就是一条。可以直接粘贴，也可以选一个文本、Markdown 或从这里导出的 JSON 文件。</DialogDescription>
+      <form onSubmit={e => { e.preventDefault(); void save(); }}>
+        <textarea autoFocus aria-label="每行一条" className="scroll-thin" rows={9} value={text} placeholder={"喜欢先看例子再听道理\n每个月最后一个周日去河边走一圈"} onChange={e => setText(e.target.value)}
+          onDragOver={e => e.preventDefault()} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); void read(e.dataTransfer.files[0]); } }}/>
+        <label><span>记到</span><select value={to} onChange={e => setTo(e.target.value)}>{places.map(n => <option key={n.id} value={n.id}>{placeName(n)}</option>)}</select></label>
+        <ErrorNote error={act.error}/>
+        <footer><label className="text-link">选文件<input type="file" className="sr-only" accept=".txt,.md,.json,text/plain" onChange={e => { void read(e.target.files?.[0]); e.target.value = ""; }}/></label>
+          <small>{notes.length > 500 ? "认出 " + notes.length + " 条，一次先记 500 条" : notes.length ? "认出 " + notes.length + " 条" : ""}</small>
+          <Button type="button" variant="ghost" disabled={act.busy} onClick={close}>取消</Button>
+          <Button type="submit" disabled={act.busy || !now.length}>{done !== undefined ? "记下了 " + done + " / " + now.length : now.length ? "记下 " + now.length + " 条" : "记下"}</Button></footer>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
+/* Find and replace. Every line that would change is shown first. */
+function SwapDialog({ rows, close }: { rows: Memory[]; close: () => void }) {
+  const edit = useMemoryEdit();
+  const [find, setFind] = useState("");
+  const [put, setPut] = useState("");
+  const [busy, setBusy] = useState(false);
+  const plan = useMemo(() => planSwap(rows, find, put), [rows, find, put]), now = plan.slice(0, MOST);
+  const apply = async () => {
+    setBusy(true);
+    const next = new Map(now.map(s => [s.memory.id, s.next]));
+    if (await edit.changeAll(now.map(s => s.memory), m => ({ content: next.get(m.id) }), "替换了 " + now.length + " 条")) close();
+    setBusy(false);
+  };
+  return <Dialog open onOpenChange={o => { if (!o && !busy) close(); }}>
+    <DialogContent className="mem-swap sm:max-w-[620px]">
+      <DialogTitle>查找并替换</DialogTitle>
+      <DialogDescription>在这 {rows.length} 条里换字，比如改掉一个写错的名字。换之前先看清楚，换完也能撤销。</DialogDescription>
+      <form onSubmit={e => { e.preventDefault(); if (now.length) void apply(); }}>
+        <label><span>把</span><Input autoFocus value={find} maxLength={200} onChange={e => setFind(e.target.value)}/></label>
+        <label><span>换成</span><Input value={put} maxLength={200} placeholder="留空就是删掉这几个字" onChange={e => setPut(e.target.value)}/></label>
+        {find && !plan.length && <p className="mem-hint">没有哪条里有这几个字。</p>}
+        {now.length > 0 && <ul className="scroll-thin">{now.slice(0, 60).map(({ memory: m }) => <li key={m.id}>{m.content.split(find).map((part, i) => <span key={i}>{i > 0 && <><del>{find}</del>{put && <ins>{put}</ins>}</>}{part}</span>)}</li>)}
+          {now.length > 60 && <li>还有 {now.length - 60} 条</li>}</ul>}
+        <footer>{plan.length > MOST && <small>一次换 {MOST} 条，剩下的再点一次</small>}<Button type="button" variant="ghost" disabled={busy} onClick={close}>取消</Button>
+          <Button type="submit" disabled={busy || !now.length}>{now.length ? "换掉 " + now.length + " 条" : "换掉"}</Button></footer>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }

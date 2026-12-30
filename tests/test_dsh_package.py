@@ -20,6 +20,8 @@ FILES = {
     "index.js",
     "client.js",
     "bridge.js",
+    "nearby.js",
+    "phone.js",
     "icon.png",
     "locale/en.json",
     "locale/zh.json",
@@ -38,8 +40,8 @@ def test_owner_gets_a_deterministic_offline_plugin_and_no_private_files(tmp_path
         response = c.get(path)
         assert response.status_code == 200
         meta = response.json()
-        assert meta["filename"] == "dsh-anima-memory-1.3.0.tgz"
-        assert not meta["local_path"]
+        assert meta["filename"] == "dsh-anima-memory-1.4.0.tgz"
+        assert not meta["local_path"] and not meta["url"]
         artifact = c.get(path + "/download").raise_for_status()
         assert c.get(path + "/download").content == artifact.content
         assert meta["filename"] in artifact.headers["Content-Disposition"]

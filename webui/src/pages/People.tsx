@@ -93,6 +93,7 @@ function Person({ soul, person, details, changed }: { soul: SoulProfile; person:
   const [name, rename] = useState<string>();
   const [clearing, clear] = useState(false);
   const [working, work] = useState(false);
+  const [how, treat] = useState<string>();
   useEffect(() => { void run(() => api.get<CircleCard>(path)).then(c => { if (c) setCard(c); }); }, [run, path]);
   if (!card) return act.error ? <ErrorNote error={act.error}/> : <Loading/>;
   const model = card.model;
@@ -102,8 +103,8 @@ function Person({ soul, person, details, changed }: { soul: SoulProfile; person:
     if (next) { setCard(next); void changed(); }
     return next;
   };
-  const save = (change: { weight?: Weight | null; intro?: string; listen?: boolean }) => take(() => api.put<CircleCard>(path, {
-    revision: card.revision, weight: card.chosen ? card.weight : null, intro: card.intro, listen: card.listen && !card.stale, model: model?.key ?? "", ...change }));
+  const save = (change: { weight?: Weight | null; intro?: string; how?: string; listen?: boolean }) => take(() => api.put<CircleCard>(path, {
+    revision: card.revision, weight: card.chosen ? card.weight : null, intro: card.intro, how: card.how, listen: card.listen && !card.stale, model: model?.key ?? "", ...change }));
   async function listen() {
     work(true);
     const next = await take(() => api.post<CircleCard>(path + "/listen", { model: model?.key }));
@@ -133,6 +134,12 @@ function Person({ soul, person, details, changed }: { soul: SoulProfile; person:
         <strong>{w.label}</strong><small>{w.line}</small></button>)}</div>
     <p className="weight-note">{card.chosen ? <>这是你定的。<button type="button" className="text-link" disabled={act.busy} onClick={() => void save({ weight: null })}>改回自动</button></>
       : "按聊过的天数自动算。「重要的人」只由你来定。"}</p>
+
+    <form className="person-intro" onSubmit={e => { e.preventDefault(); if (how !== undefined) void save({ how: how.trim() }).then(ok => { if (ok) treat(undefined); }); }}>
+      <label htmlFor="person-how">怎么和 TA 相处<small>自己写一句，会代替上面选的那种方式。只在和{person.name}私聊时用。</small></label>
+      <div className="inline-form"><Input id="person-how" maxLength={80} value={how ?? card.how} placeholder="例如，别提考研，多聊猫" onChange={e => treat(e.target.value)}/>
+        {how !== undefined && how.trim() !== card.how && <Button disabled={act.busy}><Check/>保存</Button>}</div>
+    </form>
 
     <form className="person-intro" onSubmit={e => { e.preventDefault(); if (intro !== undefined) void save({ intro: intro.trim() }).then(ok => { if (ok) introduce(undefined); }); }}>
       <label htmlFor="person-intro">和你说起时<small>你和{soul.name}聊到这个人，{soul.name}只知道这一句，不会转述对方私下说过的话。</small></label>

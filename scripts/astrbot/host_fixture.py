@@ -70,10 +70,12 @@ async def run(root: Path, payload: dict) -> dict:
     def plugin():
         current = context.get_registered_star(NAME)
         assert current and current.activated and current.star_cls and current.config is not None
-        assert len(current.star_handler_full_names) == 2
+        assert len(current.star_handler_full_names) == 5
         return current
 
-    assert not plugin().star_cls.client
+    # Ready to be paired from its page, with nothing connected yet.
+    assert plugin().star_cls.client and not plugin().star_cls.links
+    assert plugin().star_cls._carrier
     rows = "\n".join(f"anima1 {payload['url']} {c}" for c in payload["codes"])
     plugin().config.save_config({"connections": rows})
     for _ in range(10):
@@ -86,6 +88,9 @@ async def run(root: Path, payload: dict) -> dict:
         assert instance.client and len(instance.links) == 2
         assert {x.adapter for x in instance.links} == {"demo-qq", "demo-wx"}
         assert all(len(x.accounts) == 2 for x in instance.links)
+        # The page talks to the plugin that is running now, never to one that was reloaded away.
+        routes = [r for r in context.registered_web_apis if r[0].startswith(f"/{NAME}/")]
+        assert len(routes) == 7 and all(r[1].__self__ is instance for r in routes)
 
     async def turn(
         mid,
@@ -201,7 +206,8 @@ async def run(root: Path, payload: dict) -> dict:
         "version": astrbot.__version__,
         "recovered_transports": 2,
         "reloads": 10,
-        "handlers": 2,
+        "handlers": 5,
+        "page_routes": 7,
         "adapters": 2,
         "revoked": 2,
     }

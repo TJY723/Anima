@@ -85,6 +85,31 @@ export async function sayAloud(soul: string, page: SpeechPage, line: Line, trial
     if (mine === run) hush();
   }
 }
+/* One recording that is already finished, through the same mouth. */
+export async function playSound(key: string, fetchIt: (signal: AbortSignal) => Promise<Blob>): Promise<string | undefined> {
+  hush();
+  const mine = run, stop = halt = new AbortController();
+  set({ key, phase: "loading" });
+  let url = "";
+  try {
+    const sound = await fetchIt(stop.signal);
+    if (mine !== run) return;
+    url = URL.createObjectURL(sound);
+    await new Promise<void>((done, fail) => {
+      release = done;
+      player.onended = () => done();
+      player.onerror = () => { if (mine === run) fail(new Error("这段声音放不出来，请换一个声音试试")); };
+      player.src = url;
+      player.play().then(() => { if (mine === run) set({ key, phase: "playing" }); }, e => { if (mine === run) fail(new Error((e as Error).name === "NotAllowedError" ? BLOCKED : "这段声音放不出来，请换一个声音试试")); });
+    });
+  } catch (e) {
+    if (mine === run) return (e as Error).message;
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    if (mine === run) hush();
+  }
+}
+export const useSpeaking = () => useSyncExternalStore(listen, () => now);
 const BLOCKED = "浏览器拦住了声音，点一下「听」就能放";
 
 /* The computer's voices arrive a moment after the page does. */

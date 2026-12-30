@@ -8,17 +8,23 @@ import { api, type Audience, type ModelsConfig, type SimulateResult, type SoulPr
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, mergeTurns, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, type Held, type SavedPage, type Turn } from "../../lib/talk";
+import { among, greetingAt, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, type Held, type SavedPage, type Turn } from "../../lib/talk";
 import { zone } from "../../lib/time";
+import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
 import { moodNow, Presence, useFeelings } from "./Presence";
 import { PLACES, Receipt } from "./Receipt";
 import { joined } from "../../lib/speech";
+import { Remember } from "../Remember";
 import { Listen } from "../Listen";
+import { KeptReminders } from "../Reminders";
+import { SentSticker } from "../Stickers";
 import { hush, useSpeech } from "../voice";
 import { canRecord, MicButton, MicHint, Recording } from "./Mic";
 import { pictureForChat } from "../../lib/avatar";
 import { imagesIn, MOST, ownWords, type Drawn, type Shot } from "../../lib/pictures";
+import { CHANGED, RANG } from "../../lib/reminders";
+import type { Sent } from "../../lib/stickers";
 import { fetchPicture, pasted, pastedUrl, rename, useDrawing } from "./album";
 import { AddPicture, Shots, Sketching, Tray } from "./Pictures";
 import { add, begin, end, finish, tellingOf, TellingWords } from "./Telling";
@@ -41,7 +47,7 @@ function Glimpse({ turn }: { turn: Turn }) {
   const advice = adviceForTurn(turn.result?.compiled_context.sections ?? []);
   return <div className="glimpse">
     <p className="glimpse-lead">{items.length ? "听到这句话，TA 会想起：" : "听到这句话，TA 没有想起以前的事。"}</p>
-    {items.slice(0, 5).map(m => <p key={m.id}>{m.content}</p>)}
+    {items.slice(0, 5).map(m => <p key={m.id}>{asYou(m.content)}</p>)}
     {advice.length > 0 && <p className="glimpse-lead">会这样接：{advice.map(a => /[。！？]$/.test(a) ? a : a + "。").join("")}</p>}
   </div>;
 }
@@ -59,6 +65,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const { feelings, ask } = useFeelings(soul);
   const speech = useSpeech(soul);
   const [recording, record] = useState(false);
+  const [keeping, keep] = useState(false);
   const art = useDrawing(soul);
   const [blind, setBlind] = useState(false);
   const slot = useFrameSlot();
@@ -92,8 +99,16 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => {
       if (active) change(r => ({ read: true, turns: mergeTurns(turnsOf(page.lines), r.turns), more: r.read ? r.more : page.more }));
     }).catch(e => { if (active) { change({ read: true }); setProblem((e as Error).message); } });
-    return () => { active = false; };
-  }, [alone, url, change]);
+    // A reminder that is due is said in this conversation, also while it is open.
+    const rang = (e: Event) => {
+      if (!(e as CustomEvent<string[]>).detail.includes(soul.id)) return;
+      void api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => {
+        if (active) change(r => ({ turns: mergeTurns(turnsOf(page.lines), r.turns) }));
+      }).catch(() => undefined);
+    };
+    addEventListener(RANG, rang);
+    return () => { active = false; removeEventListener(RANG, rang); };
+  }, [alone, url, change, soul.id]);
 
   /* Stay at the newest words, unless someone scrolled up to read older ones. */
   const scroller = () => box.current?.closest("main");
@@ -109,6 +124,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     else if (follow.current) main.scrollTop = main.scrollHeight;
     held.current = { first, height: main.scrollHeight };
   }, [first, last?.key, last?.state, last?.mood, last?.drawing, turns.length, room.read, feelings?.mood, room.note, audience, tray.length]);
+  const felt = feelings?.felt;
+  useEffect(() => {
+    if (felt && last?.was) change(r => ({ turns: r.turns.map((t, i) => i === r.turns.length - 1 ? moodRead(t, felt) : t) }));
+  }, [felt?.id, last?.was]);
   useEffect(() => {
     const main = scroller();
     if (!main) return;
@@ -159,7 +178,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         }
       }
       if (run.dropped) return;
-      const before = feelings?.mood;
+      const before = feelings?.mood, was = before ? { mood: before, felt: feelings?.felt?.id } : undefined;
       let unseen = turn.unseen ?? [];
       if (turn.held?.length) {
         const stored = await Promise.all(turn.held.map(h => api.sendBytes<{ id: string }>(url + "/pictures", h.blob)));
@@ -175,14 +194,17 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       if (run.dropped) return;
       if (look) { put({ state: "look", result: r }); return; }
       const kept = { result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined,
-        said: r.said, unseen: undefined, ...(unseen.length && { shots: r.pictures }) };
+        said: r.said, unseen: undefined, reminders: r.reminders, ...(unseen.length && { shots: r.pictures }) };
+      // Whoever watches the clock should know about it, also when words took some away or moved them.
+      if (turn.saved && alone) dispatchEvent(new Event(CHANGED));
       if (r.generated_by !== "llm") { put({ ...kept, state: "failed", problem: problemOf(r) }); return; }
       aloud(turn.key, r.reply, r.saved?.answer);
       put({ speaking: true });
       await finish(run, r.reply);
       if (run.dropped) return;
-      put({ ...kept, state: "done", speaking: undefined, reply: r.reply });
+      put({ ...kept, state: "done", speaking: undefined, reply: r.reply, was });
       if (r.draw) void paint(turn.key);
+      if (r.sticker) void react(turn.key);
       if (!turn.saved) return;
       void reload();
       const next = await ask();
@@ -193,6 +215,14 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     } finally { end(turn.key, run); }
   }
 
+  /* Most answers stay without one. When none comes, nothing is said about it. */
+  async function react(key: string) {
+    const turn = now().turns.find(t => t.key === key);
+    if (!turn?.reply) return;
+    const r = await api.post<{ sticker: Sent | null }>(url + "/stickers/pick", { said: turn.said ?? "", reply: turn.reply.slice(0, 8192), event_id: turn.answer ?? "" }).catch(() => undefined);
+    // Another answer may have taken its place meanwhile.
+    if (r?.sticker && now().turns.find(t => t.key === key)?.reply === turn.reply) edit(key, { sticker: r.sticker });
+  }
   /* The picture follows the words, so nobody waits for it before reading on. */
   async function paint(key: string) {
     const turn = now().turns.find(t => t.key === key);
@@ -237,7 +267,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     if (busy || !turn.said) return;
     setProblem(""); hush(); follow.current = true; fresh.current.add(turn.key);
     const run = begin(turn.key, turn);
-    edit(turn.key, { state: "waiting", reply: undefined, drawn: undefined, drawing: undefined });
+    edit(turn.key, { state: "waiting", reply: undefined, drawn: undefined, drawing: undefined, sticker: undefined });
     try {
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: turn.said, audience, mode, use_llm: true, commit_turn: turn.saved, again: true, turn: turn.key, tz: zone(),
@@ -251,6 +281,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       if (run.dropped) return;
       edit(turn.key, { state: "done", speaking: undefined, reply: r.reply, result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined });
       if (r.draw) void paint(turn.key);
+      if (r.sticker) void react(turn.key);
     } catch (e) {
       if (run.dropped) return;
       edit(turn.key, { ...turn, speaking: undefined });
@@ -264,7 +295,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       const back = await takeBack(turn);
       if (ids.length) await api.post(url + "/conversation/withdraw", { event_ids: ids });
       edit(turn.key, null); change({ tray: back }); fill(ownWords(turn.said, turn.shots));
-      if (ids.length) { void ask(); void reload(); }
+      if (ids.length) { void ask(); void reload(); dispatchEvent(new Event(CHANGED)); }
     } catch (e) { setProblem((e as Error).message); }
   }
   function stop() {
@@ -296,11 +327,16 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       const list = now().turns, at = list.findIndex(t => t.key === turn.key);
       edit(turn.key, null);
       open(list[at - 1]?.key ?? list[at + 1]?.key ?? true);
-      void ask(); void reload();
+      void ask(); void reload(); dispatchEvent(new Event(CHANGED));
       return undefined;
     } catch (e) { return (e as Error).message; }
   }
-  const drop = (turn: Turn) => void (turn.mine ? withdraw(turn).then(p => { open(undefined); if (p) setProblem(p); }) : Promise.resolve(edit(turn.key, null)));
+  /* A reminder may have been kept although no answer came. Giving the words up gives it up as well. */
+  const drop = (turn: Turn) => {
+    if (turn.mine) return void withdraw(turn).then(p => { open(undefined); if (p) setProblem(p); });
+    edit(turn.key, null);
+    if (turn.saved && alone) void api.post(url + "/conversation/stop", { turn: turn.key, again: false }).then(() => dispatchEvent(new Event(CHANGED)), () => undefined);
+  };
   const fill = (words: string) => { change({ draft: words }); field.current?.focus(); };
 
   const opening = typeof soul.persona?.first_mes === "string" ? soul.persona.first_mes.trim() : "";
@@ -321,7 +357,9 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       </div>}
       {turns.map((t, i) => {
         const before = turns[i - 1], pause = pauseBefore(t, before);
-        const items = t.state === "done" ? recalledIn(t) : [];
+        // Asked about something TA does not know: what came along by chance is not what was remembered.
+        const missing = t.state === "done" && alone && t.result?.asked === "none";
+        const items = t.state === "done" && !missing ? recalledIn(t) : [];
         return <article key={t.key} data-state={t.state} data-new={fresh.current.has(t.key) || undefined}>
           {pause && <time dateTime={t.at}>{pause}</time>}
           {alone && t.state !== "look" && (t.saved ? before && !before.saved && before.state !== "look" : !before || before.saved || before.state === "look") &&
@@ -329,6 +367,8 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
           {!!t.shots?.length && <Shots soul={soul.id} shots={t.shots} by="me"/>}
           {ownWords(t.said, t.shots) && <Words who="me" text={ownWords(t.said, t.shots)}/>}
           {t.state === "waiting" && tellingOf(t.key) ? <TellingWords of={tellingOf(t.key)!}/> : t.reply && <Words who="ta" text={t.reply}/>}
+          {t.sticker && t.reply && <SentSticker soul={soul.id} sent={t.sticker} changed={gone => { if (gone) edit(t.key, { sticker: null }); }}/>}
+          {!!t.reminders?.length && t.state !== "waiting" && <KeptReminders soul={soul.id} items={t.reminders} changed={reminders => edit(t.key, { reminders })}/>}
           {!!t.drawn?.length && <Shots soul={soul.id} shots={t.drawn} by="ta" remove={s => erase(t, s)}/>}
           {t.drawing === "busy" ? <Sketching name={soul.name}/> : t.drawing && <div className="chat-failed" role="alert">
             <p>没画出来。{t.drawing}{!/[。！？]$/.test(t.drawing) && "。"}</p>
@@ -341,17 +381,18 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             <button type="button" className="text-link" disabled={busy || look} onClick={() => void send(t.said ?? "", t)}>再试一次</button>
             <button type="button" className="text-link" disabled={busy} onClick={() => drop(t)}>不说这句了</button>
           </div>}
-          {(items.length > 0 || t.mood || t.reply && t !== last && speech.can) && <footer>
+          {(items.length > 0 || missing || t.mood || t.reply && t !== last && speech.can) && <footer>
             {t.reply && t !== last && <Listen speech={speech} label={false} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>}
-            {items.length > 0 && <button type="button" onClick={() => open(t.key)}>{recalledWords(items)}</button>}
+            {items.length > 0 && <button type="button" onClick={() => open(t.key)}>{asYou(recalledWords(items))}</button>}
+            {missing && <button type="button" onClick={() => keep(true)}>TA 的记忆里没有这件事，记下来</button>}
             {t.mood && <button type="button" onClick={() => go("me/" + soul.id)}>心情从{moodLabel(t.mood.from)}变成了{moodLabel(t.mood.to)}</button>}
           </footer>}
           {t === last && t.state === "done" && t.reply && !busy && t.drawing !== "busy" && <div className="turn-tools">
-            <Listen speech={speech} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>
-            {t.said && voice && !look && <button type="button" onClick={() => void retell(t)}><RefreshCw/>换个说法</button>}
-            {art.page?.ready && alone && !look && !t.drawing && <button type="button" disabled={!art.page.left} title={art.page.left ? "把这一刻画成一张图，今天还能画 " + art.page.left + " 张" : "今天画满了"} onClick={() => void paint(t.key)}><Brush/>{t.drawn?.length ? "再画一张" : "画出来"}</button>}
-            {t.said && <button type="button" title="收回这句和 TA 的回答，改好再发" onClick={() => void reword(t)}><PencilLine/>改一改再说</button>}
-            <button type="button" onClick={() => copy(t.reply!)}><Copy/>复制</button>
+            <Listen speech={speech} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem} label={false}/>
+            {t.said && voice && !look && <button type="button" title="换个说法" onClick={() => void retell(t)}><RefreshCw/><span className="sr-only">换个说法</span></button>}
+            {art.page?.ready && alone && !look && !t.drawing && <button type="button" disabled={!art.page.left} title={art.page.left ? "把这一刻画成一张图，今天还能画 " + art.page.left + " 张" : "今天画满了"} onClick={() => void paint(t.key)}><Brush/><span className="sr-only">{t.drawn?.length ? "再画一张" : "画出来"}</span></button>}
+            {t.said && <button type="button" title="改一改再说：收回这句和 TA 的回答，改好再发" onClick={() => void reword(t)}><PencilLine/><span className="sr-only">改一改再说</span></button>}
+            <button type="button" title="复制" onClick={() => copy(t.reply!)}><Copy/><span className="sr-only">复制</span></button>
           </div>}
         </article>;
       })}
@@ -416,6 +457,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         </DropdownMenu>}
       </div>
     </form>
+    {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => {}}/>}
     {receipt && <Receipt soul={soul} turns={unread} chosen={receipt === true ? undefined : receipt} choose={open} close={() => open(undefined)}
       audience={audience} setAudience={a => { setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}/>}
   </div>;

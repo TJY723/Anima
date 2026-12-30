@@ -24,6 +24,8 @@ INPUTS = (
     "adapters/dsh/locale/zh.json",
     "adapters/dsh/package.json",
     "adapters/dsh/index.js",
+    "adapters/dsh/nearby.js",
+    "adapters/dsh/phone.js",
     "adapters/dsh/bridge.js",
     "adapters/dsh/client.js",
     "adapters/dsh/cordis.patch.yml",

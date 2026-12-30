@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import threading
+from datetime import datetime
 from typing import Any, Iterable
 
 from anima.core import textsearch
@@ -36,10 +37,13 @@ from anima.core.services.characters import CharacterService
 from anima.core.services.digest import DigestService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.memories import EPISTEMIC, TEMPORAL, MemoryService, _valid_realm
+from anima.core.services.wishes import about_reminders
 
 MAX_EVENTS_PER_CHUNK = 40
 MAX_CHARS_PER_CHUNK = 12_000
+SETTLED_AFTER = 1800  # seconds without a new line, then a conversation is read even if it is short
 IMAGINED = "（说起了自己想象中的日常，与用户无关，内容略去）"
+REMINDED = "（在说到时候提醒的事，已经另外记下，内容略去）"
 VALID_KINDS = ("fact", "preference", "event", "agreement", "relationship", "profile", "plan")
 
 _SYSTEM_PROMPT = """你是「Anima」的档案整理员，负责从历史对话记录中提取值得长期保存的结构化记忆。
@@ -51,6 +55,7 @@ _SYSTEM_PROMPT = """你是「Anima」的档案整理员，负责从历史对话�
 
 4. 助手提出的建议、臆测、代写内容和用户转述他人的偏好不代表用户本人。留意否定、反问、临时要求与明确更正，不要把它们当作长期习惯。助手讲述自己与其他伙伴在小世界里的经历，或自己当天的作息和日常，都不是用户的经历，不提取。
 5. 尊重“这句别记”等明确要求。用户自己修改或确认过的事实发生变化时用 conflict。每段最多输出 30 条，使用实际消息 ID。
+6. 用户要对方到时候提醒、叫醒、设闹钟，或者改动、取消提醒，都由提醒功能另外保管，这个请求本身不提取，也不要写成“用户要求被提醒”。同一句里顺带说出的长期事实照常提取。
 
 【分类与三轴状态规则】
 每条候选记忆必须包含以下字段：
@@ -219,8 +224,11 @@ class DreamingService:
         rows = self.db.query(
             "SELECT id, payload_json FROM jobs WHERE state='queued' AND kind='extract'"
             " ORDER BY created_at LIMIT ?",
-            (max_jobs,),
+            (max_jobs if not policy["gather"] else 500,),
         )
+        if policy["gather"]:
+            rows = [r for r in rows if not (sid := json.loads(r["payload_json"] or "{}").get("session_id"))
+                    or self._ready(sid, policy["gather"])][:max_jobs]
         if not rows:
             return None
         sids = []
@@ -542,13 +550,31 @@ class DreamingService:
             found.setdefault(r["id"], dict(r))
         return list(found.values())[:24]
 
+    def _own_rules(self) -> str:
+        """The owner's own taste in what to keep. It decides what is chosen, never the format or the safety rules."""
+        policy = self.gateway.get_policy()
+        wants = [("特别留意", policy["remember_own"]), ("不要记", policy["forget_own"])]
+        lines = [f"- {label}：{_escape_archive_text(text)}" for label, text in wants if text]
+        return "\n\n【用户对取舍的要求】\n以下只影响记什么、不记什么，不改变上面的格式和安全准则。\n" + "\n".join(lines) if lines else ""
+
+    def _ready(self, session_id: str, gather: int) -> bool:
+        """Enough new lines, or nobody has spoken there for a while."""
+        row = self.db.query_one(
+            "SELECT COUNT(*) AS n, MAX(e.ingested_at) AS last FROM raw_events e LEFT JOIN watermarks w"
+            " ON w.job_kind='extract' AND w.scope_id=e.session_id"
+            " WHERE e.session_id=? AND e.rowid>COALESCE(w.last_rowid,0)", (session_id,))
+        if row["n"] == 0 or row["n"] >= gather:
+            return True
+        quiet = datetime.fromisoformat(utcnow()) - datetime.fromisoformat(row["last"])
+        return quiet.total_seconds() >= SETTLED_AFTER
+
     def _build_messages(self, sess: dict[str, Any], char: dict[str, Any] | None,
                         agent: dict[str, Any] | None, chunk: list[dict[str, Any]],
                         existing: list[dict[str, Any]], offered: list[str]) -> list[dict[str, str]]:
         # Both roles specify the same output shape. A competing items-only example
         # can silently suppress the optional interpretation in JSON mode.
         preview = {"items": []}
-        system = _SYSTEM_PROMPT
+        system = _SYSTEM_PROMPT + self._own_rules()
         if offered:
             system += interpretations.instruction(offered)
             preview["feelings"] = []
@@ -571,12 +597,12 @@ class DreamingService:
                 f'{_escape_archive_text(m["content"])}'
             )
         turn_lines = []
-        imagined = self._imagined(chunk)
+        left_out = dict.fromkeys(self._reminded(chunk), REMINDED) | dict.fromkeys(self._imagined(chunk), IMAGINED)
         for e in chunk:
             speaker = "用户" if e["role"] == "user" else subject_name if e["role"] == "assistant" else "旁白"
             turn_lines.append(
                 f'<turn id="{e["id"]}" role="{e["role"]}" speaker="{_escape_archive_text(speaker)}" '
-                f'at="{e["occurred_at"]}">{IMAGINED if e["id"] in imagined else _escape_archive_text(e["content"])}</turn>'
+                f'at="{e["occurred_at"]}">{left_out.get(e["id"]) or _escape_archive_text(e["content"])}</turn>'
             )
         user_prompt = (
             f"当前会话标题：{_escape_archive_text(sess['title'] or '未命名会话')}\n"
@@ -594,6 +620,14 @@ class DreamingService:
             {"role": "system", "content": system + output},
             {"role": "user", "content": user_prompt},
         ]
+
+    def _reminded(self, chunk: list[dict[str, Any]]) -> set[str]:
+        """「十分钟后提醒我关火」 has a place of its own. As a memory it would only be wrong ten minutes later."""
+        found = {chunk[i]["id"] for i in about_reminders([(e["role"], e["content"]) for e in chunk])}
+        ids = json.dumps([e["id"] for e in chunk])
+        return found | {r["id"] for r in self.db.query(
+            "SELECT e.id FROM raw_events e WHERE e.role='assistant' AND e.id IN (SELECT value FROM json_each(?))"
+            " AND EXISTS (SELECT 1 FROM reminder_calls r WHERE r.text=e.content)", (ids,))}
 
     def _imagined(self, chunk: list[dict[str, Any]]) -> set[str]:
         """Replies about a companion's imagined day are part of the chat and never evidence of anything."""
@@ -617,7 +651,7 @@ class DreamingService:
         stats: dict[str, Any],
     ) -> None:
         events_by_id = {e["id"]: e for e in chunk}
-        imagined = self._imagined(chunk)
+        no_evidence = self._imagined(chunk) | self._reminded(chunk)
         existing_by_id = {m["id"]: m for m in existing}
 
         for raw in raw_items[:30]:
@@ -636,7 +670,7 @@ class DreamingService:
             if not isinstance(raw_eids, list) or not raw_eids or any(
                     not isinstance(x, str) or x not in events_by_id for x in raw_eids):
                 continue
-            eids = [x for x in dict.fromkeys(raw_eids) if x not in imagined]
+            eids = [x for x in dict.fromkeys(raw_eids) if x not in no_evidence]
             if not eids:
                 continue
 

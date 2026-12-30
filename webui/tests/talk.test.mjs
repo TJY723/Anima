@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { among, leftOut, mergeTurns, newKey, pastOf, pauseBefore, problemOf, recalledIn, recalledWords, savedLines, turnsOf } from "../src/lib/talk.ts";
+import { among, leftOut, mergeTurns, moodRead, newKey, pastOf, pauseBefore, problemOf, recalledIn, recalledWords, savedLines, turnsOf } from "../src/lib/talk.ts";
 
 const line = (id, role, content, minute, turn = null, receipt = null) =>
   ({ id, role, content, occurred_at: new Date(2026, 11, 23, 20, minute).toISOString(), turn, receipt });
@@ -93,4 +93,12 @@ test("每一轮的编号符合服务端的要求且不重复", () => {
   const keys = new Set(Array.from({ length: 200 }, newKey));
   assert.equal(keys.size, 200);
   for (const key of keys) assert.match(key, /^[0-9A-Za-z_-]{8,64}$/);
+});
+
+test("the mood read from the whole exchange takes the place of the first guess", () => {
+  const turn = { key: "a", at: "", state: "done", saved: true, was: { mood: "嘴硬", felt: "m1" }, mood: { from: "嘴硬", to: "warm" } };
+  assert.deepEqual(moodRead(turn, { id: "m2", mood: "踏实" }).mood, { from: "嘴硬", to: "踏实" });
+  assert.equal(moodRead(turn, { id: "m2", mood: "嘴硬" }).mood, undefined);
+  assert.equal(moodRead(turn, { id: "m1", mood: "踏实" }), turn);
+  assert.equal(moodRead(turn, null), turn);
 });

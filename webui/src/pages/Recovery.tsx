@@ -9,10 +9,13 @@ import { api } from "../api";
 import { Callout, ErrorNote, useAction } from "../bits";
 import { fmtTime } from "../labels";
 import { useApp } from "../store";
+import type { AutoCopy } from "../lib/backups";
+import { daysAgo } from "../lib/time";
+import { AutoBackup } from "./AutoBackup";
 
 type Snapshot = { id: string; created_at: string; kind: "upgrade" | "restore" };
 type State = { state: "idle" | "complete" | "pending" | "failed"; auto_restart: boolean; points: Snapshot[]; updated_at?: string };
-type Plan = { preview_id: string; sha256: string; counts: Record<string, number>; current_counts: Record<string, number>; created_at: string; schema_version: number };
+type Plan = { preview_id: string; sha256: string; counts: Record<string, number>; current_counts: Record<string, number>; created_at: string; schema_version: number; own: boolean };
 
 const quantities = { memories: "记忆", events: "消息", documents: "文档", souls: "角色和应用", projects: "项目" };
 
@@ -33,14 +36,14 @@ export default function Recovery() {
     return () => { live = false; };
   }, [overview.remote_mode]);
 
-  async function preview(source: File | Snapshot) {
+  async function preview(source: File | Snapshot | AutoCopy) {
     if (source instanceof File && source.size > 512 * 1024 ** 2) {
       act.setError("浏览器恢复支持 512 MB 以内的 ZIP。大备份可用 anima restore 命令恢复至新目录。");
       return;
     }
     setInspecting(true);
     const result = await act.run(async () => {
-      const input = source instanceof File ? { upload_id: (await api.upload(source)).upload_id } : { point_id: source.id };
+      const input = source instanceof File ? { upload_id: (await api.upload(source)).upload_id } : "name" in source ? { auto_name: source.name } : { point_id: source.id };
       return api.post<Plan>("/archive/restore/preview", input);
     });
     setInspecting(false);
@@ -79,28 +82,31 @@ export default function Recovery() {
     <div>
       <h2><ShieldCheck />备份与恢复</h2>
       <p className="mt-2 text-[14px] leading-6 text-muted-foreground">
-        一个文件存下全部伙伴、记忆、对话、项目和资料。备份没有加密，请放在自己信任的位置。
+        一份备份是一个文件，存着全部伙伴、记忆、对话、项目和资料。它没有加密，模型的密钥不在里面。
       </p>
       <details className="mt-2 text-[13px] leading-6 text-muted-foreground">
         <summary className="cursor-pointer hover:text-primary">数据保存在这里</summary>
         <p className="mt-1 break-all font-mono">{overview.data_dir}</p>
       </details>
     </div>
-    {state?.state === "complete" && <Callout tone="blue" icon={<CheckCircle2 className="mt-0.5 size-4 text-primary" />}>
+    {state?.state === "complete" && daysAgo(state.updated_at!) < 3 && <Callout tone="blue" icon={<CheckCircle2 className="mt-0.5 size-4 text-primary" />}>
       <b>最近一次恢复已完成</b> · {fmtTime(state.updated_at!)}
-      <p className="mt-1 text-[13px] leading-5">恢复时已暂停模型整理、停用旧连接。请按需重新配置。</p>
+      <p className="mt-1 text-[13px] leading-5">连着的应用要重新连一次。从别处拿来的备份，还要重新填密钥、打开后台整理。</p>
       <button className="mt-1 text-primary hover:underline" onClick={() => go("vessels")}>管理应用连接 →</button>
     </Callout>}
     {pending && <Callout tone="blue">备份已校验。重启本地 Anima 服务后将切换记忆库，恢复前的数据会保留在本机。</Callout>}
     {state?.state === "failed" && <Callout tone="red">上次恢复未完成，原来的数据已保留。请核对备份和磁盘空间，再尝试恢复。</Callout>}
     {overview.remote_mode && <p className="text-xs text-muted-foreground">远程模式可下载备份。请按服务器指南在新的空数据卷中运行 restore-anima，核对后再切换。</p>}
+    <AutoBackup locked={act.busy || !state || pending} restore={overview.remote_mode ? undefined : copy => void preview(copy)}/>
+    <h3 className="mt-3 text-[15.5px] font-medium">自己保存一份</h3>
+    <p className="-mt-2 text-[13px] leading-6 text-muted-foreground">换电脑，或者想另外收好一份时用。</p>
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" type="button" disabled={act.busy} onClick={() => void download()}><Download />下载整库备份</Button>
+      <Button size="sm" type="button" variant="outline" disabled={act.busy} onClick={() => void download()}><Download />下载整库备份</Button>
       {!overview.remote_mode && <>
         <input type="file" hidden ref={fileRef} accept=".zip,application/zip" aria-label="选择 Anima 整库备份"
           onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void preview(file); }} />
         <Button type="button" size="sm" variant="outline" disabled={act.busy || !state || pending}
-          onClick={() => fileRef.current?.click()}><ArchiveRestore />从备份恢复</Button>
+          onClick={() => fileRef.current?.click()}><ArchiveRestore />从文件恢复</Button>
       </>}
     </div>
     {inspecting && <p className="animate-pulse text-[13px] text-primary" role="status">正在校验数据库、附件和文件摘要…</p>}
@@ -130,7 +136,7 @@ export default function Recovery() {
           {Object.entries(quantities).map(([key, name]) =>
             <div key={key} className="grid grid-cols-[1fr_auto_1rem_minmax(3rem,auto)] items-center gap-2 py-1.5 text-sm tabular-nums">
               <span>{name}</span>
-              <span className="text-right text-muted-foreground">{plan.current_counts[key].toLocaleString()}</span>
+              <span className="text-right text-muted-foreground">{plan.current_counts[key]?.toLocaleString() ?? "读不出"}</span>
               <ArrowRight className="size-3.5 text-muted-foreground" />
               <b className="text-right font-medium text-primary">{plan.counts[key].toLocaleString()}</b>
             </div>)}
@@ -140,12 +146,13 @@ export default function Recovery() {
           <code className="mt-1 block break-all">{plan.sha256}</code>
         </details>
         <Callout tone="blue">
-          先保留当前库的恢复点。旧应用需要重新授权，模型整理暂停，密钥需重新填写。
+          {plan.own ? "现在的这份会先留成恢复点，随时能换回来。模型和密钥不用重设，连着的应用要重新连一次。"
+            : "先保留当前库的恢复点。旧应用需要重新授权，模型整理暂停，密钥需重新填写。"}
           {state?.auto_restart ? "桌面服务会自动重启。" : "下次启动服务时生效。"}
         </Callout>
         <label className="flex cursor-pointer items-start gap-2 text-sm">
           <Checkbox className="mt-0.5" disabled={act.busy} checked={confirmed} onCheckedChange={value => setConfirmed(value === true)} />
-          我确认切换到这份备份并保留当前库的恢复点
+          换成这份备份，之后的聊天和记忆先收进恢复点
         </label>
         <ErrorNote error={act.error} />
         <div className="flex flex-wrap justify-end gap-2">

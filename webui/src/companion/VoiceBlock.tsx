@@ -8,6 +8,7 @@ import { api, type SoulProfile } from "../api";
 import { Block, Callout, ErrorNote, Loading, useAction } from "../bits";
 import { chineseVoices, pickVoice, SPEEDS, voiceName, type Engine, type SpeechPage, type SpeechSettings } from "../lib/speech";
 import { among } from "../lib/talk";
+import { AloudBlock } from "./AloudBlock";
 import { hush, sayAloud, useSpeech } from "./voice";
 
 const ENGINES: [Engine, string, string][] = [
@@ -39,7 +40,7 @@ export function VoiceBlock({ soul }: { soul: SoulProfile }) {
   const playing = speaking?.key === "sample" ? speaking.phase : undefined;
   const audible = engine === "device" ? !!pickVoice(voices, page.device) : engine === "cloud" && page.engine === "cloud" && page.ready;
 
-  return <Block title="声音" hint="在 Anima 里听 TA 把话说出来。选了马上生效。"
+  return <><Block title="声音" hint="在 Anima 里听 TA 把话说出来。选了马上生效。"
     action={(audible || playing) && <Button type="button" size="sm" variant="ghost" onClick={() => { tell(""); if (playing) hush(); else void hear(page); }}>
       {playing === "loading" ? <LoaderCircle className="animate-spin"/> : playing ? <Square/> : <Volume2/>}{playing ? "停下" : "听一句"}</Button>}>
     <div className="choices thirds" role="group" aria-label="用什么声音">{ENGINES.map(([key, title, text]) =>
@@ -79,5 +80,5 @@ export function VoiceBlock({ soul }: { soul: SoulProfile }) {
     {problem && <p className="words-note" role="alert">{problem}</p>}
     <ErrorNote error={act.error}/>
     <p className="part-hint voice-ear">{page.ear ? <>你也可以用说的。对话框里的麦克风由{among(page.ear.name)}听写。</> : <>想用说的来聊天，可以在<a className="text-link" href="#/settings">系统设置</a>里接上听写服务。</>}</p>
-  </Block>;
+  </Block><AloudBlock soul={soul} stamp={page.revision + String(page.ready)}/></>;
 }

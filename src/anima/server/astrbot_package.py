@@ -8,7 +8,8 @@ import zipfile
 from pathlib import Path
 
 NAME = "astrbot_plugin_anima"
-FILES = ("main.py", "bridge.py", "metadata.yaml", "_conf_schema.json", "logo.png", "README.md", "LICENSE", "NOTICE.md")
+FILES = ("main.py", "bridge.py", "metadata.yaml", "_conf_schema.json", "logo.png", "README.md", "LICENSE", "NOTICE.md",
+         *("views/home/" + name for name in ("index.html", "style.css", "app.js", "flame.js", "icon.svg")))
 HERE = Path(__file__).resolve().parent
 
 

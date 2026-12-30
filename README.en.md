@@ -17,30 +17,36 @@ Talk on QQ today and work in Codex tomorrow. It is the same companion.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, shared time and lasting memories">
+  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, how close the two of you are, how it sees you, and the connection status of apps and models">
 </picture>
 
 <div align="center"><sub>The companions and stories in the pictures are invented. A new library starts empty.</sub></div>
 
 ## An early version
 
-1.3.0 is the first public beta. The main features work, but expect rough edges. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without real conversations or keys.
+1.4.0 is still a public beta. The main features work, but expect rough edges. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without real conversations or keys.
 
-Not yet tested enough: the individual model services, cloud voices, the microphone, QQ groups, delivery of proactive messages, and running for many days. The interface and most of the documentation are in Chinese.
+Not yet tested enough: the individual model services, cloud voices, the microphone, QQ groups, delivery of proactive messages and reminders to QQ and WeChat, voice messages and stickers on QQ, connecting DeepSeek Harness on a real phone, and running for many days. The interface and most of the documentation are in Chinese.
 
 ## What it does
 
-- **Remembers.** What you talked about, promised and marked as important forms one timeline. Every memory links back to the words it came from, and you can correct it.
-- **Has a character.** You decide its personality, phrases and what it calls you. Common AI phrasing can be switched off one habit at a time. Its mood changes with your conversations.
-- **Listens, sees and draws.** Hear replies, send photos, or ask for a drawing. Voices can come from Windows or a cloud service.
+- **Remembers.** What you talked about, promised and marked as important forms one timeline. Every memory links back to the words it came from, and one click corrects it.
+- **Says when it does not remember.** Asked about something it never noted, it says so instead of playing along, and one click adds it. A model can still slip, so each reply names the memory it recalled.
+- **Reminds you.** Say "remind me to pay the rent at three tomorrow" in a chat. The reminder comes where you asked for it.
+- **Has a character.** You decide its personality, phrases and what it calls you. Common AI phrasing can be switched off one habit at a time. Its mood changes with your conversations, and you can see what brought you closer.
+- **Listens, sees and draws.** Hear replies, send photos, or ask for a drawing. It can send voice messages in private QQ chats, and stickers from pictures you gave it. Voices can come from Windows or a cloud service.
 - **Brings company.** Two to four companions can sit at one table with you and answer each other.
-- **Has a life of its own.** Daily routine, diary, proactive messages and a small world between companions. All off by default.
+- **Has a life of its own.** Daily routine, diary, proactive messages and a small world between companions, all off by default. It knows Chinese holidays and solar terms, and the weather of a city you choose.
 - **Moves in from elsewhere.** Import SillyTavern character cards (PNG or JSON) and chat history from ChatGPT and others. Scripts in a card are never run.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/design/chat.png" alt="A chat. Each reply names the memory it recalled"></td>
+<td width="50%"><img src="docs/design/chat.png" alt="A chat. Each reply names the memory it recalled, and says so when there is none"></td>
+<td width="50%"><img src="docs/design/days.png" alt="Shared time, with things to keep, reminders and dates beside it"></td>
+</tr>
+<tr>
 <td width="50%"><img src="docs/design/together.png" alt="Two companions at one table, disagreeing"></td>
+<td width="50%"><img src="docs/design/conversation-style.png" alt="How a companion speaks: tone, names and length, to choose or to write"></td>
 </tr>
 </table>
 
@@ -58,7 +64,7 @@ To look around first, use the [trial](https://github.com/TJY723/Anima/releases/l
 | --- | --- |
 | Codex, Claude Code, Antigravity, Cursor | Choose **带 TA 过去** under **连接应用** (Connections), restart the app and open a new conversation |
 | QQ and WeChat | Through the [AstrBot plugin](docs/adapters/astrbot.md) |
-| DeepSeek Harness | Through the [Anima 记忆 plugin](docs/adapters/dsh.md) |
+| DeepSeek Harness | Through the [Anima 记忆 plugin](docs/adapters/dsh.md), also on Android phones by scanning a code |
 | ChatGPT and other websites | Pick memories and copy them over |
 | Your own Linux server | [Docker Compose packages](docs/product/server.md) for one owner |
 
@@ -69,7 +75,7 @@ Projects can be handed over too. The next assistant reads the requirements, prog
 - They are stored on your computer or server. There is no Anima account and nothing is uploaded to us.
 - When you use a cloud model, the content it needs goes to the service you chose. Each request is logged.
 - Every app gets its own permissions, and private conversations stay out of group chats.
-- You can download a full backup at any time. Backups are not encrypted, so keep them somewhere safe.
+- A backup is made every day. You can also download a full one at any time. Backups are not encrypted, so keep them somewhere safe.
 
 [Privacy in detail](docs/security/principles.md) · [Report a vulnerability privately](SECURITY.md)
 

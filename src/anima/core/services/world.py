@@ -22,7 +22,7 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import AnimaError, Conflict, ModelGatewayError, NotFound, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.services.gateway import ModelGateway, extract_json_object
-from anima.core.services.manner import note_for, saved
+from anima.core.services.manner import saved, writing_note
 from anima.core.services.storytelling import permitted
 
 log = logging.getLogger("anima.world")
@@ -423,9 +423,10 @@ class WorldService:
             parts.append("最近聊过的，不要再开同样的头：" + "、".join(titles))
         return "\n\n".join(parts)
 
-    def _say(self, system: str, prompt: str, target: dict, *, as_json: bool = False) -> str:
+    def _say(self, system: str, prompt: str, target: dict, me: str, *, as_json: bool = False) -> str:
+        rules = writing_note(self.db, target["model"], [saved(self.db, me)])
         return self.gateway.chat(
-            [{"role": "system", "content": "\n\n".join(p for p in (system, note_for(self.db, target["model"])) if p)},
+            [{"role": "system", "content": "\n\n".join(p for p in (system, rules) if p)},
              {"role": "user", "content": prompt}],
             role=target["role"], purpose="soul_world", json_mode=as_json,
             temperature=.4 if as_json else .9, approved=target,
@@ -460,7 +461,7 @@ class WorldService:
                         prompt += "聊得差不多了，说完这句就收尾，可以留个念想，不用总结。"
                 else:
                     prompt = opening
-                line = spoken(self._say(system[me["id"]], prompt, target), me["name"])
+                line = spoken(self._say(system[me["id"]], prompt, target, me["id"]), me["name"])
                 with self.db.tx() as c:
                     if not c.execute("SELECT 1 FROM world_scenes WHERE id=?", (sid,)).fetchone():
                         raise Conflict("这次聊天已删除")
@@ -483,7 +484,7 @@ class WorldService:
 
     def _remember(self, sid: str, me: dict, who: list[dict], system: str, talk: list[str], target: dict) -> None:
         raw = self._say(system, "刚才的对话：\n" + "\n".join(talk) + "\n\n" + CLOSING.format(me=me["name"]),
-                        target, as_json=True)
+                        target, me["id"], as_json=True)
         try:
             note = _Note.model_validate(extract_json_object(raw))
         except (ValidationError, ModelGatewayError, ValueError):

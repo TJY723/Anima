@@ -28,19 +28,19 @@ export type Route =
   | { page: "projects"; projectId?: string; archive?: boolean }
   | { page: "setup" }
   | { page: "dream" }
-  | { page: "vessels"; astrbot?: boolean; dsh?: boolean }
+  | { page: "vessels"; app?: string; dsh?: boolean }
   | { page: "recall" }
   | { page: "timeline"; id?: string; eventId?: string }
   | { page: "import" }
   | { page: "general" }
   | { page: "settings"; section: SettingsSection }
   | { page: "missing"; path: string };
-export type SettingsSection = "models" | "rules" | "data" | "help";
+export type SettingsSection = "models" | "plain" | "rules" | "data" | "help";
 export type MemView = "owners" | "years" | "table";
 
 function companion(id: string | undefined, part?: string): Route {
   const soulId = id?.replace(/^(char|agent):/, "");
-  if (soulId === "owner_card") return { page: "memories", view: "owners" };
+  if (soulId === "owner_card") return { page: "memories", view: "owners", subject: "global" };
   if (part === "playground") return { page: "companion", soulId, tab: "chat" };
   if (part === "voice") return { page: "companion", soulId, tab: "voice" };
   if (part === "personality" || part === "calibrate" || part === "life")
@@ -73,12 +73,12 @@ function parse(): Route {
     case "people": return { page: "people", soulId: a, personId: b };
     case "projects": return projectRoute(a, b);
     case "characters": return a === "new" ? { page: "new" } : { page: "companion", soulId: a, tab: "card" };
-    case "vessels": case "connect": case "agents": return { page: "vessels", astrbot: a === "astrbot", dsh: a === "dsh" };
+    case "vessels": case "connect": case "agents": return { page: "vessels", app: a === "astrbot" ? "qq" : a === "dsh" ? "deepseek" : a, dsh: a === "dsh" || a === "deepseek" };
     case "recall": return { page: "recall" };
     case "timeline": return { page: "timeline", id: a, eventId: b };
     case "import": case "migrate": return { page: "import" };
     case "general": return { page: "general" };
-    case "settings": case "models": return { page: "settings", section: a === "rules" || a === "data" || a === "help" ? a : "models" };
+    case "settings": case "models": return { page: "settings", section: a === "plain" || a === "rules" || a === "data" || a === "help" ? a : "models" };
     default: return { page: "missing", path: raw };
   }
 }

@@ -1,6 +1,7 @@
 import type { Memory } from "../api";
 import type { Entry } from "./archive";
 import type { Note, Switches, Today } from "./life";
+import type { Look } from "./outside";
 
 /* Four levels of memory. The server decides which one applies; these are the words for them. */
 export const LEVELS = ["core", "milestone", "habit", "daily"] as const;
@@ -36,7 +37,8 @@ export type SoulDate = { id: string; title: string; month: number; day: number; 
   lead_days: number; memory_id: string | null; next_on: string; days: number; turns: number | null };
 export type Suggestion = Pick<SoulDate, "title" | "month" | "day" | "year" | "yearly" | "memory_id"> & { text: string };
 export type Place = { platform: string; label: string; heard_at: string | null; read_at: string | null };
-export type Home = { met_at: string; dates: SoulDate[]; places: Place[]; life: Switches; today: Today | null; note: Note | null; steps?: Record<"model" | "voice" | "chat" | "date" | "place", boolean>;};
+export type Home = { met_at: string; dates: SoulDate[]; places: Place[]; life: Switches; today: Today | null; note: Note | null;
+  outside: { lunar: string; today: string[]; weather: Look | null }; steps?: Record<"model" | "voice" | "chat" | "date" | "place", boolean>;};
 
 /* The server counts days where the reader is. */
 export const zone = (now = new Date()) => -now.getTimezoneOffset();
@@ -69,6 +71,14 @@ export function stampOf(iso: string, now = new Date()) {
   if (spanOf(iso, now) === "本周") return WEEK[day.getDay()];
   return day.getFullYear() === now.getFullYear() ? day.getMonth() + 1 + "月" + day.getDate() + "日"
     : day.getFullYear() + "." + (day.getMonth() + 1) + "." + day.getDate();
+}
+
+/* A day in the middle of a sentence. */
+export function dayWords(iso: string, now = new Date()) {
+  const ago = daysAgo(iso, now), day = local(iso);
+  if (ago <= 0) return "今天";
+  if (ago === 1) return "昨天";
+  return (day.getFullYear() === now.getFullYear() ? "" : day.getFullYear() + " 年 ") + (day.getMonth() + 1) + " 月 " + day.getDate() + " 日";
 }
 
 export type Row = { item: TimeItem; stamp: string; again: boolean };

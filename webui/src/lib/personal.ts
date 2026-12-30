@@ -108,3 +108,15 @@ export function handoffText(project: Project, task: Task, updated: string): stri
     "任务 ID " + task.id + " · 版本 " + task.revision,
   ].filter(Boolean).join("\n");
 }
+
+/* Memories are kept in the third person, so that any app can read them. On a page about the two of you, "用户" is you.
+   Other people's users stay users: "300 个用户", "新用户", "老年用户". When in doubt the text is left as it was written. */
+const OTHERS = "[个位名批类种些新老多少每\\d百千万亿的]|[\\d百千万亿] |[老青中少成]年|付费|免费|活跃|目标|注册|潜在|忠实|普通|真实|种子|核心|早期|所有|全部|部分|其他|其它|任何|大量|多数|产品|网站|软件|平台|应用|游戏|企业|个人|商业|终端|最终|手机|移动|电脑|安卓|苹果|海外|国内|学生|女性|男性|内测|测试|匿名|陌生|基本|日本";
+const YOU = new RegExp("(?<!" + OTHERS + ")(?:(?<!应)该|(?<![原基日根])本)?用户(?!名|界面|体验|协议|手册|反馈|研究|画像|群|量|数|端|们|增长|调研|需求|行为|访谈|留存|流失|权限|中心|旅程)", "g");
+export const asYou = (text: string) => text.replace(YOU, "你");
+
+/* A search goes through a memory both as it was written and as the pages show it. */
+export function searchable(text: string) {
+  const shown = asYou(text);
+  return (shown === text ? text : text + "\n" + shown).toLowerCase();
+}

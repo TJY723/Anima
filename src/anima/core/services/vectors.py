@@ -9,15 +9,18 @@ are never even decoded.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
+import time
 from array import array
 from typing import Any, Iterable, Literal
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import ModelGatewayError
+from anima.core.errors import AnimaError, ModelGatewayError
 from anima.core.services.gateway import ModelGateway
 
 TargetKind = Literal["memory", "chunk", "event"]
+log = logging.getLogger("anima.vectors")
 _SUMPROD = getattr(math, "sumprod", None)
 
 
@@ -52,6 +55,7 @@ class VectorService:
     def __init__(self, db: Database, gateway: ModelGateway) -> None:
         self.db = db
         self.gateway = gateway
+        self._retry = 0.0
 
     def stats(self) -> dict[str, Any]:
         mk = self.gateway.embedding_model_key()
@@ -144,6 +148,30 @@ class VectorService:
                     )
                     indexed += 1
         return {"indexed": indexed, "skipped": skipped}
+
+    def tick(self, stop: Any = None) -> None:
+        """Once the owner has built the index, new and changed memories join it by themselves."""
+        mk = self.gateway.embedding_model_key()
+        if not mk or time.monotonic() < self._retry or stop and stop.is_set():
+            return
+        if not self.db.query_one("SELECT 1 FROM embeddings WHERE model_key=? LIMIT 1", (mk,)):
+            return
+        now = utcnow()
+        rows = self.db.query(
+            "SELECT m.id,m.content FROM memories m LEFT JOIN embeddings e ON e.target_kind='memory' AND e.target_id=m.id"
+            " AND e.model_key=? WHERE m.deleted_at IS NULL AND trim(m.content)!='' AND (e.target_id IS NULL OR m.updated_at>e.updated_at)"
+            " ORDER BY m.updated_at DESC LIMIT 32", (mk,))
+        if not rows:
+            return
+        try:
+            self.index_items("memory", [(r["id"], r["content"]) for r in rows])
+        except AnimaError as exc:
+            log.info("New memories could not be indexed (%s)", type(exc).__name__)
+            self._retry = time.monotonic() + 600
+            return
+        with self.db.tx() as c:  # Those whose words had not changed need no second look.
+            c.executemany("UPDATE embeddings SET updated_at=? WHERE target_kind='memory' AND model_key=? AND target_id=?",
+                          [(now, mk, r["id"]) for r in rows])
 
     def reindex_all(self) -> dict[str, Any]:
         mk = self.gateway.embedding_model_key()

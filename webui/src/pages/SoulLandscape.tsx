@@ -66,10 +66,6 @@ export function SoulLandscape({ tone, paint }: { tone: SoulTone; paint: (name:st
       <path d="M-232 14h80m8 0h22M49-6h59m14 0h70M-143 45h122m27 0h137M-70 55H76" strokeWidth="2"/>
       <path d="M-195 26H-85M87 8H211M-86 31H54M-185 38H38"/>
     </g>}
-    {sea && <g fill="currentColor" opacity=".65">
-      <path d="M-165-50q11-4 18 4q2-9 17-12q-14 6-16 16q-9-9-19-8"/>
-      <path d="M-126-34q8-2 12 3q2-7 12-8q-10 3-12 11q-5-6-12-6"/>
-    </g>}
     <g stroke="white" strokeLinecap="round" opacity=".74">
       <path d="M-120 84h23m-6 10h77m15 3h81m-117 4h49m16 0h19m-66 5h55m-44 7h31m-33 6h15"/>
     </g>

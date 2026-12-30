@@ -153,7 +153,8 @@ def main():
     with zipfile.ZipFile(archive) as z:
         # Only run the local source being reviewed, with no dependency installation.
         source = HERE.parents[1] / "adapters/astrbot" / NAME
-        expected = {f"{NAME}/{p.name}": p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")}
+        expected = {f"{NAME}/{p.relative_to(source).as_posix()}": p for p in source.rglob("*")
+                    if p.is_file() and not p.name.startswith(".") and "__pycache__" not in p.parts}
         assert len(z.namelist()) == len(expected) and set(z.namelist()) == set(expected)
         assert all(z.read(name) == path.read_bytes() for name, path in expected.items())
 

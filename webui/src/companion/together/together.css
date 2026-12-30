@@ -28,7 +28,7 @@
 .seat .presence-flame { width: 40px; transition: width .4s cubic-bezier(.22, 1, .36, 1); }
 .seat .soul-avatar { align-self: center; }
 .seat:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
-.seat[aria-pressed=true] { color: var(--foreground); font-weight: 600; background: var(--accent); }
+.seat[aria-pressed=true] { color: var(--foreground); font-weight: 500; background: var(--accent); }
 .seat[data-state=thinking], .seat[data-state=speaking] { color: var(--foreground); }
 .seat[data-state=speaking] .presence-flame { width: 48px; }
 .seat[data-state=quiet] { opacity: .6; }
@@ -39,7 +39,7 @@
 .go-on[data-slot=button] { height: 36px; border-radius: 12px; }
 
 .table-faces { display: flex; }
-.table-faces .soul-avatar + .soul-avatar { margin-left: -12px; box-shadow: 0 0 0 3px var(--background); }
+.table-faces .soul-avatar + .soul-avatar { margin-left: -12px; box-shadow: 0 0 0 3px var(--background), inset 0 0 0 1px color-mix(in srgb, var(--mark) 24%, transparent); }
 .table-new { display: grid; gap: 30px; max-width: 640px; }
 .guests { display: grid; gap: 16px; }
 .guests > [data-slot=button] { justify-self: start; }

@@ -1,5 +1,6 @@
 // Thin client for the Anima REST API. Every write carries X-Anima-Client (see server/security.py).
 
+import type { Reminder } from "./lib/reminders";
 import { lineReader } from "./lib/live";
 import type { Shot } from "./lib/pictures";
 import { forgetSession, ownerHeaders } from "./access";
@@ -253,6 +254,8 @@ export interface Memory {
   pinned: number;
   /* What the owner chose, if anything, and the level that follows. */
   tier?: "milestone" | "habit" | "daily" | null;
+  /* Words that bring it back, one per line. "*" means it always goes along. */
+  cues?: string;
   level?: Level;
   locked: number;
   occurred_at: string | null;
@@ -402,6 +405,7 @@ export interface SoulGoal {
 export interface WillState {
   enabled: boolean;
   autonomy: "passive" | "suggest" | "proactive";
+  note?: string;
   goals: SoulGoal[];
 }
 
@@ -422,9 +426,15 @@ export interface SimulateResult {
   reply: string;
   /* The words as they are kept, with what the pictures show. */
   said: string;
+  /* The message asked about the past. How well is it remembered? */
+  asked?: "none" | "vague" | "faint" | "clear" | "known" | null;
   pictures: Shot[];
   /* The owner asked to see something, and the companion may draw it. */
   draw: boolean;
+  /* The companion may put a sticker behind these words. */
+  sticker: boolean;
+  /* What this message asked to be reminded of, as it was understood. */
+  reminders?: Reminder[];
   turn: string;
   saved: { session_id: string | null; mine: string | null; answer: string | null } | null;
   receipt: Receipt | null;
@@ -436,6 +446,7 @@ export interface SimulateResult {
     woken_count: number;
     active_modules: string[];
     will_autonomy?: "passive" | "suggest" | "proactive";
+    will_note?: string;
     active_goals: SoulGoal[];
   };
   compiled_context: CompiledContext;
@@ -692,8 +703,13 @@ export interface DreamPolicy {
   auto_admit_confidence: number;
   nightly_enabled: boolean;
   schedule_hour: number;
+  read_moods?: boolean;
   off_peak_only?: boolean;
   fallback_to_eco_on_budget?: boolean;
+  remember_own?: string;
+  forget_own?: string;
+  gather?: number;
+  recall_count?: number;
 }
 
 export interface TodayUsage {

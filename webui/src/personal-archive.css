@@ -1,6 +1,6 @@
 .personal-archive {
   --paper: color-mix(in srgb, var(--card) 61%, var(--background));
-  --selection: color-mix(in oklab, var(--cold) 19%, var(--card));
+  --selection: var(--secondary);
   padding-block: 24px;
   overflow-wrap: anywhere;
 }
@@ -14,7 +14,7 @@
 .archive-mode-bar { display: inline-flex; gap: 2px; }
 .archive-mode-bar button, .archive-subtabs button { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted-foreground); }
 .archive-mode-bar button { min-height: 34px; padding: 0 13px; border-radius: 6px; }
-.archive-mode-bar button[aria-pressed=true], .archive-subtabs button[aria-pressed=true] { background: color-mix(in oklab, var(--cold) 26%, var(--card)); color: var(--foreground); font-weight: 600; }
+.archive-mode-bar button[aria-pressed=true], .archive-subtabs button[aria-pressed=true] { background: var(--secondary); color: var(--foreground); font-weight: 500; }
 .archive-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-right: auto; }
 .archive-subtabs button { min-height: 34px; padding: 0 11px; border-radius: 6px; }
 .archive-mode-bar span, .archive-subtabs span { font-size: 13px; font-weight: 400; }
@@ -23,7 +23,7 @@
   display: grid;
   grid-template-columns: minmax(295px, 32%) minmax(0,1fr);
   height: clamp(425px, calc(100dvh / var(--zoom) - 246px), 1060px);
-  background: var(--card); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--lift);
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--lift);
   overflow: hidden;
 }
 .archive-index, .archive-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -75,7 +75,7 @@
 .archive-reader .archive-bar button.archive-back { display: none; }
 .archive-reader > article { padding: 25px clamp(24px,4vw,56px) 40px; }
 .archive-reader > article:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
-.archive-reader h2 { font: 600 clamp(22px,2.1vw,28px)/1.55 var(--reading); margin: 6px 0 20px; }
+.archive-reader h2 { font: 500 clamp(22px,2.1vw,28px)/1.55 var(--reading); margin: 6px 0 20px; }
 .archive-reader h3 { font-size: 14px; margin-top: 24px; }
 .archive-meta, .archive-origin { color: var(--muted-foreground); font-size: 13px; flex-wrap: wrap; gap: 7px 15px; }
 .archive-meta { margin-bottom: 17px; }
@@ -119,7 +119,7 @@
 }
 
 .archive-links { border-top: 1px solid var(--border); margin-top: 18px; }
-.archive-links h3 { font-weight: 600; margin: 15px 0 7px; }
+.archive-links h3 { font-weight: 500; margin: 15px 0 7px; }
 .archive-links button {
   color: var(--primary); text-align: left; font-size: 14px; min-height: 40px;
   width: 100%; padding: 8px 12px; background: var(--paper); border-radius: 6px; margin-bottom: 6px;
@@ -127,7 +127,7 @@
 .archive-links button:hover { background: var(--selection); }
 .archive-links button span:nth-child(2), .archive-links time { font-size: 13px; color: var(--muted-foreground); }
 .archive-links button svg { margin-left: auto; }
-.aside-impression h2 { margin: 8px 0; font-size: 19px; font-weight: 600; line-height: 1.7; }
+.aside-impression h2 { margin: 8px 0; font-size: 19px; font-weight: 500; line-height: 1.7; }
 .aside-impression .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--primary); }
 .aside-impression .eyebrow span, .aside-impression p { font-size: 14px; color: var(--muted-foreground); }
 .impression em { font-style: normal; color: var(--primary); }

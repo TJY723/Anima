@@ -1,12 +1,13 @@
 /** DeepSeek Harness adapter. All state is owned by the selected DSH profile. */
 import { createHash, randomBytes } from "node:crypto";
 import { basename, isAbsolute, normalize } from "node:path";
+import { homeAddress, homeCertificate, homeFetch, homeOrigins } from "./nearby.js";
 
 export const name = "dsh-anima-memory";
 const digest = (...parts) => createHash("sha256").update(parts.join("\0")).digest("hex");
 const identifier = () => randomBytes(32).toString("hex");
 const noteLimit = 1400;
-const secret = /(?:anm_|anb_|abp_|adh_|adp_|sk-)[\w-]{12,}|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|api[ _-]?key|password|bearer\s+\S+|密码|验证码|密钥|口令|-----BEGIN |ssh-(?:ed25519|rsa)|\.env\b|(?:^|[\s'"=:])(?:[a-z]:[\\/]|\/(?:Users|home|root)\/)|\x60{3}|~~~|\x00/iu;
+const secret = /(?:anm_|anb_|abp_|adh_|adp_|sk-)[\w-]{12,}|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?:access[ _-]?)?(?:token|secret|passwd|authorization|cookie)\s*[:=]|api[ _-]?key|password|bearer\s+\S+|密码|验证码|密钥|口令|-----BEGIN |ssh-(?:ed25519|rsa)|\.env\b|(?:^|[\s'"=:])(?:[a-z]:[\\/]|\/(?:Users|home|root|sdcard|storage|data)\/)|\x60{3}|~~~|\x00/iu;
 const optedOut = /(?:别|不要|不用|不必|请勿|禁止|不许)(?:再|给我|把这[句条段](?:话|内容)?)?(?:记|留|保存|存下|存档|存储|记录|回忆|同步|(?:存|写|放)(?:进|入|到)(?:长期|你的)?记忆)|(?:don't|do not|don’t) (?:remember|save|record|store|retain|log|sync|recall)|\b(?:incognito|off the record)\b|临时对话|无痕模式/iu;
 function explicit(text) {
   if (/[?？]$/.test(text)) return "";
@@ -14,19 +15,24 @@ function explicit(text) {
   return found?.[1].replace(/^[,：:，\s]+/u, "").trim() || "";
 }
 
-export function eligible(message) {
+/** Apps that run DSH inside a phone have no folders to choose from. The phone itself is the one workspace. */
+const PHONE = { id: "phone", title: "这台手机", path: "phone" };
+
+export function eligible(message, phone = false) {
   const source = message?.source;
   // The web owner submits RPC messages. Instructions, tool observations,
   // queued jobs, imported replay and collaborators are not the owner.
+  // A phone app speaks to its own engine, so its messages carry no RPC id.
   if (message?.role !== "user" || source?.kind !== "user" || !message.id ||
-      typeof source.rpcId !== "string" || !source.rpcId || (source.principal && source.principal.kind !== "owner")) return "";
+      (!phone && (typeof source.rpcId !== "string" || !source.rpcId)) || (source.principal && source.principal.kind !== "owner")) return "";
   const blocks = message.content;
   if (!Array.isArray(blocks) || blocks.length !== 1 || blocks[0]?.type !== "text" ||
       typeof blocks[0].text !== "string") return "";
   const text = blocks[0].text.trim();
   if (text.length > 2000) return "";
   const normalized = text.normalize("NFKC");
-  return normalized.startsWith("/") || secret.test(normalized) || optedOut.test(normalized) ? "" : text;
+  // "[DSH] …" is written by the phone app itself, for example to continue an interrupted answer.
+  return normalized.startsWith("/") || (phone && normalized.startsWith("[DSH]")) || secret.test(normalized) || optedOut.test(normalized) ? "" : text;
 }
 
 function validOrigin(origin) {
@@ -39,7 +45,13 @@ function validOrigin(origin) {
 
 export function parseInvite(value) {
   const parts = typeof value === "string" ? value.trim().split("|") : [];
-  const [version, origin, code] = parts;
+  const [version, origin, code, cert] = parts;
+  if (version === "Anima2") {
+    if (parts.length !== 4 || !homeOrigins(origin) || !/^adp_[\w-]{32}$/.test(code) || !homeCertificate(cert)) {
+      throw new Error("invite");
+    }
+    return { origin, code, cert };
+  }
   if (parts.length !== 3 || version !== "Anima1" || !validOrigin(origin) || !/^adp_[\w-]{32}$/.test(code)) {
     throw new Error("invite");
   }
@@ -89,7 +101,7 @@ function publicStatus(record) {
   if (["local", "off"].includes(record.mode)) return { mode: record.mode, write: record.write, note: record.note };
   return {
     mode: record.mode, write: record.write, role: record.role,
-    includeGlobal: record.include_global, origin: record.origin, ...(record.project ? { project: true } : {}),
+    includeGlobal: record.include_global, origin: record.origin, ...(record.cert ? { nearby: true } : {}), ...(record.project ? { project: true } : {}),
   };
 }
 
@@ -99,13 +111,13 @@ function statusFields(value) {
   return { mode: value.mode, write: value.write, role: value.role.slice(0, 100), include_global: value.include_global, ...(value.project === true ? { project: true } : {}) };
 }
 
-export function createBridge(ctx, fetcher = globalThis.fetch) {
+export function createBridge(ctx, fetcher = globalThis.fetch, { phone = false } = {}) {
   const turns = new WeakMap();
   const versions = new Map();
   const notices = new Map();
   const inFlight = new Map();
   const lifecycle = new AbortController();
-  const registry = () => ctx.workspaceRegistry.list();
+  const registry = () => phone ? [PHONE] : ctx.workspaceRegistry.list();
   const version = id => versions.get(id) ?? 0;
   const changed = id => { versions.set(id, version(id) + 1); notices.delete(id); };
   const read = async w => (await ctx.credentials.readRecord(identity(w)))?.payload;
@@ -116,6 +128,8 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
   function locate(agent) {
     const h = agent?.session?.header;
     if (!h || h.origin || h.parentSession || h.delegationDepth || h.isSeeded || !h.id) return null;
+    // Sessions started by the phone's own automations are not the owner speaking.
+    if (phone) return String(h.id).startsWith("auto_") ? null : PHONE;
     const cwd = cleanPath(h.cwd);
     const live = ctx.get("workingDirectory")?.get(agent.session);
     if (!cwd || (live && cleanPath(live) !== cwd)) return null;
@@ -125,7 +139,8 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
 
   async function send(record, action, data = {}, signal) {
     const pairing = action === "access/dsh";
-    if (!validOrigin(record.origin) || !/^[a-f0-9]{64}$/.test(record.workspace) ||
+    const origins = record.cert ? homeOrigins(record.origin) : validOrigin(record.origin) && [record.origin];
+    if (!origins || !/^[a-f0-9]{64}$/.test(record.workspace) ||
         !(pairing ? /^adp_[\w-]{32}$/.test(record.code) : /^adh_[\w-]{32}$/.test(record.token))) {
       throw new Error("invalid");
     }
@@ -133,11 +148,13 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
     if (pairing) headers["X-Anima-Pairing"] = record.code;
     else headers.Authorization = "Bearer " + record.token;
     const path = pairing ? action : "v1/dsh/" + action;
-    const deadline = AbortSignal.timeout(action === "recall" ? 1300 : 4500);
+    // Wi-Fi on a phone that just woke up needs a little longer.
+    const deadline = AbortSignal.timeout(action === "recall" ? (record.cert ? 2500 : 1300) : record.cert ? 8000 : 4500);
+    const all = AbortSignal.any([deadline, lifecycle.signal, ...(signal ? [signal] : [])]);
+    const body = JSON.stringify({ workspace: record.workspace, ...data });
+    if (record.cert) return limitedJson(await homeFetch(origins, record.cert, "/api/" + path, { headers, body, signal: all }));
     const response = await fetcher(record.origin + "/api/" + path, {
-      method: "POST", redirect: "error", credentials: "omit", cache: "no-store",
-      signal: AbortSignal.any([deadline, lifecycle.signal, ...(signal ? [signal] : [])]),
-      headers, body: JSON.stringify({ workspace: record.workspace, ...data }),
+      method: "POST", redirect: "error", credentials: "omit", cache: "no-store", signal: all, headers, body,
     });
     return limitedJson(response);
   }
@@ -151,7 +168,7 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
       changed(w.id);
       notices.set(w.id, "revoked");
     } else {
-      notices.set(w.id, error?.message === "denied" ? "denied" : "offline");
+      notices.set(w.id, ["denied", "stranger"].includes(error?.message) ? error.message : "offline");
     }
   }
 
@@ -203,6 +220,16 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
           return status;
         } catch (error) { await fail(w, current, error); throw error; }
       }
+      if (body.action === "move" && current?.cert) {
+        // The router gave the computer a new address. The certificate still proves it is the same one.
+        const host = typeof body.address === "string" ? body.address.trim() : "";
+        if (!homeAddress(host)) throw new Error("address");
+        const next = { ...current, origin: "https://" + host + ":" + new URL(homeOrigins(current.origin)[0]).port };
+        await send(next, "status");
+        await update(w, old => old?.workspace === current.workspace ? { ...old, origin: next.origin } : old);
+        notices.delete(w.id);
+        return publicStatus(next);
+      }
       if (current?.token) throw new Error("connected");
       if (body.action === "local") {
         if (typeof body.note !== "string" || typeof body.write !== "boolean" ||
@@ -213,10 +240,10 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
         return publicStatus(local);
       }
       if (body.action !== "pair") throw new Error("invalid");
-      const { origin, code } = parseInvite(body.invite);
+      const { origin, code, cert } = parseInvite(body.invite);
       const workspace = identifier();
-      const { token } = await send({ origin, workspace, code }, "access/dsh");
-      const data = { origin, token, workspace };
+      const { token } = await send({ origin, workspace, code, cert }, "access/dsh");
+      const data = { origin, token, workspace, ...(cert ? { cert } : {}) };
       try {
         const record = { ...data, ...statusFields(await send(data, "status")) };
         await update(w, old => {
@@ -241,7 +268,7 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
       const user = messages.filter(m => m.source?.kind === "user");
       if (!user.length && prior?.turn === turn && active(prior) && locate(agent)?.id === prior.w.id) return next();
       turns.delete(session);
-      const text = user.length === 1 && eligible(user[0]);
+      const text = user.length === 1 && eligible(user[0], phone);
       if (!text || !(w = locate(agent))) return next();
       const rev = version(w.id);
       record = await read(w);
@@ -296,7 +323,7 @@ export function createBridge(ctx, fetcher = globalThis.fetch) {
     if (!slot || !active(slot)) return;
     const { type, data } = event;
     if (type === "user/message" && data?.source?.kind === "user") {
-      slot.admitted = data.id === slot.id && eligible(data) === slot.text;
+      slot.admitted = data.id === slot.id && eligible(data, phone) === slot.text;
       if (!slot.admitted) turns.delete(session);
     } else if (type === "assistant/message" && data.turn === slot.turn) {
       const content = data.message?.content ?? [];

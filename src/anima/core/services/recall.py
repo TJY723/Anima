@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Iterable
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from anima.core import textsearch
@@ -26,15 +27,18 @@ from anima.core.db import Database
 from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
+from anima.core.services.chat_scope import whose
 from anima.core.services.digest import DigestService
 from anima.core.services.events import EventService
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.knowledge import KnowledgeService
 from anima.core.services.memories import DORMANT_THRESHOLD, MemoryService, memory_clarity_state
+from anima.core.services.pen import moment
 from anima.core.services.people import PeopleService
 from anima.core.services.permissions import PermissionService
 from anima.core.services.relationship_signals import read_turn
 from anima.core.services.relationships import RelationshipService
+from anima.core.services.remembering import Asked, asks, for_app, looked_up, told
 from anima.core.services.vectors import VectorService
 
 if TYPE_CHECKING:
@@ -148,9 +152,12 @@ class RecallService:
         log_access: bool = True,
         skip_events: frozenset[str] = frozenset(),
         include_manner: bool = True,
+        lookup: bool = False,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         clean_q = (query or "").strip()
+        # ``lookup`` marks a search made by an application, which is a question about the past in any wording.
+        asked = looked_up(clean_q) if lookup else asks(clean_q)
         notes: list[str] = []
         allowed_vis = _allowed_visibilities(audience)
         address = None
@@ -196,7 +203,7 @@ class RecallService:
         escalation_reason = ""
         if mode == "auto":
             if mods.get("deliberation", True):
-                if clean_q and any(cue in clean_q for cue in _DEEP_CUES):
+                if clean_q and (asked or any(cue in clean_q for cue in _DEEP_CUES)):
                     runtime_mode: Literal["eco", "deep"] = "deep"
                     auto_escalated = True
                     escalation_reason = "检测到历史/文档精确回溯意图，自动升档为深度思考"
@@ -275,6 +282,14 @@ class RecallService:
                 allowed_visibilities=allowed_vis,
             )
 
+        if asked and (asked.units or asked.me) and not any(asked.answers(h) for h in raw_mem_hits):
+            # Only the owner's own chat also gets what merely might answer it. Elsewhere that would spill unrelated notes.
+            seen = {h["id"] for h in raw_mem_hits}
+            raw_mem_hits += [h for h in self.memories.wider(
+                principal_id, self.permissions.readable_namespaces(principal_id), asked.touches, limit=limit,
+                more=limit if personal and use_deep and soul_info and not lookup and query_vec is None else 0,
+                allowed_visibilities=allowed_vis) if h["id"] not in seen]
+
         blocked_private_count = self._count_shielded_memories(principal_id, allowed_vis)
 
         dormant_skipped = 0
@@ -285,7 +300,7 @@ class RecallService:
                 h.pop("owner_name", None)
             state = memory_clarity_state(h) if forgetting_on else ("pinned" if h.get("pinned") else "vivid")
             h["clarity_state"] = state
-            if forgetting_on and state == "dormant":
+            if forgetting_on and state == "dormant" and not h.get("cue"):
                 if not use_deep:
                     dormant_skipped += 1
                     continue
@@ -326,11 +341,18 @@ class RecallService:
             else:
                 notes.append("还没有配置结果排序模型，使用默认排序")
 
-        effective_mem_limit = limit if use_deep else min(limit, 6)
+        # Words the owner tied to a memory outweigh every guess at what fits.
+        mem_hits.sort(key=lambda h: 0 if h.get("cue") else 1 if asked and asked.answers(h) else 2)
+        count = int(self.gateway.get_policy()["recall_count"])
+        if rehearse:
+            limit = max(limit, count)
+        effective_mem_limit = limit if use_deep else min(limit, max(6, count))
         effective_kb_limit = knowledge_limit if use_deep else min(knowledge_limit, 2)
         effective_hist_limit = history_limit if use_deep else min(history_limit, 2)
 
         mem_hits = mem_hits[:effective_mem_limit]
+        if asked:  # What answers the question is read first, before what is always in mind.
+            mem_hits.sort(key=lambda h: not asked.answers(h))
         kb_hits = kb_hits[:effective_kb_limit]
         hist_hits = hist_hits[:effective_hist_limit]
         woken_memory_ids = [h["id"] for h in mem_hits if h.get("woken_from_dormant")]
@@ -356,6 +378,7 @@ class RecallService:
         ]
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self") and h not in projects]
 
+        that_day = self._that_day(principal_id, asked, skip_events) if asked and include_history and personal and soul_info else ""
         hint = None
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
             hint = self.relationships.for_turn(person, principal_id, clean_q)
@@ -366,7 +389,8 @@ class RecallService:
             hold_mood=hint.hold_mood if hint else True,
             runtime_mode=runtime_mode,
             audience=audience,
-            budget_tokens=budget_tokens,
+            budget_tokens=budget_tokens + 90 * max(0, count - 5),
+            recall_count=count,
             soul_info=soul_info,
             summaries=summaries,
             mem_hits=mem_hits,
@@ -374,12 +398,16 @@ class RecallService:
             hist_hits=hist_hits,
             woken_ids=woken_memory_ids,
             dormant_skipped=dormant_skipped,
+            asked=asked,
+            lookup=lookup,
+            that_day=that_day,
             world=self.world.for_turn(principal_id, clean_q) if self.world and personal and soul_info else "",
             together=self.together.for_turn(principal_id, clean_q) if self.together and personal and soul_info else "",
             dates=self.dates.for_turn(principal_id, clean_q) if self.dates and personal and soul_info else "",
             life=self.life.for_turn(principal_id, clean_q) if self.life and personal and soul_info else "",
+            outside=self.life.around(principal_id, clean_q) if self.life and personal and soul_info else "",
             circle=self._circle(principal_id, person, clean_q, personal) if audience == "dm" and soul_info else "",
-            manner=self.manner.hint(principal_id, clean_q, audience=audience, to_owner=not other_sender)
+            manner=self.manner.hint(principal_id, clean_q, audience=audience, to_owner=not other_sender, through="app:mcp")
             if include_manner and self.manner and soul_info and mods.get("persona_facets") else "",
         )
 
@@ -404,6 +432,7 @@ class RecallService:
             "knowledge": kb_hits,
             "history": hist_hits,
             "compiled_context": compiled,
+            "asked": compiled["asked"],
             # Keep ``hits`` for backward compatibility with existing REST clients & tests.
             "hits": mem_hits,
             "meta": {
@@ -470,8 +499,13 @@ class RecallService:
         together: str = "",
         dates: str = "",
         life: str = "",
+        outside: str = "",
         circle: str = "",
         manner: str = "",
+        recall_count: int = 5,
+        asked: Asked | None = None,
+        lookup: bool = False,
+        that_day: str = "",
     ) -> dict[str, Any]:
         is_deep = runtime_mode == "deep"
         mods = (soul_info or {}).get("modules") or {}
@@ -519,6 +553,9 @@ class RecallService:
 
         if dates:
             push("dates", "对方记下的日子（合适时自然提起，不必播报）", dates, dates.count("\n"))
+
+        if outside:
+            push("outside", "今天和外面（真实的）", outside, outside.count("\n") + 1)
 
         # Their own life among themselves, kept apart from everything known about the owner.
         if world:
@@ -572,7 +609,7 @@ class RecallService:
             active_goals = [g for g in (will.get("goals") or []) if g.get("status") == "active"]
             if active_goals:
                 autonomy_zh = {"passive": "仅回应提及（被动）", "suggest": "适时温和建议", "proactive": "主动推进与提醒"}.get(autonomy, autonomy)
-                wlines = [f"自主意愿档位：{autonomy_zh}"]
+                wlines = [f"什么时候主动提起：{will['note']}" if will.get("note") else f"自主意愿档位：{autonomy_zh}"]
                 for g in active_goals[:5 if is_deep else 3]:
                     wlines.append(f"- [{g.get('kind', 'goal')}] {g['title']}" + (f"（{g['detail']}）" if is_deep and g.get("detail") else ""))
                 push("will_goals", "长期目标与主动意图（Will）", "\n".join(wlines), len(active_goals))
@@ -580,7 +617,7 @@ class RecallService:
         # 2. Vivid / Pinned / Fading Memories
         normal_mems = [m for m in mem_hits if not m.get("woken_from_dormant")]
         if normal_mems:
-            max_items = 10 if is_deep else 5
+            max_items = recall_count * 2 if is_deep else recall_count
             lines = []
             for m in normal_mems[:max_items]:
                 tags = ["项目 · " + m["project_title"]] if m.get("project_title") else []
@@ -593,13 +630,14 @@ class RecallService:
                 elif m.get("source_platform"):
                     tags.append(m["source_platform"])
                 prefix = f"[{' · '.join(tags)}] " if tags else ""
-                lines.append(f"- {prefix}{m['content']}")
+                lines.append(f"- {prefix}{whose(m['content'], m.get('source_agent_id'))}" + (asked.note(m) if asked else ""))
             push("vivid_memories", "鲜活与铭刻记忆", "\n".join(lines), len(lines), zip([m["id"] for m in normal_mems], lines, strict=False))
 
         # 3. Woken Dormant Memories (Deep Thinking exclusive!)
         woken_mems = [m for m in mem_hits if m.get("woken_from_dormant")]
         if is_deep and woken_mems:
-            lines = [f"- [深度唤醒 · {m.get('project_title') or '记忆'}] {m['content']}" for m in woken_mems[:6]]
+            lines = [f"- [深度唤醒 · {m.get('project_title') or '记忆'}] {m['content']}" + (asked.note(m) if asked else "")
+                     for m in woken_mems[:6]]
             push("woken_memories", "重新唤醒的沉睡记忆", "\n".join(lines), len(lines), zip([m["id"] for m in woken_mems], lines, strict=False))
 
         # 4. Optional Authorized Personal Card (only if user explicitly granted)
@@ -624,6 +662,21 @@ class RecallService:
                 lines.append(f"[{ch_tag} · {h['session_title']}]\n{h['snippet']}")
             push("history", "跨群/跨平台历史原文回溯", "\n\n".join(lines), len(lines), zip([h["event_id"] for h in hist_hits], lines, strict=False))
 
+        if that_day:
+            budget_tokens += estimate_tokens(that_day) + 12
+            push("that_day", "那天你们说过的话", that_day, that_day.count("\n") + 1)
+
+        level = None
+        if asked:
+            # Last, so that it can speak of everything above. Style and manner tell nothing about the past.
+            level = asked.level(s["text"] for s in sections if s["id"] not in (
+                "speaking_style", "personality", "manner", "vivid_memories", "woken_memories", "history", "that_day"))
+            if level in ("none", "vague") and (that_day and asked.open or is_deep and any(asked.told_by(h["turns"]) for h in hist_hits[:4])):
+                level = "clear"
+            hint = for_app(level) if lookup else told(level, audience)
+            budget_tokens += estimate_tokens(hint) + 40
+            push("asked", "问到以前的事", hint, 1)
+
         full_text = "\n\n".join(s["text"] for s in sections)
         return {
             "mode": runtime_mode,
@@ -632,11 +685,36 @@ class RecallService:
             "estimated_tokens": estimate_tokens(full_text) if full_text else 0,
             "sections": sections,
             "text": full_text,
+            "asked": level,
             "woken_memory_ids": woken_ids,
             "dormant_skipped": dormant_skipped,
         }
 
     # ------------------------------------------------------------------ internals
+
+    def _that_day(self, soul: str, asked: Asked, skip: frozenset[str]) -> str:
+        """昨天聊了什么 names no subject to search for, only a day. So the words of that day are read again."""
+        scope, args = self._history_scope(soul)
+        if asked.day is None or asked.units or not scope or not self.life:
+            return ""
+        here = self.life.here(soul)
+        day = here.today - timedelta(days=asked.day)
+        since, until = (here.end_of(d).isoformat(timespec="milliseconds") for d in (day - timedelta(days=1), day))
+        rows = self.db.query(
+            "SELECT e.id,e.role,e.content,e.occurred_at FROM raw_events e JOIN sessions s ON s.id=e.session_id"
+            f" WHERE e.role IN ('user','assistant') AND e.occurred_at>? AND e.occurred_at<=? AND ({scope})"
+            " ORDER BY e.occurred_at DESC,e.rowid DESC LIMIT 60", (since, until, *args))
+        lines: list[str] = []
+        room = 900
+        for r in rows:
+            if r["id"] in skip:
+                continue
+            text = " ".join(r["content"].split())[:120]
+            room -= len(text)
+            if room < 0 or len(lines) == 16:
+                break
+            lines.insert(0, f"{here.local(moment(r['occurred_at'])):%H:%M} {'对方' if r['role'] == 'user' else '你'}：{text}")
+        return "\n".join(lines)
 
     def _count_shielded_memories(self, principal_id: str, allowed_visibilities: tuple[str, ...] | None) -> int:
         if not allowed_visibilities:
@@ -671,7 +749,7 @@ class RecallService:
             " FROM memories m JOIN namespaces n ON n.id=m.namespace_id"
             " LEFT JOIN principals p ON p.id=n.owner_principal_id"
             f" WHERE m.namespace_id IN ({marks}) AND m.deleted_at IS NULL AND m.temporal != 'expired'{cond}"
-            " ORDER BY m.pinned DESC, (m.importance * 0.55 + m.activation * 0.45) DESC, m.updated_at DESC"
+            " ORDER BY instr(char(10)||m.cues||char(10), char(10)||'*'||char(10))>0 DESC, m.pinned DESC, (m.importance * 0.55 + m.activation * 0.45) DESC, m.updated_at DESC"
             " LIMIT ?",
             [*params, limit],
         )
@@ -692,7 +770,7 @@ class RecallService:
     def _search_memories(self, principal_id: str, query: str, *, limit: int,
                          query_vec, allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
         base_hits = self.memories.search(
-            principal_id, query, limit=limit, allowed_visibilities=allowed_visibilities, log_access=False
+            principal_id, query, limit=limit, allowed_visibilities=allowed_visibilities, log_access=False, cued=True
         )
         if query_vec is None:
             return base_hits
@@ -748,7 +826,8 @@ class RecallService:
             row["semantic_score"] = round(sim, 4)
             row["explanation"]["semantic_similarity"] = round(sim, 4)
             hybrid = (max(lex, sim) * 0.72 + (lex + sim) * 0.14) * (0.65 + 0.35 * row["importance"])
-            row["score"] = round(hybrid, 4)
+            if not row.get("cue"):
+                row["score"] = round(hybrid, 4)
 
         merged = list(by_id.values())
         merged.sort(key=lambda h: float(h.get("score") or 0.0), reverse=True)

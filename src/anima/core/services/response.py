@@ -341,7 +341,7 @@ def _solve(state: dict, line: str, turn: Turn, habits: set[str], pace: str) -> D
     for key, (text, example) in choices.items():
         if key in habits and key not in declined:
             return method(key, text, "沿用你们已经形成或手动设定的沟通方式。", example)
-    if state["trust"] >= 0.64 and state["warmth"] >= 0.60 and "ideas" not in turn.denied:
+    if (state.get("close") or state["trust"] >= 0.64 and state["warmth"] >= 0.60) and "ideas" not in turn.denied:
         return method("collaborate", "先验证最可能的做法，再给一个备选和切换条件。涉及改动仍须按授权执行。",
                       "已有一定协作基础，可以一起权衡备选。", "我有个备选，先验证最可能的做法。")
     if state["current"] in ("joy", "warm", "relief", "repair", "kept") and not state["inferred"]:

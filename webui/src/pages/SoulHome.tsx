@@ -1,12 +1,16 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Feather, History, MessageCircle, Pause, PencilLine, Play } from "lucide-react";
+import { Feather, History, Library, Pause, PencilLine, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Block } from "../bits";
 import { Portrait } from "../components/Portrait";
 import { Days } from "../companion/Days";
-import { Engraved, Facts, Places } from "../companion/Rail";
+import { Reminders } from "../companion/Reminders";
+import { StatusBoard } from "../companion/Board";
+import { BondCard } from "../companion/Bond";
+import { MoodFix } from "../companion/MoodFix";
+import { Engraved, Facts } from "../companion/Rail";
 import { Knock, OwnTime } from "../companion/OwnTime";
 import { Remember } from "../companion/Remember";
 import { TimeAxis } from "../companion/TimeAxis";
@@ -22,7 +26,7 @@ import { useResponsePreview } from "./FeelingJournal";
 import { api, type SoulProfile } from "../api";
 import type { Manner } from "../lib/manner";
 import type { Relationship } from "./RelationshipPanel";
-import { bondPercent, moodLabel, profileParts } from "../lib/soulHome";
+import { moodLabel, profileParts } from "../lib/soulHome";
 import { FirstSteps } from "../companion/FirstSteps";
 import "../soul-flame.css";
 
@@ -78,7 +82,7 @@ function Decision({ data, path }: { data: Relationship; path: string }) {
 
 type Props = {
   data: Relationship; path: string; busy: boolean; children: ReactNode;
-  journal: (moment?: string) => void; edit: () => void; speak: () => void; inspect: () => void;
+  journal: (moment?: string) => void; edit: () => void; speak: () => void; inspect: () => void; changed: () => void;
 };
 
 /* Everything about one companion that is not the mood itself: shared time, and what matters around it. */
@@ -87,9 +91,9 @@ export function SharedTime({ soul, at: { home, refresh, keeping, keep }, childre
     <TimeAxis soul={soul} home={home}/>
     <aside>
       <Engraved soul={soul} add={() => keep(true)}/>
+      <Reminders soul={soul}/>
       <Days soul={soul} home={home} refresh={refresh}/>
       {children}
-      <Places soul={soul} home={home}/>
     </aside>
     {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => void refresh()}/>}
   </div>;
@@ -115,15 +119,15 @@ export function Greeting({ soul, at, children }: { soul: SoulProfile; at: HomeSt
   const { go } = useApp();
   return <>
     <div className="soul-links">
-      <Button onClick={() => go("workbench/" + soul.id + "/playground")}><MessageCircle/>和 TA 聊聊</Button>
-      <Button variant="outline" onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
+      <Button onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
+      <Button variant="outline" onClick={() => go("memories/owners/" + soul.id)}><Library/>TA 记得什么</Button>
       {children}
     </div>
     <Facts home={at.home}/>
   </>;
 }
 
-export function SoulHome({ data, path, journal, edit, speak, inspect, busy, children }: Props) {
+export function SoulHome({ data, path, journal, edit, speak, inspect, changed, busy, children }: Props) {
   const f = data.feelings;
   const live = f.enabled && !f.locked;
   const { aura, gesture, hue, colors } = flameOf(f);
@@ -140,10 +144,10 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
   const voice = data.voice;
   const manner = useManner(profile?.id);
   const phrases = manner?.phrases ?? voice.phrases, avoid = manner?.avoid ?? voice.avoid;
-  const [length, selfName] = manner ? [{ auto: "", short: "话不多", medium: "三五句说清楚", long: "愿意多说一些" }[manner.length], manner.self_name] : ["", ""];
+  const [length, selfName] = manner ? [manner.length_own || { auto: "", short: "话不多", medium: "三五句说清楚", long: "愿意多说一些" }[manner.length], manner.self_name] : ["", ""];
   const style = voice.tone === "auto" && f.setting === "auto" && typeof persona?.speaking_style === "string"
     ? persona.speaking_style.trim() : "";
-  const initiative = { auto: "", listen: "多听一会", idea: "主动分享灵感", opinion: "独立判断" }[voice.initiative];
+  const initiative = voice.initiative_own || { auto: "", listen: "多听一会", idea: "主动分享灵感", opinion: "独立判断" }[voice.initiative];
   const speaking = {
     gentle: "说话温和，给你留出思考的时间。", frank: "有自己的判断，愿意直说理由。",
     calm: "话不多，愿意听你慢慢讲。", playful: "语气轻快，合适时会开个小玩笑。",
@@ -152,18 +156,14 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
   const attitude = data.manual.attitude ?? data.automatic.attitude;
   const showVoiceDetail = phrases.length > 0 || !!initiative || style.length > 40;
   const showSummary = f.enabled && !!lead && !!summary && summary !== lead;
-  const showBond = f.enabled && parts?.affect;
-  const hasDetails = !!showBond || others.length > 1 || showSummary || showVoiceDetail || avoid.length > 0;
+  const hasDetails = others.length > 1 || showSummary || showVoiceDetail || avoid.length > 0;
   const arc = f.enabled ? arcPoints(f) : [];
-  const closeness = f.warmth >= .68 ? "亲近" : f.warmth >= .5 ? "自在" : "保持分寸";
-  const trust = f.trust >= .64 ? "愿意一起拿主意" : f.trust >= .5 ? "愿意听你的判断" : "倾向先核实";
-  const exact = [["亲近感", f.warmth], ["信任度", f.trust]] as const;
   const tone = lookOf(profile).scene;
   const rows: { key: string; label: string; body: ReactNode; edit: () => void; action: string }[] = [
     { key: "attitude", label: "态度", action: "修改态度", edit, body: <>{attitude || "已隐藏"}{data.manual.attitude !== null && <small>手动固定</small>}</> },
     ...(impression ? [{ key: "impression", label: "印象", action: "修正印象", edit, body: impression }] : []),
     { key: "voice", label: "说话", action: "调整说话方式", edit: speak, body: <>
-      {dispositions[f.disposition]}{initiative && "，" + initiative}
+      {voice.tone_own || dispositions[f.disposition]}{initiative && "，" + initiative}
       {length && "，" + length}{selfName && "，自称「" + selfName + "」"}{phrases.length > 0 ? <>，常说{phrases.slice(0, 3).map(p => "「" + p + "」").join("")}</>
         : !initiative && "。" + (style && style.length <= 40 ? style : speaking)}</> },
   ];
@@ -182,14 +182,15 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
             {(lead || f.reason || f.current) && <p>{lead || summary}</p>}
             {others.slice(0, 1).map(line => <p className="soul-other" key={line}>{line}</p>)}
           </div>
+          {profile && live && <MoodFix soul={profile} feelings={f} changed={changed}/>}
           {arc.length >= 2 && <ol className="soul-arc" aria-label="近期心情变化">
             {arc.map((pt, idx) => {
               const now = idx === arc.length - 1;
               const source = arcSource(f, pt);
               const label = moodLabel(pt.mood);
-              const hint = source ? fmtTime(source.at) + " · " + source.label : "查看相处记录";
+              const hint = pt.why && pt.at ? fmtTime(pt.at) + " · " + pt.why : source ? fmtTime(source.at) + " · " + source.label : "查看相处记录";
               return <li key={idx} aria-current={now ? "step" : undefined}
-                style={{ "--step-hue": now ? hue : moodHue(pt.mood) } as CSSProperties}>
+                style={{ "--step-hue": now ? hue : moodHue(pt.mood, undefined, pt.tint) } as CSSProperties}>
                 <button type="button" title={hint} aria-label={(now ? "当前" : "此前") + label + "，" + hint}
                   onClick={() => journal(source?.id)}>{label}</button>
               </li>;
@@ -205,11 +206,12 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
       {profile && <Knock soul={profile} at={home}/>}
     </section>
+    {profile && f.enabled && parts?.affect && <BondCard soul={profile} journal={journal}/>}
+    {profile && <StatusBoard soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>
       <OwnTime soul={profile} at={home}/>
-      <Block tile="rose" title="TA 眼中的你" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>
+      <Block tile="rose" title="相处方式" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>
         <dl className="bond-rows">
-          {showBond && <div><dt>距离</dt><dd>{closeness}，{trust}{!data.messages && !f.locked && <small>初始设定，还没有相处记录</small>}</dd></div>}
           {rows.map(r => <div key={r.key}><dt>{r.label}</dt><dd>{r.body}</dd>
             <button className="quiet-icon" onClick={r.edit} disabled={busy} aria-label={r.action} title={r.action}><PencilLine/></button></div>)}
         </dl>
@@ -220,7 +222,6 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, busy, chil
           {showSummary && <p>{summary}</p>}
           {showVoiceDetail && <p>{style || speaking}</p>}
           {avoid.length > 0 && <p>避开　{avoid.join("、")}</p>}
-          {showBond && <p>{exact.map(([label, level]) => label + " " + (bondPercent(level) ?? 0) + "%").join("，")}</p>}
         </details>}
       </Block>
       <Block tile="leaf" title="我们的默契" action={children}>

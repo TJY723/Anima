@@ -78,10 +78,6 @@ export function Block({ id, title, hint, action, children, tile, className = "" 
   </section>;
 }
 
-export function Level({ value, label }: { value: number; label: string }) {
-  return <span className="level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><i style={{ width: value + "%" }}/></span>;
-}
-
 /* A quiet note on a plain tint. */
 export function Callout({ icon, children, tone = "default", className }: { icon?: ReactNode; children: ReactNode; tone?: "default" | "yellow" | "blue" | "red"; className?: string }) {
   const tint = tone === "yellow" ? "bg-[var(--tag-yellow)]" : tone === "red" ? "bg-[var(--tag-red)]" : "bg-[var(--wash)]";
@@ -120,7 +116,7 @@ export function Empty({ title, children, className }: { title: string; children?
   );
 }
 
-export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <p className="late py-6 text-[13.5px] text-muted-foreground">{children}</p>;
+export const Loading = ({ children = "正在读取……" }: { children?: ReactNode }) => <div role="status" className="late waiting"><span className="sr-only">{children}</span><i/><i/><i/></div>;
 
 /* busy + error state around one async action */
 export function useAction() {

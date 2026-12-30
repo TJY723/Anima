@@ -9,6 +9,7 @@ import { api, type Memory } from "../api";
 import { Callout, ErrorNote, Loading, useAction } from "../bits";
 import { fmtTime } from "../labels";
 import { useApp } from "../store";
+import { asYou } from "../lib/personal";
 
 type Ref = Pick<Memory, "id" | "revision">;
 type Result = { count: number; items: Ref[] };
@@ -23,7 +24,7 @@ export function applyBatch(action: MemoryAction, selected: Ref[], content?: stri
 export function offerUndo(action: "trash" | "merge", result: Result, reload: () => Promise<void>) {
   const trash = action === "trash";
   toast(trash ? "已将 " + result.count + " 条记忆移入回收站" : "已合并为一条记忆", {
-    description: trash ? "可在「全部记忆管理」的回收站恢复。" : "其余记忆已移入回收站。可以在详情中撤销。",
+    description: trash ? "可以在「工具 → 回收站」里找回。" : "其余记忆已移入回收站。可以在详情中撤销。",
     duration: 8500,
     action: {
       label: "撤销",
@@ -51,7 +52,7 @@ export function MergeDialog({ rows, cancel, accept, busy }: {
       <ol className="max-h-[21dvh] space-y-2 overflow-auto rounded-xl border bg-muted/30 p-3 text-sm">
         {rows.map((m, i) => <li className="flex gap-3" key={m.id}>
           <span className="shrink-0 text-primary">{i ? "合入" : "保留"}</span>
-          <span className="min-w-0 break-words">{m.content}</span>
+          <span className="min-w-0 break-words">{asYou(m.content)}</span>
         </li>)}
       </ol>
       <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">核对合并后的文字
@@ -124,10 +125,10 @@ export function RecycleBin({ close }: { close: () => void }) {
           <ul className="min-h-14 divide-y overflow-auto rounded-xl border bg-muted/20 px-3">
             {page.map(m => <li key={m.id}>
               <label className="flex cursor-pointer items-start gap-3 py-3 text-sm">
-                <Checkbox className="mt-1" disabled={confirm || act.busy} aria-label={"选择 " + m.content.slice(0, 36)}
+                <Checkbox className="mt-1" disabled={confirm || act.busy} aria-label={"选择 " + asYou(m.content).slice(0, 36)}
                   checked={selection.some(s => s.id === m.id)}
                   onCheckedChange={v => select(s => v ? [...s, m] : s.filter(o => o.id !== m.id))} />
-                <span className="min-w-0 break-words">{m.content}<span className="mt-1 block text-xs text-muted-foreground">
+                <span className="min-w-0 break-words">{asYou(m.content)}<span className="mt-1 block text-xs text-muted-foreground">
                   {m.namespace_title} · {fmtTime(m.deleted_at!)} 移除</span></span>
               </label>
             </li>)}

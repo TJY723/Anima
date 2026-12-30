@@ -9,6 +9,7 @@ import { fmtTime, platformLabel } from "../../labels";
 import { modelDestinations, type RecallMode } from "../../lib/playground";
 import { among, leftOut, recalledIn, type Turn } from "../../lib/talk";
 import { LEVEL } from "../../lib/time";
+import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
 import { MemoryWords } from "../RawWords";
 
@@ -80,7 +81,7 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
         <section>
           <h3>想起了 {items.length || "0"} 件事</h3>
           {items.length > 0 && <ul className="receipt-list">{items.map(m => <li key={m.id}>
-            <button type="button" className="receipt-memory" onClick={() => setPeek(m.id)}>{m.content}</button>
+            <button type="button" className="receipt-memory" onClick={() => setPeek(m.id)}>{asYou(m.content)}</button>
             <p>{LEVEL[m.level]}<button type="button" className="text-link" aria-expanded={words === m.id} onClick={() => setWords(words === m.id ? "" : m.id)}>
               {words === m.id ? "收起原话" : "看原话"}</button></p>
             {words === m.id && <MemoryWords id={m.id}/>}

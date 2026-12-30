@@ -6,6 +6,7 @@ import { ErrorNote, Loading } from "../bits";
 import { useGlide } from "../feel";
 import { fmtTime, kindLabel, platformLabel } from "../labels";
 import { moodHue } from "../lib/aura";
+import { asYou } from "../lib/personal";
 import { latestBook, moodLabel, profileParts } from "../lib/soulHome";
 import { groupTime, LEVEL, lunarDay, zone, type Row, type TimePage, type View } from "../lib/time";
 import type { Chapter } from "../pages/Memoirs";
@@ -34,8 +35,8 @@ function Entry({ row, view, soul, changed }: { row: Row; view: View; soul: SoulP
   const place = item.type === "memory" || item.platform ? platformLabel(item.platform) : "";
   switch (item.type) {
     case "memory":
-      title = <button type="button" onClick={() => setPeek(item.id)}>{item.title}</button>;
-      text = item.text;
+      title = <button type="button" onClick={() => setPeek(item.id)}>{asYou(item.title)}</button>;
+      text = item.text && asYou(item.text);
       from.push(item.level === "core" || item.level === "milestone" ? LEVEL[item.level] : kindLabel(item.kind));
       if (item.mood) from.push("那时" + moodLabel(item.mood));
       from.push(item.guessed ? "推测" : !item.origin && place === "手动" ? "你写下的" : place);
@@ -120,7 +121,9 @@ export function TimeAxis({ soul, home }: { soul: SoulProfile; home: HomeState["h
   }, [slot, soul.id, view]);
   useEffect(() => { shown.current = Math.max(PAGE, seen.get(slot)?.items.length ?? 0); }, [slot]);
   useEffect(() => { void load(); }, [load, overview]);
-  const now = new Date(), lunar = lunarDay(now);
+  const now = new Date(), outside = home?.outside;
+  // Browsers begin a few lunar months a day late, so the server has the first word.
+  const lunar = [outside?.lunar || lunarDay(now), ...(outside?.today ?? [])].filter(Boolean).join("，");
   const quiet = page && view !== "diary" && page.items.every(i => i.type === "met" && !i.origin);
   return <section className="time" aria-label="时光">
     <header>

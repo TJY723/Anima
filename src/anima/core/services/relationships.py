@@ -15,6 +15,7 @@ from anima.core.services.feelings import Disposition, Reading, correct, earlier_
 from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
+from anima.core.services.stages import standing
 from anima.core.services.understanding import ONE_AT_A_TIME, PACE, applicable, insights, learn, method_cue, safe
 from anima.core.services.voice import Voice
 
@@ -181,6 +182,8 @@ class RelationshipService:
             # The host receives prose only. An explicitly empty field suppresses that observation.
             # A request to listen or step back takes priority over standing style notes for this turn.
             replies = self._recent_replies(person, soul) if sources and (voice.phrases or state["threads"]) else []
+            stage, bond = standing(self.db, person, soul) if state["enabled"] and state["owner"] else (0, "")
+            state["close"] = stage >= 3
             habits, pace = _methods(manual["attitude"], signals, observations, muted)
             direction = plan(state, query if isinstance(query, str) else "", turn, replies, habits=habits, pace=pace)
             if direction.restrained:
@@ -193,8 +196,11 @@ class RelationshipService:
                 if voice.phrases
                 else 0
             )
-            if direction.restrained and voice.initiative != "auto":
-                voice = voice.model_copy(update={"initiative": "auto"})
+            if direction.restrained and (voice.initiative != "auto" or voice.initiative_own):
+                voice = voice.model_copy(update={"initiative": "auto", "initiative_own": ""})
+            # Right after a quarrel or a wish to be left alone, being close is nothing to act on.
+            tense = any(t["kind"] in ("space", "repair") and not t["inferred"] for t in state["threads"])
+            values["bond"] = "" if direction.restrained or tense else bond
             values["voice"] = voice.guidance(turn, turns=turns, recent_replies=replies)
             values.update(
                 disposition=state["disposition"],
@@ -208,10 +214,13 @@ class RelationshipService:
                 else "",
                 hold_style=turn.no_phrases,
                 neutral_address=direction.neutral_address,
-                hold_mood=bool(direction.method or direction.text or state["current"] or state["threads"] or turn.quiet),
+                hold_mood=bool(direction.method or direction.text or state["current"] or state["threads"] or state["felt"] or turn.quiet),
             )
             values["understanding"] = applicable(observations, query) if isinstance(query, str) and not turn.quiet else ""
             values["current"] = current
+            felt = state["felt"]
+            values["felt"] = (f"{felt['mood']}。" + (f"{felt['why'].rstrip('。')}。" if felt["why"] else "")
+                              + "让它自然影响你的语气，不用说出来。") if felt else ""
             return values
         labels: dict[str, list[str]] = {}
         for entry in evidence:
@@ -275,7 +284,9 @@ class RelationshipService:
         text = "\n".join(
             f"{label}：{values[k]}"
             for k, label in (
+                ("felt", "你此刻的心情"),
                 ("direction", "这次怎么回应"),
+                ("bond", "你们现在"),
                 ("method", "这次怎么解决"),
                 ("understanding", "默契线索"),
                 ("impression", "相处印象"),

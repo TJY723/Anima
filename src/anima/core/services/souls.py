@@ -29,6 +29,7 @@ from anima.core.services.appearance import change_appearance, read_appearance
 from anima.core.services.appraisal import MODEL_CUES, SIGNALS, appraise, first_hand
 from anima.core.services.appraisal import MOOD_PRESETS as MOOD_PRESETS
 from anima.core.services.characters import CharacterService
+from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.digest import DigestService
 from anima.core.services.feelings import feelings
 from anima.core.services.gateway import ModelGateway
@@ -247,6 +248,7 @@ class SoulService:
             "will": {
                 "enabled": bool(modules.get("will")),
                 "autonomy": will_autonomy,
+                "note": prof.get("will_note") or "",
                 "goals": will_goals,
             },
             "affect": {
@@ -365,6 +367,7 @@ class SoulService:
         core_values: list[dict[str, Any]] | None = None,
         self_narrative: str | None = None,
         will_autonomy: str | None = None,
+        will_note: str | None = None,
     ) -> dict[str, Any]:
         self.ensure_profile(soul_id)
         sets: list[str] = []
@@ -393,6 +396,12 @@ class SoulService:
                 raise PolicyViolation(f"未知自主度级别：{will_autonomy}")
             sets.append("will_autonomy=?")
             params.append(will_autonomy)
+        if will_note is not None:
+            note = " ".join(will_note.split())
+            if private_chat_text(note):
+                raise PolicyViolation("内容像是包含密码、密钥或电脑里的路径。这些文字会发给模型，请先去掉")
+            sets.append("will_note=?")
+            params.append(note[:120])
         if sets:
             sets.append("updated_at=?")
             params.append(utcnow())

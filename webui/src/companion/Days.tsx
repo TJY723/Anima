@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, type SoulProfile } from "../api";
 import { Block, ErrorNote, useAction } from "../bits";
-import { personalMemories } from "../lib/personal";
+import { asYou, personalMemories } from "../lib/personal";
 import { profileParts } from "../lib/soulHome";
 import { dateWords, daysIn, LEADS, levelOf, turnWords, zone, type Home, type SoulDate, type Suggestion } from "../lib/time";
 import { useApp } from "../store";
@@ -108,7 +108,7 @@ export function Days({ soul, home, refresh }: { soul: SoulProfile; home?: Home; 
   return <Block tile="gold" title="日期与约定" action={<button type="button" className="text-link" onClick={() => setOpen({ start: blankDay() })}>添加</button>}>
     {ahead.length + promises.length + goals.length > 0 ? <ul className="rail-rows">
       {ahead.slice(0, 4).map(line)}
-      {promises.map(m => <li key={m.id}><button type="button" onClick={() => setPeek(m.id)}><span>{m.content.split("\n", 1)[0]}</span><small>约定</small></button></li>)}
+      {promises.map(m => <li key={m.id}><button type="button" onClick={() => setPeek(m.id)}><span>{asYou(m.content.split("\n", 1)[0])}</span><small>约定</small></button></li>)}
       {goals.map(g => <li key={g.id}><p><span>TA 惦记着：{g.title}</span></p></li>)}
     </ul> : !found.length && <p className="empty-line">生日、纪念日和约好的事，TA 会提前想起来。</p>}
     {fresh}

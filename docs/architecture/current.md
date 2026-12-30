@@ -89,7 +89,8 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 2. 当前对话请求优先于历史习惯。[语气引导](../../src/anima/core/services/voice.py)按当前用语和最近回应生成简短提示。`POST /api/people/{pid}/relationships/{sid}/preview` 提供本地试写，保存使用相应关系的 `PATCH` 和版本号。
 3. [自动整理](../../src/anima/core/services/dreaming.py)按会话分段。候选记忆需要可验证的出处，冲突或缺少用户依据的内容需要复核。每段处理和进度一起提交，失败的段落保留待处理状态。
 4. [召回](../../src/anima/core/services/recall.py)先检查权限和场合，再构建允许使用的记忆、知识和历史片段。节能模式使用本地检索。深度模式能使用已配置的向量模型和重排接口。返回给应用的上下文不会自动变成最终回答。
-5. [模型网关](../../src/anima/core/services/gateway.py)统一选择接口、模型用途和预算，记录外发元数据。密钥与数据库分开保存。更换目标地址或协议需要重新指定密钥或显式清空。
+5. [问起往事](../../src/anima/core/services/remembering.py)时，召回结果的 `asked` 写明记得多少：`none`、`vague`、`faint` 或 `clear`，问「你还记得我吗」时是 `known`，其他消息为 `null`。对应的固定提醒放在上下文最后，不复述问题或记忆。没有字面匹配时再按主题词找一遍，只有本人在内置对话里才会附上可能沾边的其他记忆。内置对话还会核对回答，发现没有依据的往事就重问一次模型。MCP 的 `recall_memory` 另外返回 `found` 和 `advice`。
+6. [模型网关](../../src/anima/core/services/gateway.py)统一选择接口、模型用途和预算，记录外发元数据。密钥与数据库分开保存。更换目标地址或协议需要重新指定密钥或显式清空。
 
 ### 感受、修正与表达
 
@@ -112,6 +113,7 @@ Codex、Claude Code ── 应用令牌 ──→ FastAPI ──→ Anima 核心
 - 所有者通过 `POST /api/memories/batch` 提交操作及一组 `{id, revision}`，单批上限 200。冲突会中止整批。合并记录保留撤销所需的版本引用。清除一条记忆不会自动抹去原始对话。
 - 前端先取 `GET /api/memories/state`，变化时分页读取 `GET /api/memories/feed`。读取端在同一上界内翻页，发现代次变化时重载。列表按需增加渲染行，数据刷新不会强制把全库重新加入页面。
 - [整库备份](../../src/anima/core/services/backup_io.py)从 SQLite 在线快照取得附件清单、数据与数量。`GET /api/archive/backup` 下载 ZIP。`POST /api/archive/restore/preview` 检查清单、结构、内容摘要及 SQLite 完整性。`confirm` 或 `cancel` 使用预览标识。
+- [自动备份](../../src/anima/core/services/backups.py)由后台线程每天调用一次整库备份，写完重读校验，再按天和周清理。开关、位置和已存文件的摘要记在数据目录的 `backups/auto.json`，不进数据库，所以数据库坏了也能找回。`GET`、`PUT`、`POST /api/archive/auto` 查看、设置和立即备份，恢复沿用 `restore/preview`，用 `auto_name` 指定。桌面服务打开数据库前先检查文件，读不出来时向托盘发 `ANIMA_RESCUE`，得到用户同意才切换。
 - [切换数据](../../src/anima/core/services/recovery.py)前保存恢复点。替换中断时根据本地阶段记录继续或恢复原库。恢复后的数据库更换实例和接口标识，吊销应用令牌、清除模型用途并暂停整理。恢复点与备份内含私人数据。
 - 单灵魂 `.anima` 和网页文本胶囊各自独立。公开模板导出会重新核对预览摘要。网页复制会重新核对勾选内容。手工导入的正文仍需由使用者判断。
 

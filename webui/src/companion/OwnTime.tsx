@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button";
 import { api, type SoulProfile } from "../api";
 import { ErrorNote, useAction } from "../bits";
 import { askAbout, hourLight, nearHours, type Note, type Today } from "../lib/life";
+import type { Look } from "../lib/outside";
 import { stampOf, zone } from "../lib/time";
 import { useApp } from "../store";
 import { useRoom } from "./chat/room";
 import { Listen } from "./Listen";
+import { Sky } from "./Outside";
 import { RawWords } from "./RawWords";
 import { hush, useSpeech } from "./voice";
 import type { HomeState } from "./useHome";
@@ -49,7 +51,7 @@ function FirstWord({ soul, note, refresh }: { soul: SoulProfile; note: Note; ref
   </section>;
 }
 
-function Day({ soul, today, refresh }: { soul: SoulProfile; today: Today; refresh: () => Promise<void> }) {
+function Day({ soul, today, sky, refresh }: { soul: SoulProfile; today: Today; sky: Look | null; refresh: () => Promise<void> }) {
   const { go } = useApp();
   const { change } = useRoom(soul.id + ":dm");
   const act = useAction();
@@ -60,6 +62,7 @@ function Day({ soul, today, refresh }: { soul: SoulProfile; today: Today; refres
     <header><h2>TA 的一天</h2><span title="由模型按设定想象，不会记成你们的经历">想象出来的日常</span>
       <button type="button" className="quiet-icon" disabled={act.busy} aria-label="重写今天" title="重写今天，会调用一次模型" data-busy={act.busy || undefined}
         onClick={() => void again()}><RefreshCw/></button></header>
+    {sky && <Sky look={sky}/>}
     <ol data-whole={whole || undefined}>{today.hours.map(h =>
       <li key={h.at} data-when={h.when} data-far={!near.has(h.at) || undefined} aria-current={h.when === "now" ? "time" : undefined}
         style={{ "--hour": hourLight(h.at) } as CSSProperties}>
@@ -81,7 +84,7 @@ export function OwnTime({ soul, at: { home, refresh } }: { soul: SoulProfile; at
   const [closed, close] = useState(hinted);
   if (!home) return null;
   const { life, today } = home;
-  if (today) return <Day soul={soul} today={today} refresh={refresh}/>;
+  if (today) return <Day soul={soul} today={today} sky={home.outside.weather} refresh={refresh}/>;
   if (life.day) return <section className="own-day own-empty"><p>{soul.name}今天的安排还没写好。</p>
     <button type="button" className="text-link" disabled={act.busy} onClick={async () => {
       if (await act.run(() => api.post("/souls/" + soul.id + "/today?tz=" + zone()))) await refresh();

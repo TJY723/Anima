@@ -1,3 +1,4 @@
+import { ask } from "@/components/Ask";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpRight, PenLine } from "lucide-react";
 import { toast } from "sonner";
@@ -43,7 +44,7 @@ export function DiaryEntry({ soul, item, whole, changed }: { soul: SoulProfile; 
     edit(undefined); changed(); toast("改好了");
   }
   async function again() {
-    if (!window.confirm("重写会覆盖现在这篇" + (item.edited ? "，包括你改过的地方" : "") + "。继续吗？")) return;
+    if (!await ask({ title: "重写这一篇？", note: "现在这篇会被覆盖" + (item.edited ? "，包括你改过的地方。" : "。"), yes: "重写" })) return;
     const done = await act.run(async () => {
       const { model } = await api.get<Life>("/souls/" + soul.id + "/life");
       if (!model) throw Error("请先设置一个对话模型");
@@ -52,7 +53,7 @@ export function DiaryEntry({ soul, item, whole, changed }: { soul: SoulProfile; 
     if (done) { changed(); toast("重新写好了"); }
   }
   async function remove() {
-    if (!window.confirm("删掉这篇" + (review ? "回顾" : "日记，写进它的月度回顾也会一起收起") + "？聊天原话不受影响。")) return;
+    if (!await ask({ title: review ? "删掉这篇回顾？" : "删掉这篇日记？", note: (review ? "" : "写进它的月度回顾也会一起收起。") + "聊天原话不受影响。", yes: "删掉", danger: true })) return;
     if (await act.run(() => api.del(path))) { changed(); toast("已删掉"); }
   }
   if (draft) return <form className="diary-edit" onSubmit={e => void save(e)}>

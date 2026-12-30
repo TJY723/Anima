@@ -2,7 +2,7 @@
 .whose { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 30px; }
 .whose button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px 0 7px; border-radius: 19px; color: var(--muted-foreground); }
 .whose button:hover { background: var(--hover); color: var(--foreground); }
-.whose [aria-pressed=true] { background: var(--card); color: var(--foreground); font-weight: 600; }
+.whose [aria-pressed=true] { background: var(--card); color: var(--foreground); font-weight: 500; }
 .circle { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 0 60px; align-items: start; }
 .circle-list { position: sticky; top: 24px; display: grid; gap: 22px; }
 .circle-find { position: relative; display: block; }
@@ -13,26 +13,26 @@
 .circle-list button:hover { background: var(--hover); }
 .circle-list [aria-current] { background: var(--card); }
 .circle-list span:not(.person-mark) { min-width: 0; }
-.circle-list strong { display: block; font: 600 16px/1.5 var(--font-serif); }
+.circle-list strong { display: block; font: 500 16px/1.5 var(--font-serif); }
 .circle-list small { display: block; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; font: 500 17px/1 var(--font-serif); color: var(--primary); background: color-mix(in oklab, var(--cold) 16%, var(--card)); }
 
 .person > header { display: flex; align-items: center; gap: 20px; margin-bottom: 28px; }
 .person > header .person-mark { width: 68px; height: 68px; font-size: 29px; }
-.person > header h2 { display: flex; align-items: center; gap: 6px; font-size: 30px; font-weight: 600; line-height: 1.3; letter-spacing: .03em; }
+.person > header h2 { display: flex; align-items: center; gap: 6px; font-size: 30px; font-weight: 500; line-height: 1.3; letter-spacing: .03em; }
 .person > header p { color: var(--muted-foreground); }
-.weights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.weights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--card); overflow: hidden; }
 .weights button { display: grid; gap: 1px; padding: 13px 18px 14px; text-align: left; }
 .weights button + button { border-left: 1px solid var(--border); }
-.weights strong { font: 600 16px/1.6 var(--font-serif); }
+.weights strong { font: 500 16px/1.6 var(--font-serif); }
 .weights small { font-size: 13px; color: var(--muted-foreground); text-wrap: balance; }
 .weights button:hover:not(:disabled) { background: var(--hover); }
-.weights [aria-pressed=true], .weights [aria-pressed=true]:hover { background: color-mix(in oklab, var(--cold) 24%, var(--card)); box-shadow: inset 0 -2px 0 var(--primary); }
+.weights [aria-pressed=true], .weights [aria-pressed=true]:hover { background: var(--secondary); }
 .weights button:active:not(:disabled) { scale: 1; }
 .weight-note { min-height: 32px; margin-top: 6px; line-height: 32px; font-size: 13.5px; color: var(--muted-foreground); }
 .weight-note .text-link { margin-left: 6px; }
 .person-intro { display: grid; gap: 10px; margin: 24px 0 44px; }
-.person-intro label { font: 600 17px/1.6 var(--font-serif); }
+.person-intro label { font: 500 17px/1.6 var(--font-serif); }
 .person-intro small { display: block; font: 400 13.5px/1.65 var(--font-sans); color: var(--muted-foreground); }
 .count { font-size: 13px; color: var(--faint); }
 .person-notes { margin: 4px 0 16px; border-top: 1px solid var(--border); }
@@ -55,7 +55,7 @@
 .person > footer p { flex: 1 1 260px; font-size: 14px; color: var(--muted-foreground); }
 .person > footer .text-link { color: var(--destructive); }
 .nobody { display: grid; justify-items: start; gap: 10px; max-width: 46ch; padding: 40px 0; }
-.nobody h2 { font-size: 24px; font-weight: 600; }
+.nobody h2 { font-size: 24px; font-weight: 500; }
 .nobody p { margin-bottom: 8px; line-height: 1.8; color: var(--muted-foreground); }
 @media (max-width: 1080px) { .circle { grid-template-columns: 208px minmax(0, 1fr); gap: 0 36px; } .person-more { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) {

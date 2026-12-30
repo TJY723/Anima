@@ -12,7 +12,7 @@ from typing import Any
 from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, ModelGatewayError, NotFound, PolicyViolation
 from anima.core.services.gateway import ModelGateway, extract_json_object
-from anima.core.services.manner import note_for, saved
+from anima.core.services.manner import saved, writing_note
 from anima.core.services.story_writer import StoryWriter
 from anima.core.services.storytelling import permitted
 
@@ -137,7 +137,8 @@ class Pen:
     def ask(self, rules: str, author: Author, material: str, target: dict[str, str], *, purpose: str,
             refs: list[str] | tuple[str, ...] = (), as_json: bool = True, heat: float = .7) -> str:
         return self.gateway.chat(
-            [{"role": "system", "content": "\n\n".join(p for p in (rules, author.intro, note_for(self.db, target["model"])) if p)},
+            [{"role": "system", "content": "\n\n".join(p for p in (rules, author.intro,
+                                                                  writing_note(self.db, target["model"], [saved(self.db, author.id)])) if p)},
              {"role": "user", "content": material}],
             role=target["role"], purpose=purpose, json_mode=as_json, temperature=heat, item_refs=refs,
             approved=target).content

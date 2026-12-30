@@ -1,5 +1,6 @@
+import { ask } from "@/components/Ask";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Download, ExternalLink, Eye, EyeOff, Link2, LockKeyhole, Plus, RefreshCw, Unplug } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, Eye, EyeOff, LockKeyhole, Plus, RefreshCw, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +42,7 @@ function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void
   useEffect(() => { if (!seconds) onExpire(); }, [seconds, onExpire]);
   const copy = async () => {
     if (Date.now() >= value.until) return onExpire();
-    try { await navigator.clipboard.writeText(value.line); toast("已复制配对串，请粘贴到 AstrBot 插件设置"); }
+    try { await navigator.clipboard.writeText(value.line); toast("已复制，去 AstrBot 左侧的「Anima · 聊天记忆」粘贴"); }
     catch { toast("浏览器没有允许复制。请点眼睛图标查看配对串，再手动复制。"); }
   };
   if (!seconds) return null;
@@ -52,7 +53,7 @@ function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
     </div>
-    <p className={tips}>打开 AstrBot 的「扩展 → 插件」，找到「Anima · 聊天记忆」，把整行粘贴到它的配置里，保存后重载。每台机器人保留一行。</p>
+    <p className={tips}>打开 AstrBot，点左侧的「Anima · 聊天记忆」，把整行粘贴进去，点「连上」。左侧没有它的话，粘贴到「扩展 → 插件」里它的配置，保存后重载。</p>
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
       {reveal ? <textarea value={value.line} aria-label="一次性配对串" onFocus={e => e.target.select()} readOnly
         className="min-h-16 w-full resize-y break-all rounded-lg bg-muted p-2 font-mono text-xs" /> :
@@ -66,21 +67,20 @@ function PairingLine({ value, onExpire }: { value: Pairing; onExpire: () => void
   </div>;
 }
 
-export function AstrBotPanel({ legacy }: { legacy: boolean }) {
-  const { currentSoul, souls, go, overview, route } = useApp();
+/* Opened from the row of QQ or WeChat, so it only ever speaks of that one. */
+export function AstrBotPanel({ legacy, platform }: { legacy: boolean; platform: BotPlatform }) {
+  const { currentSoul, souls, go, overview } = useApp();
+  const place = platform === "qq" ? "QQ" : "微信", open = true;
   const choices = souls.filter(s => s.soul_type === "character");
-  const direct = route.page === "vessels" && route.astrbot;
   const active = choices.find(s => s.id === currentSoul?.id) ?? choices[0];
-  const [open, setOpen] = useState(!!direct);
   const [links, setLinks] = useState<BotLink[]>([]);
   const [people, setPeople] = useState<ChatPerson[]>([]);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const generation = useRef(0);
-  const openFirstForm = useRef(!!direct);
+  const openFirstForm = useRef(true);
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [soulId, setSoulId] = useState(active?.id ?? "");
   const [bot, setBot] = useState("");
-  const [platform, setPlatform] = useState<BotPlatform>("qq");
   const [address, setAddress] = useState(location.origin);
   const [mode, setMode] = useState<BotMode>("recall");
   const [selected, setSelected] = useState<string[]>([]);
@@ -90,6 +90,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
   const [confirmId, setConfirmId] = useState(false);
   const [consent, setConsent] = useState(false);
   const [persona, setPersona] = useState(true);
+  const [room, setRoom] = useState(true);
   const [groupText, setGroupText] = useState("");
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const act = useAction();
@@ -114,9 +115,9 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
       if (id !== generation.current) return;
       if (openFirstForm.current) {
         openFirstForm.current = false;
-        if (!list.length) setStep(1);
+        if (!list.some(l => l.platform === platform)) setStep(1);
       }
-      setLinks(list); setRefreshError(null);
+      setLinks(list.filter(l => l.platform === platform)); setRefreshError(null);
       if (persons) setPeople(persons);
       if (pairing) {
         const link = list.find(l => l.token_id === pairing.id);
@@ -130,7 +131,7 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
     } catch (error) {
       if (id === generation.current) setRefreshError((error as Error).message);
     }
-  }, [pairing]);
+  }, [pairing, platform]);
   useEffect(() => {
     void refresh(open);
     if (!open && !pairing) return () => { ++generation.current; };
@@ -161,18 +162,25 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
     if (!soul || !base || !bot.trim() || !chosen.length || !groups || already || act.busy || (needConsent && !consent)) return;
     const started = Date.now();
     const data = await act.run(() => api.post<{ id: string; token: string; expires_in: number }>(
-      linksPath + "?pair=true", { soul_id: soul.id, adapter_id: bot.trim(), account_ids: chosen.map(a => a.id), mode, persona, group_ids: groups }));
+      linksPath + "?pair=true", { soul_id: soul.id, adapter_id: bot.trim(), account_ids: chosen.map(a => a.id), mode, persona, group_ids: groups,
+        room: room && chosen.some(a => a.owner) }));
     if (data) {
       setPairing({ id: data.id, line: "anima1 " + base + " " + data.token, until: started + data.expires_in * 1000 });
       setStep(3);
     }
   }
 
+  async function openRoom(link: BotLink, on: boolean) {
+    if (!await act.run(() => api.patch(linksPath + "/" + link.token_id, { room: on }))) return;
+    await refresh();
+    toast(on ? "打开了。到 AstrBot 的插件页刷新一下就能看到" : "关上了。聊天不受影响");
+  }
+
   async function revoke(link: BotLink) {
-    if (!window.confirm("撤销「" + link.soul_name + " · " + link.adapter_id + "」的连接？这台机器人将无法继续使用该授权。已保存的记忆会保留。")) return;
+    if (!await ask({ title: "撤销「" + link.soul_name + " · " + link.adapter_id + "」的连接？", note: "这台机器人将无法继续使用该授权。已保存的记忆会保留。", yes: "撤销", danger: true })) return;
     if (await act.run(() => api.del("/tokens/" + link.token_id))) {
       await refresh();
-      toast("已撤销。请从插件配置移除对应的一行。");
+      toast("已撤销。AstrBot 那边的这条连接也可以移除了。");
     }
   }
 
@@ -190,29 +198,10 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
     return () => window.clearTimeout(timer);
   }, [pairing, refresh]);
 
-  const connected = links.filter(l => l.state === "paired" && l.account_ids.length).length;
   const showBinding = !existingOwner || adding;
-  return <section aria-label="QQ 和微信"
-    className="mb-6 min-w-0 rounded-2xl bg-card p-4 sm:p-6">
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <img src="/anima.svg" alt="" className="soul-mark size-10 shrink-0 rounded-xl bg-primary/5 p-1.5 ring-1 ring-primary/15"/>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">QQ 和微信</h2>
-          <p className={tips}>{connected ? connected + " 条已配对" + (links.some(l => l.group_ids.length) ? " · 含 QQ 群" : "") : "让伙伴带着性格和记忆，住进你的 QQ 和微信。"}</p>
-        </div>
-      </div>
-      <Button aria-expanded={open} variant={open || connected ? "outline" : "default"} size="sm"
-        className="max-[480px]:w-full" disabled={act.busy} onClick={() => {
-          if (!open && !links.length && !step) start();
-          setOpen(!open);
-        }}>
-        {open ? <><ChevronDown className="rotate-180"/>收起</> :
-          pairing ? "继续配对" : connected || links.length ? "管理 AstrBot" : <><Link2/>连接 AstrBot</>}
-      </Button>
-    </div>
-    {open && <div className="mt-4 grid min-w-0 gap-4 border-t pt-4 text-sm">
-      {legacy && <p className={tips}>检测到通用 AstrBot MCP 配置。它不区分聊天者。多人机器人请先在「本机应用」解除通用连接，避免同时注入个人记忆。</p>}
+  return <section aria-label={"在" + place + "里用"} className="min-w-0">
+    <div className="grid min-w-0 gap-4 text-sm">
+      {legacy && <p className={tips}>检测到通用 AstrBot MCP 配置。它不区分聊天者。多人机器人请先在下面「没检测到的应用」里解除通用连接，避免同时注入个人记忆。</p>}
       {refreshError && <div><ErrorNote error={refreshError}/><Button size="sm" variant="outline" onClick={() => void refresh()}>重新加载</Button></div>}
       {!step && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={tips}>更换账号、灵魂或权限时，撤销旧连接后重新配对。</p>
@@ -236,15 +225,6 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
             <label className="min-w-0">使用哪个灵魂
               <select aria-label="使用哪个灵魂" className={selectStyle} value={soulId} onChange={e => { setSoulId(e.target.value); setConsent(false); }}>
                 {choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-            <label className="min-w-0">聊天平台
-              <select aria-label="聊天平台" className={selectStyle} value={platform} onChange={e => {
-                setPlatform(e.target.value as BotPlatform); setSelected([]); setAccount(""); setBot("");
-                setAdding(false); setConfirmId(false); setConsent(false);
-              }}>
-                <option value="qq">QQ · OneBot 11</option>
-                <option value="wechat">微信 · weixin_oc</option>
               </select>
             </label>
           </div>
@@ -331,6 +311,11 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
               onChange={e => setPersona(e.target.checked)}/>
             <span>带上{soul?.name}的性格和说话方式<span className={cn(tips, "block")}>接在 AstrBot 原有人设后面。如果那边已经写了别的人设，建议只保留一个。</span></span>
           </label>
+          {chosen.some(a => a.owner) && <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" checked={room} disabled={act.busy}
+              onChange={e => setRoom(e.target.checked)}/>
+            <span>也能在 AstrBot 里打开 TA 的房间<span className={cn(tips, "block")}>在插件页里看和改{soul?.name}的记忆、心情、日记和说话方式，不用再回到这里。能登录那个 AstrBot 后台的人都看得到。只有{soul?.name}这一位，随时可以关。</span></span>
+          </label>}
           <div className="min-w-0">
             <h3 className="font-medium">允许灵魂做什么</h3>
             <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
@@ -392,6 +377,10 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
                 {link.mode !== "capture" && <span>上次读取　{fmtTime(link.last_recall_at)}</span>}
                 {link.mode !== "recall" && <span>上次记录　{fmtTime(link.last_capture_at)}</span>}
               </p>
+              {link.can_room && link.state === "paired" && <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={!!link.room} disabled={act.busy}
+                  onChange={e => void openRoom(link, e.target.checked)}/>也能在 AstrBot 里打开 TA 的房间
+              </label>}
             </div>
             <Button size="sm" variant="outline" aria-label={"撤销 " + link.adapter_id} disabled={act.busy} onClick={() => void revoke(link)}>
               <Unplug/>撤销
@@ -399,6 +388,6 @@ export function AstrBotPanel({ legacy }: { legacy: boolean }) {
           </div>;
         })}
       </div>}
-    </div>}
+    </div>
   </section>;
 }

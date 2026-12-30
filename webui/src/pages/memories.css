@@ -1,0 +1,114 @@
+/* The library: names on the left, lines on the right. The words are the interface, the tools wait beside them. */
+.mem-page { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 20px 56px; }
+.mem-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin-bottom: 16px; }
+.mem-head h2 { font: 500 21px/1.5 var(--font-serif); letter-spacing: .03em; }
+.mem-head p { font-size: 13.5px; color: var(--muted-foreground); }
+
+.mem-write { display: grid; border: 1px solid var(--input); border-radius: 10px; transition: border-color .15s; }
+.mem-write:focus-within { border-color: var(--foreground); }
+.mem-write textarea { width: 100%; max-height: 40dvh; padding: 13px 16px 6px; resize: none; field-sizing: content; background: none; outline: none; font-size: 15.5px; line-height: 1.7; }
+.mem-write textarea::placeholder { color: var(--faint); }
+.mem-write > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 8px 8px 12px; }
+.mem-write select { max-width: 220px; min-height: 32px; font-size: 13px; color: var(--muted-foreground); background: none; }
+.mem-write [data-slot=button] { margin-left: auto; }
+
+.mem-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 22px 0 6px; }
+.mem-search { display: flex; flex: 1 1 180px; align-items: center; gap: 9px; min-height: 38px; color: var(--faint); }
+.mem-search svg { width: 16px; height: 16px; }
+.mem-search input { flex: 1; min-width: 0; background: none; outline: none; font-size: 14.5px; color: var(--foreground); }
+.mem-search input::placeholder { color: var(--faint); }
+.mem-search:focus-within { box-shadow: 0 1px 0 var(--foreground); }
+.mem-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 11px; border-radius: 8px; font-size: 13.5px; color: var(--muted-foreground); white-space: nowrap; }
+.mem-tool:hover { background: var(--hover); color: var(--foreground); }
+.mem-tool:is([aria-pressed=true], [aria-expanded=true]) { background: var(--secondary); color: var(--foreground); }
+.mem-tool svg { width: 15px; height: 15px; }
+.mem-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 26px; padding: 8px 0 10px; }
+.mem-filters label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
+.mem-filters select { min-height: 32px; font-size: 13.5px; color: var(--foreground); background: none; }
+.mem-filters [data-on] { font-weight: 500; }
+
+.mem-digest { margin: 8px 0 4px; font-size: 13.5px; line-height: 1.8; color: var(--muted-foreground); }
+.mem-digest summary { cursor: pointer; list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-digest[open] summary { white-space: normal; }
+.mem-digest summary > span { margin-right: 12px; color: var(--faint); }
+.mem-digest > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+.mem-digest p { flex-basis: 100%; }
+.mem-digest small { color: var(--faint); }
+
+.mem-lines { margin-top: 10px; }
+.mem-lines + .mem-lines { margin-top: 34px; }
+.mem-lines h3 { display: flex; align-items: baseline; gap: 9px; padding: 14px 0 6px; font-size: 14.5px; font-weight: 500; }
+.mem-lines h3 small, .mem-lines h3 span { font-size: 13px; font-weight: 400; color: var(--faint); }
+.mem { position: relative; display: flex; align-items: flex-start; gap: 6px; padding: 13px 0 11px; border-top: 1px solid var(--border); }
+.mem-body { flex: 1; min-width: 0; }
+.mem-text { width: fit-content; max-width: 100%; margin: -3px -8px; padding: 3px 8px; border-radius: 6px; font-size: 15.5px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; cursor: text; }
+.mem-text:hover { background: var(--hover); }
+.mem-text:focus-visible { outline: 2px solid var(--ring); }
+.mem[data-old] .mem-text { color: var(--muted-foreground); text-decoration: line-through; text-decoration-color: var(--input); }
+.mem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 14px; margin-top: 3px; font-size: 12.5px; line-height: 1.9; color: var(--faint); }
+.mem-meta svg { display: inline; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1.5px; }
+.mem-guess { color: var(--soul-warm); }
+.mem-guess button { margin-left: 9px; padding: 0 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--input); color: var(--foreground); }
+.mem-guess button:hover { background: var(--hover); }
+.mem-cues { max-width: 100%; text-align: left; color: var(--muted-foreground); }
+.mem-cues:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.mem-do { display: flex; margin: -4px -6px 0 0; }
+.mem-pick { position: absolute; left: -28px; top: 18px; }
+.mem[data-picked]::before { content: ""; position: absolute; inset: 0 -8px 0 -36px; z-index: -1; border-radius: 8px; background: var(--muted); }
+@media (hover: hover) {
+  .mem :is(.mem-do, .mem-pick:not([data-shown], [data-state=checked])) { opacity: 0; transition: opacity .12s; }
+  .mem:is(:hover, :focus-within, [data-open], :has([data-state=open])) :is(.mem-do, .mem-pick) { opacity: 1; }
+}
+
+.mem-edit textarea { display: block; width: calc(100% + 16px); max-height: 56dvh; margin: -4px -8px 0; padding: 3px 7px; resize: none; field-sizing: content; border: 1px solid var(--foreground); border-radius: 6px; background: var(--card); outline: none; font-size: 15.5px; line-height: 1.75; }
+.mem-edit small, .mem-hint { font-size: 12.5px; line-height: 1.8; color: var(--faint); }
+.mem-panel { display: grid; gap: 11px; margin: 12px 0 8px; padding: 16px 18px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); }
+.mem-panel textarea { min-height: 0; field-sizing: content; font-size: 15px; line-height: 1.7; }
+.mem-panel .chips svg { display: inline; width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
+.mem-new { display: grid; gap: 8px; }
+.mem-new[data-waiting] { opacity: .5; }
+.mem-new small { font-size: 12.5px; color: var(--faint); }
+.mem-new > div, .mem-panel-do { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mem-new > div > small { margin-left: auto; }
+.mem-always { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.mem-always small { display: block; font-size: 12.5px; color: var(--faint); }
+.cue-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.cue-list li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 3px 2px 12px; border-radius: 8px; background: var(--secondary); font-size: 14px; }
+.cue-list button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--faint); }
+.cue-list button:hover { background: var(--hover); color: var(--foreground); }
+.cue-list svg { width: 12px; height: 12px; }
+.mem-menu { max-height: min(340px, 60dvh); overflow-y: auto !important; }
+.mem-menu small { margin-left: auto; padding-left: 18px; font-size: 12px; color: var(--faint); }
+
+.mem-picked { position: sticky; bottom: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; width: fit-content; max-width: 100%; margin: 20px auto 0; padding: 7px 7px 7px 18px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-high); }
+.mem-picked strong { margin-right: 8px; font-size: 14px; font-weight: 500; }
+
+.mem-swap form { display: grid; gap: 10px; }
+.mem-swap label { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; font-size: 14px; color: var(--muted-foreground); }
+.mem-swap textarea { width: 100%; max-height: 44dvh; padding: 11px 14px; resize: vertical; border: 1px solid var(--input); border-radius: 8px; background: none; outline: none; font-size: 14.5px; line-height: 1.8; }
+.mem-swap textarea:focus { border-color: var(--foreground); }
+.mem-swap label > select { justify-self: start; min-height: 36px; font-size: 14px; color: var(--foreground); background: none; }
+.mem-swap footer > .text-link { display: inline-flex; cursor: pointer; }
+.mem-swap ul { max-height: 38dvh; overflow-y: auto; margin-top: 4px; border-top: 1px solid var(--border); }
+.mem-swap li { padding: 9px 2px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.mem-swap del { color: var(--destructive); }
+.mem-swap ins { margin-left: 2px; text-decoration: none; font-weight: 500; box-shadow: 0 1px 0 var(--foreground); }
+.mem-swap footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.mem-swap footer small { margin-right: auto; font-size: 12.5px; color: var(--faint); }
+
+@media (max-width: 1100px) { .mem-page { gap: 20px 40px; } .mem-pick { position: static; margin: 7px 6px 0 0; } .mem[data-picked]::before { inset: 0 -8px; } }
+@media (max-width: 860px) { .mem-page { grid-template-columns: minmax(0, 1fr); } .mem-tools > :last-child { margin-left: auto; } }
+.mem-deep { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); cursor: pointer; }
+.mem-deep small { font-size: 12.5px; color: var(--faint); }
+.mem-why { color: var(--primary); }
+.mem-recall { max-width: 860px; }
+.mem-recall .mem-lines { margin-top: 28px; }
+.mem-sum { font-size: 14px; line-height: 1.8; color: var(--muted-foreground); }
+.mem-found { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 11px 0; border-top: 1px solid var(--border); }
+.mem-found > :is(p, button:first-child) { flex: 1 1 320px; text-align: left; font-size: 14.5px; line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+.mem-found > button:first-child:hover { text-decoration: underline; text-underline-offset: 4px; }
+.mem-found small { display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--faint); }
+.mem-missing .mem-search { border-bottom: 1px solid var(--border); }
+.mem-missing .chips { align-items: center; margin: 12px 0; }
+.mem-missing .chips span { margin-right: 4px; font-size: 13px; color: var(--muted-foreground); }
+.mem-missing .chips input { width: 130px; min-height: 34px; padding: 0 6px; background: none; outline: none; font-size: 13px; }

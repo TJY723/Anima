@@ -1,9 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/noto-sans-sc";
 import "@fontsource-variable/noto-serif-sc";
 import "./index.css";
 import "./feel.css";
+import "./controls.css";
 import AccessGate from "./AccessGate";
 import App from "./App";
 import { applyPrefs, browserBox, readPrefs } from "./lib/prefs";

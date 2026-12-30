@@ -3,9 +3,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Two themes, both cold and plain: pale ice by day, deep water by night. Neither changes with the companion.
-   --room holds the menu, --well holds the flame and the small world, --background everything that is read.
-   The colours of a companion stay on what is theirs: the picture, the scenery and the choices for them. */
+/* Two themes: ink on white by day, white on black by night. Neither changes with the companion.
+   Space and hairlines do the dividing. The only strong colour on a page is the flame. */
 :root, [data-tone="tide"] { --tone: #1f6786; --night-tone: #92d0e8; --air: #3aa6d0; }
 [data-tone="mist"] { --tone: #6355a4; --night-tone: #c9bdf6; --air: #8d7ae6; }
 [data-tone="fern"] { --tone: #37694c; --night-tone: #a8d8b6; --air: #4fae78; }
@@ -14,40 +13,40 @@
 [data-tone="dune"] { --tone: #825b18; --night-tone: #e8ca90; --air: #d99a2e; }
 
 :root {
-  --radius: 10px;
-  --room: #d3e4f0;
-  --well: #c0daeb;
-  --here: #f8fbfd;
-  --background: #ecf5fb;
-  --foreground: #13232f;
-  --card: #fafdff;
+  --radius: 8px;
+  --room: #ffffff;
+  --well: #ffffff;
+  --here: #f3f3f4;
+  --background: #ffffff;
+  --foreground: #17181a;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: #fcfeff;
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
   /* Accent: links, marks and the page that is open. Fill: the one solid button. Cold: a quiet wash of the same blue. */
-  --cold: #5aa3cf;
-  --primary: #17567f;
+  --cold: #8a93a3;
+  --primary: #3f4857;
   --primary-foreground: #ffffff;
-  --fill: #143f5e;
+  --fill: #17181a;
   --fill-foreground: #ffffff;
-  --secondary: #dde9f2;
+  --secondary: #f3f3f4;
   --secondary-foreground: var(--foreground);
-  --muted: #e3edf5;
-  --muted-foreground: #435664;
-  --accent: rgb(20 86 127 / 8%);
+  --muted: #f7f7f8;
+  --muted-foreground: #5f636a;
+  --accent: rgb(23 24 26 / 5%);
   --accent-foreground: var(--foreground);
   --destructive: #a13f36;
-  --border: rgb(20 68 102 / 13%);
-  --input: rgb(20 68 102 / 32%);
-  --ring: color-mix(in srgb, var(--primary) 45%, transparent);
+  --border: rgb(23 24 26 / 9%);
+  --input: rgb(23 24 26 / 24%);
+  --ring: color-mix(in srgb, var(--foreground) 38%, transparent);
   --sidebar: var(--room);
-  --faint: #4a5d6b;
-  --hover: rgb(20 86 127 / 7%);
-  --shade: #16394f;
-  --lift: 0 1px 2px rgb(22 57 79 / 5%);
-  --lift-high: 0 1px 2px rgb(22 57 79 / 6%), 0 24px 48px -24px rgb(22 57 79 / 38%);
-  --panel2: #fcfeff;
-  --glow: color-mix(in srgb, var(--primary) 22%, transparent);
+  --faint: #666a71;
+  --hover: rgb(23 24 26 / 4.5%);
+  --shade: #17181a;
+  --lift: 0 1px 2px rgb(23 24 26 / 4%);
+  --lift-high: 0 0 0 1px rgb(23 24 26 / 5%), 0 2px 6px rgb(23 24 26 / 4%), 0 18px 48px -16px rgb(23 24 26 / 18%);
+  --panel2: #ffffff;
+  --glow: color-mix(in srgb, var(--primary) 18%, transparent);
   --soul: var(--primary);
   --soul-warm: #b45a3a;
   --ground: var(--background);
@@ -65,31 +64,31 @@
 
 .dark {
   color-scheme: dark;
-  --room: #050d17;
-  --well: #0f2437;
-  --here: #13293d;
-  --background: #0a1624;
-  --foreground: #e3ecf3;
-  --card: #101f2f;
-  --popover: #14273a;
-  --cold: #58a9d8;
-  --primary: #9ccfec;
-  --primary-foreground: #0b1824;
-  --fill: #cde6f5;
-  --fill-foreground: #0a1a27;
-  --secondary: #182c3f;
-  --muted: #0f2032;
-  --muted-foreground: #aebdca;
-  --accent: rgb(147 203 236 / 13%);
+  --room: #0b0b0c;
+  --well: #0b0b0c;
+  --here: #1b1b1e;
+  --background: #0b0b0c;
+  --foreground: #ececee;
+  --card: #121214;
+  --popover: #19191c;
+  --cold: #8d95a3;
+  --primary: #c0c7d3;
+  --primary-foreground: #0b0b0c;
+  --fill: #f0f0f2;
+  --fill-foreground: #0b0b0c;
+  --secondary: #1b1b1e;
+  --muted: #141416;
+  --muted-foreground: #a5a7ad;
+  --accent: rgb(255 255 255 / 7%);
   --destructive: #eb9088;
-  --border: rgb(156 207 236 / 13%);
-  --input: rgb(156 207 236 / 30%);
+  --border: rgb(255 255 255 / 9%);
+  --input: rgb(255 255 255 / 22%);
   --sidebar: var(--room);
-  --faint: #9fb0be;
-  --hover: rgb(147 203 236 / 9%);
+  --faint: #8f9299;
+  --hover: rgb(255 255 255 / 5.5%);
   --shade: #000;
   --lift: 0 1px 2px rgb(0 0 0 / 20%);
-  --lift-high: 0 1px 2px rgb(0 0 0 / 24%), 0 24px 48px -24px rgb(0 0 0 / 80%);
+  --lift-high: 0 0 0 1px rgb(255 255 255 / 7%), 0 24px 56px -16px rgb(0 0 0 / 90%);
   --panel2: var(--card);
   --soul-warm: #e8a07f;
   --tag-gray: rgb(230 228 222 / 10%); --tag-gray-fg: #c9cbc9;
@@ -105,7 +104,9 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-weight-semibold: 500;
+  --font-weight-bold: 600;
+  --font-sans: "Inter Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --font-serif: "Noto Serif SC Variable", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
   --font-display: var(--font-serif);
   --font-mono: var(--font-sans);
@@ -135,18 +136,19 @@
   --color-hover: var(--hover);
   --color-callout: var(--callout);
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
-  --radius-3xl: 18px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-3xl: 14px;
 }
 
 @layer base {
   * { @apply border-border outline-ring/50; min-width: 0; }
   html, body, #root { height: 100%; }
-  body { @apply text-foreground font-sans antialiased; background: var(--ground); font-size: 14.5px; line-height: 1.65; }
-  h1, h2 { font-family: var(--font-serif); letter-spacing: .01em; }
+  body { @apply text-foreground font-sans antialiased; background: var(--ground); font-size: 14px; line-height: 1.7; }
+  .lucide { stroke-width: 1.6; }
+h1, h2 { font-family: var(--font-serif); font-weight: 500; letter-spacing: .02em; }
   h1, h2, h3, p { text-wrap: pretty; }
   time, input[type=date], input[type=datetime-local], .font-mono, .tabular-nums { font-variant-numeric: tabular-nums; }
   ::selection { background: var(--glow); }

@@ -12,6 +12,7 @@ import json
 import secrets
 import sqlite3
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any, Literal
@@ -20,7 +21,7 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.lock import DirectoryLock
 from anima.core.modules import SOUL_PRESETS, resolve_modules
-from anima.core.services import backup_io, recovery
+from anima.core.services import backup_io, recovery, stages
 from anima.core.services.agents import AgentService
 from anima.core.services.characters import CharacterService
 from anima.core.services.dates import DateIn, DateService
@@ -140,18 +141,18 @@ class ArchiveService:
         _check_zip_limits(zf, max_total=FULL_BACKUP_MAX_TOTAL_BYTES, max_member=FULL_BACKUP_MAX_MEMBER_BYTES,
                           max_members=FULL_BACKUP_MAX_MEMBERS, label="备份包")
 
-    def export_full_backup(self, target_path: str | Path) -> dict[str, Any]:
+    def export_full_backup(self, target_path: str | Path, stop: threading.Event | None = None) -> dict[str, Any]:
         return backup_io.export_snapshot(self.data_dir, Path(target_path), self.db,
-                                         check_limits=self.check_backup_limits)
+                                         check_limits=self.check_backup_limits, stop=stop)
 
     @staticmethod
-    def prepare_restore(archive_path: Path, stage: Path) -> dict[str, Any]:
+    def prepare_restore(archive_path: Path, stage: Path, own: backup_io.Own | None = None) -> dict[str, Any]:
         if not archive_path.is_file():
             raise NotFound("未找到整库备份文件")
         try:
             with zipfile.ZipFile(archive_path, "r") as zf:
                 ArchiveService.check_backup_limits(zf)
-                return backup_io.prepare(zf, stage)
+                return backup_io.prepare(zf, stage, own)
         except (zipfile.BadZipFile, sqlite3.DatabaseError, ValueError, TypeError, KeyError,
                 RuntimeError, EOFError, OverflowError, RecursionError) as exc:
             raise PolicyViolation("备份文件损坏或版本不兼容，请重新导出整库备份") from exc
@@ -225,7 +226,7 @@ class ArchiveService:
                 item["realm"] = "character_self" if item["space"] == "self" else "reality"
             else:
                 item.update(valid_from=m["valid_from"], valid_to=m["valid_to"], locked=bool(m["locked"]),
-                            tier=m["tier"])
+                            tier=m["tier"], cues=m["cues"])
             exported_mems.append(item)
 
         goals = self.souls.list_goals(soul_id) if mode == "private_full" else []
@@ -275,6 +276,7 @@ class ArchiveService:
             manner = self.db.query_one("SELECT manner_json FROM soul_manner WHERE soul_id=?", (soul_id,))
             if manner:
                 extra["manner"] = json.loads(manner["manner_json"])
+            extra["bond"] = stages.packed(self.db, self.owner_id, soul_id)
             extra["dates"] = [{**r, "yearly": bool(r["yearly"])} for r in map(dict, self.db.query(
                 "SELECT title,month,day,year,yearly,lead_days FROM soul_dates WHERE soul_id=? ORDER BY month,day,id", (soul_id,)))]
             extra["history"] = soul.get("affect_history") or []
@@ -313,6 +315,7 @@ class ArchiveService:
                     put("relationship.json", json.dumps(extra["relationship"], ensure_ascii=False).encode())
                 if "manner" in extra:
                     put("manner.json", json.dumps(extra["manner"], ensure_ascii=False, indent=2).encode())
+                put("bond.json", json.dumps(extra["bond"], ensure_ascii=False, indent=2).encode())
                 hist = extra["history"]
                 put("affect_history.jsonl", ("\n".join(json.dumps(x, ensure_ascii=False) for x in hist) + ("\n" if hist else "")).encode("utf-8"))
                 put("dates.json", json.dumps(extra["dates"], ensure_ascii=False, indent=2).encode())
@@ -390,17 +393,19 @@ class ArchiveService:
             relation = json.loads(zf.read("relationship.json")) if "relationship.json" in checks else None
             days = json.loads(zf.read("dates.json")) if "dates.json" in checks else []
             manner = json.loads(zf.read("manner.json")) if "manner.json" in checks else None
+            bond = json.loads(zf.read("bond.json")) if "bond.json" in checks else None
             if manifest["mode"] == "share_sanitized":
-                if channels or relation or days or manner:
+                if channels or relation or days or manner or bond:
                     raise PolicyViolation("分享包不可导入私人关系、日期或渠道")
                 # Older templates could include private goals. Do not reactivate them.
                 will_doc = {"goals": []}
             if manifest.get("memory_count") != len(mem_items) or soul_doc.get("soul_type") not in ("character", "assistant"):
                 raise PolicyViolation("档案包的角色类型或记忆数量与清单不符")
-        return manifest, soul_doc, mem_items, will_doc, channels, relation, days, manner
+        return manifest, soul_doc, mem_items, will_doc, channels, relation, days, manner, bond
 
     def _apply_bundle(self, manifest: dict, soul_doc: dict, mem_items: list, will_doc: dict, channels: list,
-                      relation: dict | None, days: list, manner: dict | None = None, *, rename_to: str | None) -> dict[str, Any]:
+                      relation: dict | None, days: list, manner: dict | None = None,
+                      bond: dict | None = None, *, rename_to: str | None) -> dict[str, Any]:
         desired_name = (rename_to or soul_doc.get("name") or "导入灵魂").strip()
         if not desired_name or len(desired_name) > 100 or "\x00" in desired_name:
             raise PolicyViolation("请提供 1 到 100 个字符的角色名称")
@@ -476,6 +481,8 @@ class ArchiveService:
             RelationshipService(self.db).edit(self.owner_id, new_id, change)
         if manner is not None:
             keep(self.db, new_id, Manner.model_validate(manner))
+        if bond is not None:
+            stages.keep(self.db, new_id, stages.Kept.model_validate(bond))
 
         imported_mems = 0
         for item in mem_items:
@@ -495,7 +502,7 @@ class ArchiveService:
                 stability=float(item.get("stability", 0.5)),
                 activation=float(item.get("activation", 1.0)),
                 pinned=not shared and bool(item.get("pinned", False)),
-                tier=None if shared else item.get("tier"),
+                tier=None if shared else item.get("tier"), cues="" if shared else item.get("cues") or "",
                 valid_from=item.get("valid_from"), valid_to=item.get("valid_to"),
                 visibility=item.get("visibility") or "private",
                 occurred_at=item.get("occurred_at"),

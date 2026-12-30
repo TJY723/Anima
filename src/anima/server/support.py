@@ -6,6 +6,7 @@ import json
 import logging
 import platform
 import re
+import sys
 import traceback
 from collections import deque
 from pathlib import Path
@@ -24,6 +25,27 @@ REPO = "TJY723/Anima"
 PAGE = f"https://github.com/{REPO}/releases"
 KEY = "updates"
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:[-.]?(a|alpha|b|beta|rc)[-.]?(\d+))?", re.I)
+
+
+def steady_platform() -> None:
+    """Answer Python's question about the Windows version from what this process already knows.
+
+    ``platform`` asks a system service on a thread that can outlive the question. On a busy computer that
+    ends the whole program (python/cpython#125315, not mended in 3.12), and uvicorn asks it as well.
+    """
+    if sys.platform != "win32" or not hasattr(platform, "_wmi_query"):
+        return
+    now = sys.getwindowsversion()
+    known = {"Version": ".".join(map(str, max(now[:3], now.platform_version))), "ProductType": str(now.product_type),
+             "BuildType": "Multiprocessor Free", "ServicePackMajorVersion": str(now.service_pack_major),
+             "ServicePackMinorVersion": str(now.service_pack_minor)}
+
+    def answer(table: str, *keys: str) -> list[str]:
+        if table != "OS" or not known.keys() >= set(keys):
+            raise OSError("not asked")  # platform then reads the environment, as it did before.
+        return [known[k] for k in keys]
+
+    platform._wmi_query = answer
 
 
 class UpdateError(AnimaError):

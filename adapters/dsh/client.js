@@ -7,15 +7,17 @@ window.__ModuleLoader__.load({
     const name = "dsh-anima-memory";
     const messages = {
       conflict: "其他人已经更新了任务。请先复制草稿，再刷新进度核对。",
-      owner: "请在运行 DSH 的电脑上打开本机页面，并刷新一次。",
+      owner: "请用本人账号打开 DSH，并刷新一次。",
       workspace: "这个工作区已移除，请刷新列表。",
       note: "内容过长或可能包含凭据、代码、路径，请检查后再保存。",
       busy: "另一个操作还在进行，稍后再试。",
       connected: "先断开现有连接，再更换角色或模式。",
-      invite: "请复制 Anima 生成的完整连接码，仅支持本机地址或 HTTPS。",
+      invite: "请复制 Anima 生成的完整连接码。DSH 在手机上时，生成时要选「手机上的 DSH」。",
       revoked: "连接码已失效或授权已撤销。请从 Anima 重新获取连接码。",
       denied: "请在 Anima 检查角色权限。包含隐私标记的消息会跳过。",
-      offline: "未能连接。请确认 Anima 正在运行，服务地址正确。",
+      offline: "未能连接。请确认 Anima 正在运行。DSH 在手机上时，还要和电脑在同一个网络。",
+      stranger: "这个地址上的不是你配对的那台电脑，没有发送任何内容。",
+      address: "请填写电脑在家里的地址，例如 192.168.1.8。",
       storage: "DSH 无法读写本机存储，请检查工作区和凭据服务。",
       invalid: "连接信息有误，请确认 Anima 与插件版本兼容。",
       full: "工作区记忆已满。新内容没有保存，请编辑后再试。",
@@ -44,7 +46,7 @@ window.__ModuleLoader__.load({
       if (!proof) throw new Error("owner");
       const result = await fetch("/anima-memory/manage", {
         method: "POST", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "X-Anima-View": proof },
+        headers: { "Content-Type": "application/json", "X-Dsh-Anima-View": proof },
         body: JSON.stringify(body),
       });
       if (!result.headers.get("content-type")?.includes("application/json")) throw new Error("owner");
@@ -109,6 +111,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       const [notice, setNotice] = React.useState("");
       const [confirm, setConfirm] = React.useState(false);
+      const [address, setAddress] = React.useState("");
       const [loaded, setLoaded] = React.useState(false);
       const current = items.find(item => item.id === id);
       const linked = ["soul", "memory"].includes(current?.mode);
@@ -125,6 +128,7 @@ window.__ModuleLoader__.load({
         setNote(w?.note || "");
         setWrite(!!w?.write);
         setInvite("");
+        setAddress("");
         setNotice(messages[w?.notice] || "");
       }
       async function reload() {
@@ -140,7 +144,7 @@ window.__ModuleLoader__.load({
           await reload();
           if (action !== "list") setNotice(data.revokeOnServer ? messages.revokeOnServer : {
             pair: "连接成功。从下一条消息开始生效。", disconnect: "已断开。之后的新消息不会再经过这个连接。",
-            check: "连接正常。", local: "已保存。在这个工作区的新对话也会带上这份记忆。",
+            check: "连接正常。", move: "已换到新地址。", local: "已保存。在这个工作区的新对话也会带上这份记忆。",
           }[action]);
         } catch (error) {
           if (error.message === "revoked") { try { await reload(); } catch { setLoaded(false); } }
@@ -153,7 +157,7 @@ window.__ModuleLoader__.load({
         confirm && paragraph((local || draft) ? "清除此工作区的本地记忆？" : "停止使用这份授权？已进入历史的内容仍会留在 DSH。"),
         confirm && btn("取消", () => setConfirm(false)),
         btn(confirm ? "确认断开" : (local ? "清除并停用" : draft ? "删除草稿" : "断开连接"), () => confirm ? act("disconnect") : setConfirm(true), confirm ? "danger" : ""));
-      const peer = invite.split("|")[1];
+      const peer = invite.split("|")[1]?.replaceAll(",", " 或 ");
       return h("section", { className: "anm-dsh", "aria-label": "Anima 记忆" },
         h("style", null, css),
         h("div", { className: "hero" }, mark(), h("div", { style: { flex: 1 } },
@@ -163,7 +167,7 @@ window.__ModuleLoader__.load({
           h("h3", null, "再刷新一次，就能选择工作区"),
           paragraph("刚启用插件时，需要刷新 DSH 才能确认本机身份。请先保存工作，再点下方按钮。"),
           btn("刷新并继续", () => window.location.reload(), "primary"),
-          paragraph("刷新后重新打开「插件 → Anima 记忆」。如果仍看到这里，请使用运行 DSH 的电脑和本人账号。")),
+          paragraph("刷新后重新打开「插件 → Anima 记忆」。如果仍看到这里，请使用本人账号打开 DSH。")),
         notice && h("div", { role: "status", className: "notice" }, notice),
         loaded && !current && h("div", { className: "pane" }, h("h3", null, "先在 DSH 打开一个工作区"),
           paragraph("在侧栏添加文件夹，然后回到这里点「刷新」。未选择的工作区不使用 Anima。")),
@@ -182,7 +186,11 @@ window.__ModuleLoader__.load({
             current.write && paragraph(current.mode === "memory" ? "仅在你明确说「请记住……」时保存。" :
               "已完成对话的简短用户消息会进入相处记录。说「请记住……」直接保存，或说「不要记录」跳过。"),
             current.project && h(Project, { key: id, id }),
-            paragraph(current.origin),
+            paragraph(current.origin.replaceAll(",", " 或 ")),
+            current.nearby && h("details", null, h("summary", { style: { cursor: "pointer" } }, "电脑换了地址？"),
+              h("label", null, "在 Anima 的「手机上的 DSH」里能看到现在的地址", h("input", { className: "field", value: address,
+                inputMode: "decimal", placeholder: "192.168.1.8", onChange: e => setAddress(e.target.value.trim()) })),
+              btn("改用这个地址", () => act("move", { address }), "", { disabled: busy || !address })),
             h("div", { className: "row" }, btn("检查连接", () => act("check"), "primary"), forget),
             paragraph("要更换角色或权限，先断开，再从 Anima 生成新连接码。建议换角色后新开对话。"))
           : step === "local" ? h("div", { className: "pane" },
@@ -199,7 +207,7 @@ window.__ModuleLoader__.load({
             local && paragraph("连接后只使用 Anima 提供的记忆。已保存的本地内容将暂停使用，断开后仍能找回。"),
             paragraph("打开 Anima → 连接应用 → DeepSeek Harness，选择角色和权限，复制 5 分钟内有效的连接码。"),
             h("label", null, "一次性连接码", h("input", {
-              type: "password", className: "field", value: invite, autoComplete: "off", maxLength: 400,
+              type: "password", className: "field", value: invite, autoComplete: "off", maxLength: 1400,
               onChange: e => setInvite(e.target.value.trim()), placeholder: "在这里粘贴，别发到聊天中",
             })),
             peer && paragraph("将连接 " + peer.slice(0, 160) + "。请确认这是你的服务地址。"),

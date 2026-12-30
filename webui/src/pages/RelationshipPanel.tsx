@@ -80,14 +80,14 @@ export function PairMemory({ person, soul, path, chat, featured }: { person: str
   return <>
     {problem && <div><ErrorNote error={problem} /><Button variant="outline" size="sm" onClick={() => void load()}>重试</Button></div>}
     {data ? <RelationshipPanel key={path} path={path} person={person} soul={soul} busy={act.busy} data={data} error={act.error} chat={chat} featured={featured}
-      save={save} clearError={() => act.setError(null)} /> : problem ? (featured === "archive" && <PersonalArchive/>) : <Loading />}
+      refresh={() => void load()} save={save} clearError={() => act.setError(null)} /> : problem ? (featured === "archive" && <PersonalArchive/>) : <Loading />}
   </>;
 }
 
-function RelationshipPanel({ path, person, soul, data: source, busy, error, save, clearError, chat, featured }: {
+function RelationshipPanel({ path, person, soul, data: source, busy, error, save, clearError, refresh, chat, featured }: {
   path: string; person: string; soul: string; data: Relationship; busy: boolean; error: string | null;
   featured?: boolean | "archive"; chat?: () => void;
-  save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void;
+  save: (changes: Correction, revision: number) => Promise<boolean>; clearError: () => void; refresh: () => void;
 }) {
   // Keep the homepage and its edit/fix controls on the same reading.
   const data = featured === true ? {
@@ -131,7 +131,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
         <Impression journal={openJournal} speak={speak} compact data={data} soul={soul} edit={edit} inspect={() => setSources(true)} chat={chat} busy={busy} />
         <Understanding data={data} busy={busy} error={error} save={save} soul={soul} />
       </PersonalArchive> : <SoulHome path={path} data={data} journal={moment => { clearError(); setJournal({ moment }); }} speak={speak} edit={edit}
-        inspect={() => setSources(true)} busy={busy}>
+        inspect={() => setSources(true)} busy={busy} changed={refresh}>
         <Understanding compact data={data} busy={busy} error={error} save={save} soul={soul} />
       </SoulHome>}
       <Dialog open={sources} onOpenChange={setSources}>

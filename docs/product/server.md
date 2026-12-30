@@ -32,7 +32,7 @@ docker compose exec anima pair
 
 ## 让 DeepSeek Harness 接入
 
-服务器包内置与 Windows 相同的 `dsh-anima-memory` 插件。请在运行 DSH 的电脑上，用 HTTPS 或本机 SSH 隧道打开 Anima。首次设置的「连接应用」和之后的「连接应用 → 常用软件」都有 DeepSeek Harness。
+服务器包内置与 Windows 相同的 `dsh-anima-memory` 插件。请在运行 DSH 的电脑上，用 HTTPS 或本机 SSH 隧道打开 Anima。首次设置的「连接应用」和之后的「连接应用」都有 DeepSeek Harness。
 
 1. 展开 DeepSeek Harness，点「下载 DSH 插件」。打开 DSH 的「插件 → 添加插件」，粘贴下载文件的完整路径，点「安装 → 立即启用」。已装好插件可跳过。首次启用若提示刷新，点「刷新并继续」，再打开「插件 → Anima 记忆」。
 2. 在 Anima 点「已安装，选择角色」。已有其他灵魂插件时保留「只补记忆」。想使用相处经历就选「角色与记忆」。默认只读角色专属记忆。若测试前面保存在「关于我」的偏好，需单独允许读取。
@@ -68,6 +68,7 @@ memory.example.org {
 ## 数据、更新和恢复
 
 - Compose 把数据库、附件与本机恢复点放在名为 `memory` 的项目专属数据卷里，挂载到 `/data`。容器程序文件只读。更新时保持原目录、项目名和数据卷不变。换目录或改项目名后遇到空白页面，先查 `docker compose ls` 和 `docker compose ps`。
+- 服务每天自动备份一次，存在同一个数据卷的 `/data/backups`。它防误删和文件损坏，防不了整台机器或数据卷丢失，请定期另外下载一份。数据库损坏打不开时，先停下服务，再对这个数据卷运行 `anima rescue --data-dir /data`，会换回最近一份能用的备份，坏掉的文件留在 `/data/recovery`。
 - 升级前到「系统设置 → 备份与用量」下载整库 ZIP。备份没有加密，应当单独保管。模型密钥不随整库 ZIP 迁移。镜像内没有桌面凭据管理器，配置云模型时，模型密钥会以明文保存在私有卷中。没有配置模型也能做本地检索和关系观察。
 - 将新包解压到干净目录，用原先的 Compose 项目名、端口运行 `COMPOSE_PROJECT_NAME=原项目名 sh deploy/start-server.sh`。不要混用两版文件。服务会保留数据卷。临时停止用 `docker compose stop`，重开用 `docker compose start`。不要给日常项目使用删除卷的命令。
 - 浏览器只允许下载服务器备份。**恢复到新项目**时先准备一份可信 ZIP，在相同的源码目录用一个从未使用过的项目名执行下列命令。示例使用 Linux shell、独立卷及另一个主机端口，原服务可继续运行。请先确认硬盘空间充足。

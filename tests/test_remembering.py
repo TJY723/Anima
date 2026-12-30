@@ -1,0 +1,223 @@
+"""What TA does not remember is said to be forgotten. All names, facts and conversations here are made up."""
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from access_helpers import owner_client
+from anima import Anima
+from anima.core.secrets import MemorySecretStore
+from anima.core.services.events import EventIn
+from anima.core.services.live import Live
+from anima.core.services.manner import Manner, MannerIn
+from anima.core.services.remembering import FAINT, GUESS, ROOM, aside, asks, invents, looked_up, told
+from anima.mcp_server import McpDispatcher
+from test_astrbot_links import auth, create_link, request
+from test_live import sse
+
+ASKED = {
+    "你还记得我们上次去哪里玩吗？": "none", "还记得我的猫叫什么吗": "none", "你记不记得我跟你说过的那个面试？": "none", "我有没有跟你提过我姐姐": "none",
+    "我上次说我要去哪来着？": "none", "昨天我们聊了什么？": "none", "我生日是哪天？": "none", "我最喜欢的颜色是什么": "none", "我对什么过敏？": "none",
+    "我们第一次见面是在哪儿？": "none", "我记得你说过喜欢海，对吗？": "none", "你上次答应我什么了": "none", "早呀，今天好冷。你还记得我说想学滑雪吗？": "none",
+    "那台旧相机是谁留下的？还记得吗": "none", "你忘了吗": "vague", "那件事你还有印象吗": "vague", "你还记得上次那件事吗": "vague", "你还记得我吗？": "known", "你是不是忘了我？": "known",
+}
+ORDINARY = [
+    "我还记得那天的海", "记得早点睡，好吗？", "你要记得吃饭哦", "别忘了明天的会，知道吗", "我都说过多少次了！", "你听说过黑洞吗", "我的代码错在哪里", "我该喜欢什么样的人",
+    "今天吃什么", "昨天你怎么没理我？", "之前那段代码哪里报错了", "我忘了带伞，怎么办？", "你叫什么名字", "我怕黑，怎么办", "上次的饭真好吃", "你喜欢什么", "你还记得静夜思吗？",
+    "推荐几部电影吧，我之前看过什么都行", "", "```\n还记得吗？\n```",
+]
+
+
+@pytest.mark.parametrize("line", ASKED)
+def test_a_question_about_the_past_is_noticed(line):
+    assert asks(line).level() == ASKED[line]
+
+
+@pytest.mark.parametrize("line", ORDINARY)
+def test_everything_else_stays_an_ordinary_message(line):
+    assert asks(line) is None
+
+
+def test_what_counts_as_an_answer():
+    cat = asks("还记得我的猫叫什么吗")
+    assert cat.touches("用户养了一只猫，叫年糕") and not cat.touches("用户在学大提琴")
+    assert asks("还记得我们去青岛吃海鲜吗").touches("在青岛吃过一次海鲜")
+    assert asks("你忘了吗").touches("随便什么") is False
+    # An application may use any words for what it looks up.
+    assert looked_up("猫的名字").units and looked_up("？") is None
+
+
+def test_dates_nobody_wrote_down_are_noticed():
+    known = "用户 11 月 17 日去看展，早上九点半出门"
+    assert not invents("clear", "是十一月十七号，九点半出的门。", known)
+    assert invents("clear", "是十二月三日。", known) and invents("faint", "凌晨三点吧", known)
+    assert not invents("clear", "一点也不远，去过一次。", known) and not invents(None, "十二月三日", known)
+    for honest in ("想不起来了，讲给我听？", "是哪件事？", "我没有印象", "你没跟我说过", "忘了"):
+        assert not invents("none", honest)
+    assert invents("none", "当然记得，怎么会忘。") and invents("vague", "记得，你站了很久。")
+
+
+@pytest.fixture()
+def s(tmp_path):
+    calls, answers = [], []
+
+    def answer(req):
+        calls.append(json.loads(req.content)["messages"])
+        text = answers.pop(0) if answers else "想不起来了，讲给我听？"
+        if text is None:
+            return httpx.Response(503, json={})
+        return sse(text) if b'"stream"' in req.content else httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    with Anima.open(tmp_path / "a", secret_store=MemorySecretStore(), transport=httpx.MockTransport(answer)) as a:
+        a.soul = a.characters.create("潮汐", persona={"personality": "安静"}, share_global=True)
+        a.ns = a.characters.get(a.soul)["character_namespace_id"]
+        a.gateway.set_role("chat", a.gateway.create_provider("服务", "openai_compatible", "https://mock.invalid/v1", api_key="sk-test")["id"], "words")
+        a.calls, a.answers = calls, answers
+        a.keep = lambda text, **more: a.memories.add(a.owner_id, a.ns, text, **more)
+        yield a
+
+
+def test_nothing_found_is_said_plainly_and_last(s):
+    s.keep("用户不吃香菜。")
+    turn = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？")
+    system, said = s.calls[0][0]["content"], s.calls[0][-1]["content"]
+    assert turn["asked"] == "none" and system.endswith(told("none")) and said == "还记得我的猫叫什么吗？" + aside("none")
+    assert turn["said"] == "还记得我的猫叫什么吗？" and len(s.calls) == 1
+    # An ordinary message is sent exactly as it was written.
+    s.simulate_soul_turn(s.soul, "今天有点累")
+    assert s.calls[-1][-1]["content"] == "今天有点累" and "以前的事" not in s.calls[-1][0]["content"]
+
+
+def test_a_memory_in_other_words_is_found_by_a_wider_look(s):
+    s.keep("用户喜欢先看例子。", cues="*", pinned=True)
+    s.keep("用户在学大提琴，每周三晚上上课。")
+    turn = s.simulate_soul_turn(s.soul, "你还记得我学什么乐器吗？")
+    assert turn["asked"] == "clear" and "大提琴" in s.calls[0][0]["content"] and s.calls[0][0]["content"].endswith(told("clear"))
+    assert "大提琴" in turn["memories"][0]["content"] and len(turn["memories"]) == 2
+    # Nothing shares a word with this one. What might answer it stands there, and it is still called not found.
+    turn = s.simulate_soul_turn(s.soul, "我最怕什么？")
+    assert turn["asked"] == "none" and "大提琴" in s.calls[-1][0]["content"]
+
+
+def test_faded_memories_and_guesses_are_told_apart(s):
+    s.keep("用户养过一只猫，叫年糕。", activation=0.05)
+    turn = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？")
+    assert turn["asked"] == "faint" and FAINT in s.calls[-1][0]["content"]
+    s.keep("用户大概喜欢爬山。", epistemic="ai_inferred")
+    turn = s.simulate_soul_turn(s.soul, "你还记得我喜欢爬山吗？")
+    assert turn["asked"] == "faint" and GUESS in s.calls[-1][0]["content"]
+    s.keep("用户在青岛看过海。", occurred_at="2020-05-02")
+    s.simulate_soul_turn(s.soul, "你还记得我去青岛那次吗？")
+    assert "（2020 年 5 月 2 日的事）" in s.calls[-1][0]["content"]
+
+
+def test_what_was_just_said_in_the_chat_is_remembered(s):
+    s.answers.append("叫年糕。")
+    before = [{"role": "user", "content": "我今天接了只猫，叫年糕"}, {"role": "assistant", "content": "听着就软。"}]
+    turn = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", history=before)
+    assert turn["asked"] == "clear" and turn["reply"] == "叫年糕。" and len(s.calls) == 1
+
+
+def test_an_invented_memory_is_checked_once_and_never_shown(s):
+    s.answers += ["当然记得，那天海风很大。", "想不起来了，你讲给我听。"]
+    seen = []
+    turn = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？", commit_turn=True, live=Live(seen.append))
+    assert turn["reply"] == "想不起来了，你讲给我听。" and "海风" not in "".join(seen) and len(s.calls) == 2
+    assert "当然记得，那天海风很大。" in s.calls[1][-1]["content"]
+    page = s.talk.page(s.soul, "dm")["lines"]
+    assert [line["content"] for line in page] == ["还记得我们上次去哪里吃饭吗？", "想不起来了，你讲给我听。"]
+    # A date nobody wrote down is named, so that it is not simply said again.
+    s.keep("用户去看过海边的摄影展。")
+    s.answers += ["是十一月十七日。", "哪一天记不清了。"]
+    assert s.simulate_soul_turn(s.soul, "你还记得我哪天去看的摄影展吗？")["reply"] == "哪一天记不清了。"
+    assert "「十一月十七日」，但记忆里没有写" in s.calls[-1][-1]["content"]
+    # Never more than one second try, and a service that fails then does not cost the first answer.
+    s.answers += ["记得，是火锅。", "记得，是面。"]
+    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "记得，是面。"
+    s.answers += ["记得，是火锅。", None]
+    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "记得，是火锅。"
+
+
+def test_being_known_needs_no_invented_scene(s):
+    s.simulate_soul_turn(s.soul, "你还记得我吗？")
+    assert s.calls.pop()[-1]["content"] == "你还记得我吗？" + aside("known", bare=True)
+    s.keep("用户怕黑，夜里走路喜欢有人说话。")
+    s.answers += ["记得。你昨晚说怕黑，我开了灯。", "当然认得。你怕黑，走夜路要有人说话。"]
+    turn = s.simulate_soul_turn(s.soul, "你还记得我吗？")
+    assert turn["asked"] == "known" and turn["reply"].startswith("当然认得") and len(s.calls) == 2
+    assert s.calls[0][-1]["content"] == "你还记得我吗？" + aside("known") and "「昨晚」" in s.calls[1][-1]["content"]
+    # A day that is written down is no invention, and elsewhere a day alone starts no second look.
+    s.answers.append("记得，你怕黑。")
+    s.simulate_soul_turn(s.soul, "你还记得我吗？")
+    assert len(s.calls) == 3
+    assert "怕黑" in turn["memories"][0]["content"]
+    assert not invents("known", "昨晚聊到的", "昨晚聊到薄荷") and not invents("clear", "昨晚聊到的")
+
+
+def test_the_owner_can_leave_answers_alone(s):
+    s.manner.save(s.soul, MannerIn(manner=Manner(mend="off"), revision=0))
+    s.answers.append("当然记得。")
+    assert s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？")["reply"] == "当然记得。" and len(s.calls) == 1
+    # A scene is made up by both of them, so nothing in it is a lost memory.
+    turn = s.simulate_soul_turn(s.soul, "还记得我们上次去哪里吃饭吗？", scene="下着雨的旧车站")
+    assert turn["asked"] is None and "以前的事" not in s.calls[-1][0]["content"]
+
+
+def test_yesterday_is_read_again(s):
+    now = datetime.now(timezone.utc)
+    for days, text in ((1, "把薄荷分了三盆"), (3, "去看了牙医")):
+        s.log_realtime_events(platform="playground", character_id=s.soul, external_session_id=f"d{days}", audience="dm", events=[
+            EventIn("user", text, (now - timedelta(days=days)).isoformat(timespec="milliseconds"), sender_principal_id=s.owner_id)])
+    turn = s.simulate_soul_turn(s.soul, "昨天我们聊了什么？")
+    system = s.calls[0][0]["content"]
+    assert turn["asked"] == "clear" and "薄荷" in system and "牙医" not in system
+    assert s.simulate_soul_turn(s.soul, "前天我们聊了什么？")["asked"] == "none"
+    # Another companion was not there.
+    other = s.characters.create("远山")
+    assert s.simulate_soul_turn(other, "昨天我们聊了什么？")["asked"] == "none" and "薄荷" not in s.calls[-1][0]["content"]
+
+
+def test_the_owner_writes_how_forgetting_sounds(s):
+    manner = Manner(forgot="皱一下眉，说这一页好像被水打湿了")
+    assert any("被水打湿" in line for line in manner.lines("还记得我的猫吗"))
+    assert not any("被水打湿" in line for line in manner.lines("今天有点累"))
+    for bad in ("两行\n文字", "长" * 81):
+        with pytest.raises(ValidationError):
+            Manner(forgot=bad)
+
+
+def test_a_group_never_learns_that_something_private_exists(s):
+    s.keep("用户养了一只猫，叫年糕。")
+    turn = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", audience="group")
+    system = s.calls[0][0]["content"]
+    assert turn["asked"] == "none" and "年糕" not in system and system.endswith(told("none", "group")) and "私" not in told("none", "group")
+
+
+def test_qq_and_other_apps_are_told_the_same(s):
+    with owner_client(s, base_url="http://localhost", headers={"X-Anima-Client": "test"}) as c:
+        me = s.people.link(s.owner_id, "qq", "001234")["id"]
+        token = create_link(c, s.soul, [me]).json()["token"]
+
+        def heard(message):
+            return c.post("/api/v1/astrbot/recall", json=request(token, message=message), headers=auth(token)).raise_for_status().json()["context"]
+
+        for i in range(40):
+            s.keep(f"用户的猫第 {i} 次打翻水杯。" + "水" * 200)
+        faded = s.keep("用户养过一只兔子，叫云朵。", activation=0.05)
+        full = heard("还记得我的猫吗？")
+        assert full.endswith(told("clear")) and len(full) <= 3000 and full.count("· ") > 1
+        assert heard("还记得我的狗叫什么吗？").endswith(told("none")) and "猫" not in heard("还记得我的狗叫什么吗？")
+        rabbit = heard("还记得我的兔子叫什么吗？")
+        assert "云朵" in rabbit and FAINT in rabbit and rabbit.endswith(told("faint"))
+        assert "以前的事" not in heard("今天有点累")
+        s.memories.delete(s.owner_id, faded)
+        assert heard("还记得我的兔子叫什么吗？").endswith(told("none"))
+    who = {"principal_id": s.soul, "name": "潮汐", "platform": "test"}
+    mcp = McpDispatcher(s)
+    found = mcp._call_tool(who, "recall_memory", {"query": "猫"})
+    missing = mcp._call_tool(who, "recall_memory", {"query": "滑雪"})
+    assert found["found"] == "clear" and missing["found"] == "none" and "不要编" in missing["advice"]
+    assert ROOM >= len(told("none")) and "滑雪" not in missing["advice"]

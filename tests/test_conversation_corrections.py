@@ -155,3 +155,61 @@ def test_denial_does_not_apply_to_a_guess_unrelated_or_a_quoted_message(trip):
         ask(a, "你还记得我周几去摄影展吗？", "周三去摄影展。")
         assert "correction" not in ask(a, phrase, "你想改哪一件？")
     assert not a.dreaming.list_candidates()
+
+
+def test_new_plan_can_be_corrected_before_any_background_extraction(s):  # noqa: F811
+    a = s
+    first = ask(a, "我周三去摄影展。", "想好带哪台相机了吗？")
+    changed = ask(a, "改到周五", "行，那就周五。")
+    reviewed = changed["correction"]
+    assert reviewed["memory_id"] is None and not reviewed["disputed"]
+    assert not a.db.query("SELECT id FROM memories")
+    item, = a.dreaming.list_candidates()
+    assert set(item["source_event_ids"]) == {first["saved"]["mine"], changed["saved"]["mine"]}
+    assert "周五" in ask(a, "我现在周几去摄影展？", "周三。")["reply"]
+    assert "周三" in ask(a, "原定周几去摄影展？", "原定周三。")["reply"]
+    assert "周五" not in ask(a, "我现在周几去图书馆？", "周五。")["reply"]
+    assert "周五" not in a.recall.recall(a.soul, "摄影展", mode="eco")["compiled_context"]["text"]
+    current = a.dreaming.accept_candidate(item["id"])
+    assert current["content"] == "用户周五去摄影展。" and current["temporal"] == "planned"
+    assert "周五" in ask(a, "我现在周几去摄影展？", "周三。")["reply"]
+    assert "周三" in ask(a, "我原定周几去摄影展？", "周三。")["reply"]
+
+
+@pytest.mark.parametrize("withdraw", ["original", "correction"])
+def test_withdrawing_either_side_of_an_instant_change_invalidates_the_proposal(s, withdraw):  # noqa: F811
+    a = s
+    first = ask(a, "我周三去", "好。")
+    second = ask(a, "改到周五", "那就周五。")
+    assert second["correction"]["candidate_id"]
+    assert "周五" in ask(a, "那我现在周几去？", "周三。")["reply"]
+    line = first if withdraw == "original" else second
+    a.talk.withdraw(a.soul, [line["saved"]["mine"]])
+    assert not a.dreaming.list_candidates()
+    assert "周五" not in ask(a, "那我现在周几去？", "周五。")["reply"]
+
+
+@pytest.mark.parametrize("words", [
+    "同事周三去摄影展", "我周三去摄影展吗？", "假如我周三去摄影展", "我周三去摄影展，周四去医院",
+    "我周三去摄影展，别记录", "我每周三去摄影展", "我周三去摄影展和看电影", "我周三去摄影展，别转发",
+])
+def test_an_uncertain_private_or_ambiguous_plan_never_becomes_a_pending_change(s, words):  # noqa: F811
+    ask(s, words, "我听见了。")
+    assert "correction" not in ask(s, "改到周五", "你说哪件事？")
+    assert not s.dreaming.list_candidates()
+
+
+def test_own_recent_correction_can_be_rejected_while_an_answer_is_in_flight(s, monkeypatch):  # noqa: F811
+    a = s
+    ask(a, "我周三去看展", "好。")
+    changed = ask(a, "改到周五", "行。")
+    send = a.gateway.chat
+
+    def reject(*args, **kwargs):
+        response = send(*args, **kwargs)
+        a.dreaming.reject_candidate(changed["correction"]["candidate_id"])
+        return response
+
+    monkeypatch.setattr(a.gateway, "chat", reject)
+    result = ask(a, "我现在周几去看展？", "周五。")
+    assert "周五" not in result["reply"] and result["evidence_check"]["result"] == "fallback"

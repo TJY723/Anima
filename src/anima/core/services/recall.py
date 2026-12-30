@@ -294,8 +294,10 @@ class RecallService:
 
         updates = corrections.pending(self.db, principal_id) if soul_info else {}
         blocked = corrections.superseded(self.db, principal_id, updates) if personal and soul_info else corrections.Superseded(())
+        recent_plan = None
         if conversation and personal and not lookup:
             raw_mem_hits = corrections.for_chat(self.db, updates, self.owner_id, clean_q, raw_mem_hits)
+            recent_plan = corrections.recent(updates, clean_q)
         else:
             raw_mem_hits = [h for h in raw_mem_hits if h["id"] not in updates]
         if blocked.old:
@@ -416,6 +418,7 @@ class RecallService:
             asked=asked,
             lookup=lookup,
             that_day=that_day,
+            recent_plan=recent_plan,
             world=self.world.for_turn(principal_id, clean_q) if self.world and personal and soul_info else "",
             together=self.together.for_turn(principal_id, clean_q) if self.together and personal and soul_info else "",
             dates=self.dates.for_turn(principal_id, clean_q) if self.dates and personal and soul_info else "",
@@ -521,6 +524,7 @@ class RecallService:
         asked: Asked | None = None,
         lookup: bool = False,
         that_day: tuple[tuple[str, str], ...] = (),
+        recent_plan: tuple[str, tuple[str, str]] | None = None,
     ) -> dict[str, Any]:
         is_deep = runtime_mode == "deep"
         mods = (soul_info or {}).get("modules") or {}
@@ -551,6 +555,10 @@ class RecallService:
 
         if relationship:
             push("relationship", "与当前对话者相处的参考（随情境调整，不复述）", relationship, 1)
+
+        if recent_plan:
+            text, sources = recent_plan
+            push("plan_change", "本人在这段对话中更正的计划，尚未写成长期记忆", text, 1, [(eid, text) for eid in sources])
 
         # Treat the current version as a stylistic preference, not a fixed script.
         style = (soul_info or {}).get("persona", {}).get("speaking_style")
@@ -691,7 +699,8 @@ class RecallService:
             # Last, so that it can speak of everything above. Style and manner tell nothing about the past.
             level = asked.level(s["text"] for s in sections if s["id"] not in (
                 "speaking_style", "personality", "manner", "vivid_memories", "woken_memories", "history", "that_day"))
-            if level in ("none", "vague") and (that_day and asked.open or is_deep and any(asked.told_by(h["turns"]) for h in hist_hits[:4])):
+            if level in ("none", "vague") and (recent_plan or that_day and asked.open
+                                                or is_deep and any(asked.told_by(h["turns"]) for h in hist_hits[:4])):
                 level = "clear"
             hint = for_app(level) if lookup else told(level, audience)
             budget_tokens += estimate_tokens(hint) + 40

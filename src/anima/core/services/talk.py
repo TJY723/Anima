@@ -192,9 +192,12 @@ class Talk:
             if not wanted or found != len(wanted):
                 raise NotFound("找不到这些话，可能已经收回了。")
             # A suggestion that rests on nothing else would still show the words in the review list.
-            for r in c.execute("SELECT id, source_event_ids_json FROM memory_candidates WHERE status='pending'").fetchall():
+            from anima.core.services.corrections import KIND
+
+            for r in c.execute("SELECT c.id, c.source_event_ids_json,x.kind AS origin FROM memory_candidates c"
+                               " LEFT JOIN change_sets x ON x.id=c.change_set_id WHERE c.status='pending'").fetchall():
                 sources = json.loads(r["source_event_ids_json"] or "[]")
-                if sources and set(sources) <= set(wanted):
+                if sources and (set(sources) <= set(wanted) or r["origin"] == KIND and set(sources).intersection(wanted)):
                     c.execute("UPDATE memory_candidates SET status='reverted', resolved_at=? WHERE id=?", (utcnow(), r["id"]))
             shown = [p["id"] for found in self.pictures.of_events(wanted).values() for p in found]
             # A reminder asked for in these words goes with them.

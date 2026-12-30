@@ -999,7 +999,8 @@ class DreamingService:
                 content=change.content, realm="reality", epistemic="user_stated", temporal=memory["temporal"],
                 importance=memory["importance"], occurred_at=None, confidence=1.0,
                 rationale="对方否认了原计划，请核实。" if change.disputed else "对方在对话中改了时间，原提醒没有改动。",
-                conflict_memory_id=change.mid, eids=[event], stats=stats, is_conflict=True, explicit_event=event)
+                conflict_memory_id=change.mid, eids=[event, change.original_event] if change.original_event else [event],
+                stats=stats, is_conflict=True, explicit_event=event)
             if not candidate:
                 self._delete_empty_changeset(cid)
                 return None
@@ -1058,10 +1059,10 @@ class DreamingService:
         correction = cand["origin"] == KIND
         cues = ""
         if correction:
-            current = pending(self.db, cand["character_id"]).get(cand["conflict_memory_id"])
+            current = next((v for v in pending(self.db, cand["character_id"]).values() if v["id"] == candidate_id), None)
             if not current or current["id"] != candidate_id:
                 raise Conflict("原记忆或这次更正已经变化，请重新核对")
-            if current["locked"] or not supersede_conflict:
+            if current["locked"] or cand["conflict_memory_id"] and not supersede_conflict:
                 raise PolicyViolation("更正须替换未锁定的原计划。如需保留原计划，请拒绝本次更正")
             if (ov.get("namespace_id", cand["namespace_id"]) != cand["namespace_id"]
                     or ov.get("realm", "reality") != "reality" or ov.get("epistemic", "user_confirmed") != "user_confirmed"):

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from anima.core.services.chat_scope import private_chat_text
-from anima.core.services.corrections import DAY
+from anima.core.services.corrections import DAY, pending, recent, standalone_change
 
 if TYPE_CHECKING:
     from anima.core.db import Database
@@ -145,11 +145,11 @@ class Evidence:
         return "\n".join(dict.fromkeys(self.facts))
 
     def valid(self, db: Database, soul: str) -> bool:
-        from anima.core.services.corrections import pending
-
-        changes = pending(db, soul) if self.versions else {}
+        changes = pending(db, soul) if self.versions or self.changes else {}
+        if any(changes.get(key, {}).get("event") != event for key, event in self.changes.items()):
+            return False
         for mid, revision in self.versions:
-            if self.changes.get(mid) != changes.get(mid, {}).get("event"):
+            if mid not in self.changes and mid in changes:
                 return False
             if not db.query_one("SELECT 1 FROM memories m JOIN grants g ON g.target_kind='namespace' AND g.target_id=m.namespace_id"
                                " WHERE m.id=? AND m.revision=? AND m.deleted_at IS NULL AND m.temporal!='expired'"
@@ -161,7 +161,7 @@ class Evidence:
 def _statement(text: str) -> bool:
     from anima.core.services.remembering import asks
 
-    return bool(text and not private_chat_text(text) and not asks(text)
+    return bool(text and not private_chat_text(text) and not asks(text) and not standalone_change(text)
                 and not re.search(r"[?？]|吗[。！!]*$|是不是|假如|假设|想象|举例|如果|听说|你猜|你说过|有没有", text))
 
 
@@ -178,6 +178,13 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
 
     evidence = Evidence()
     sections = {s["id"]: s for s in rec["compiled_context"]["sections"]}
+    if plan := sections.get("plan_change"):
+        change = recent(pending(db, rec["as_principal_id"]), rec["query"])
+        if change and change[0] in plan["text"] and set(change[1]) == set(plan["refs"]):
+            original, later = change[1]
+            evidence.events.update(change[1])
+            evidence.changes[original] = later
+            evidence.facts.append(change[0])
     for hit in rec["memories"]:
         if hit.get("realm") != "reality" or hit.get("epistemic") not in ("user_stated", "user_confirmed"):
             continue

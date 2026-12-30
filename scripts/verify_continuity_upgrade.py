@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import subprocess
 import sys
@@ -13,6 +14,42 @@ ROOT = Path(__file__).resolve().parents[1]
 BASES = {34: "647234f3fa0f0146d9e71f72ccf3dd7e67ec22b6", 43: "18fcfd883cfcaa04a81ec8bf658d8e0357c69d2f"}
 TEXT = "合成档案：雨后橱窗"
 CUE = {"you": "小狗", "ta": "听见了。"}
+
+
+async def wire(core, folder: Path, stage: str) -> None:
+    """Use the opposite revision of the standalone bridge against this server, in process only."""
+    plugin = (ROOT if stage == "seed" else folder) / "adapters" / "astrbot"
+    sys.path.insert(0, str(plugin))
+    import httpx
+    from astrbot_plugin_anima import bridge
+
+    from anima.core.secrets import MemorySecretStore
+    from anima.core.services.astrbot import AstrBotLinks, Grant
+    from anima.server import create_app
+
+    assert Path(bridge.__file__).resolve().is_relative_to(plugin.resolve())
+    with core.open(folder / ("wire-" + stage), secret_store=MemorySecretStore()) as a:
+        soul = a.characters.create("潮汐")
+        account = a.people.link(a.owner_id, "qq", "001234")["id"]
+        link = AstrBotLinks(a).create(Grant(soul_id=soul, account_ids=[account], adapter_id="offline", mode="both"), pair=True)
+        app = create_app(a, background_worker=False)
+        target = bridge.Endpoint.parse("anima1 http://localhost:8730 " + link["token"])
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
+            channel = bridge.Bridge(target, client)
+            await channel.connect()
+            me = channel.accept("qq", "offline", "001234")
+            assert me and not channel.accept("qq", "offline", "009999")
+            if stage == "upgrade":
+                a.continuity.configure(link["id"], True, 0)
+            response = await channel.recall(me, "给海报想三个配色")
+            text = response[0] if isinstance(response, tuple) else response
+            assert isinstance(text, str) and len(text) <= 3000
+            for _ in range(2):
+                await channel.capture(me, "给海报想三个配色", "1. 湖蓝\n2. 米白\n3. 暗红", "e-1", "conversation")
+            assert a.db.query_one("SELECT count(*) FROM raw_events")[0] == 2
+            if stage == "upgrade":
+                item, = a.continuity.items(soul)
+                assert a.continuity.items(soul, item["item_id"])["options"][1]["label"] == "米白"
 
 
 def exercise(version: int, stage: str) -> None:
@@ -68,6 +105,8 @@ def exercise(version: int, stage: str) -> None:
             assert "handoff" not in link
             if version == 43:
                 assert a.manner.of(soul).signs[0].model_dump() == CUE
+    if stage in ("seed", "upgrade"):
+        asyncio.run(wire(anima.Anima, folder, stage))
 
 
 def verify() -> None:
@@ -75,7 +114,8 @@ def verify() -> None:
         with tempfile.TemporaryDirectory(prefix="anima-compat-") as tmp:
             folder = Path(tmp)
             archive = subprocess.check_output(
-                ["git", "archive", "--format=zip", revision, "src/anima"], cwd=ROOT)
+                ["git", "archive", "--format=zip", revision, "src/anima", "adapters/astrbot/astrbot_plugin_anima/bridge.py"],
+                cwd=ROOT)
             with zipfile.ZipFile(io.BytesIO(archive)) as contents:
                 contents.extractall(folder)
             for stage in ("seed", "upgrade", "rollback", "reopen"):

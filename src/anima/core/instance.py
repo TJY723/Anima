@@ -498,7 +498,7 @@ class Anima:
                     purpose="soul_evidence" if review else PURPOSE,
                     item_refs=receipt_refs(soul_id, audience, turn, rec, level),
                     temperature=manner.temperature,
-                    heard=live.ear(manner, clean_msg, hold=checked) if live else None,
+                    heard=live.ear(manner, clean_msg, hold=bool(checked or choice or change)) if live else None,
                 )
                 if grant and restricted(res.content):
                     shareable_reply = False
@@ -557,12 +557,24 @@ class Anima:
 
         saved = None
         with live or nullcontext():  # From here on it is too late to stop.
-            if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
+            if not commit_turn and level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                 reply, check_result = fallback(level, clean_msg, "")
             if commit_turn:
                 # Persist both lines and any replacement atomically. Never wait on a model under this lock.
                 with self.db.tx():
                     self.talk.check_retry(soul_id, audience, turn, clean_msg)
+                    # A withdrawal can arrive while the model is writing. Keep the last check and save under one lock.
+                    if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
+                        reply, check_result = fallback(level, clean_msg, "")
+                    if generated_by == "llm" and choice and choice.item_id:
+                        latest = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=history))
+                        if latest != choice:
+                            choice, reply, shareable_reply = None, "你想接着聊哪一个？", False
+                    if generated_by == "llm" and change and not already:
+                        if corrections.proposed(self, soul_id, clean_msg) != change:
+                            change, reply = None, "刚才的安排有变化，你想改的是哪件事？"
+                        else:
+                            reply = change.checked_reply(reply)
                     title = title_for(soul["name"], audience)
                     logged = [EventIn("user", clean_msg, spoken_at, external_event_id=line_key(soul_id, turn, "me"),
                                       sender_principal_id=self.owner_id)]

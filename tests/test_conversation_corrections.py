@@ -213,3 +213,60 @@ def test_own_recent_correction_can_be_rejected_while_an_answer_is_in_flight(s, m
     monkeypatch.setattr(a.gateway, "chat", reject)
     result = ask(a, "我现在周几去看展？", "周五。")
     assert "周五" not in result["reply"] and result["evidence_check"]["result"] == "fallback"
+
+
+def test_a_change_cannot_claim_to_have_rescheduled_a_reminder_and_the_old_note_stays_quiet(trip):
+    a = trip
+    line = ask(a, "我周三去摄影展。", "好。")["saved"]["mine"]
+    later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    with a.db.tx() as c:
+        c.execute("INSERT INTO memory_sources VALUES(?,?,?)", (a.mid, "event", line))
+        c.execute("INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
+                  " VALUES ('demo-1',?,'plans','plans:1','摄影展','看展了吗？',?,'demo',?,?)",
+                  (a.soul, line, utcnow(), later))
+    pieces = []
+    result = ask(a, "改到周五", "没问题，已经把提醒也改到了周五。", live=Live(pieces.append))
+    assert "已经" not in result["reply"] and "周五" in result["reply"] and not pieces
+    assert a.reminders.shown([a.before["id"]]) == [a.before]
+    assert a.talk.page(a.soul, "dm")["lines"][-1]["content"] == result["reply"]
+    a.dreaming.reject_candidate(result["correction"]["candidate_id"])
+    with a.db.tx() as c:
+        c.execute("INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
+                  " VALUES ('demo-2',?,'plans','plans:2','摄影展','看展了吗？',?,'demo',?,?)",
+                  (a.soul, line, utcnow(), later))
+    a.c.patch(a.url, json={"revision": 1, "changes": {"content": "用户周五去摄影展"}}).raise_for_status()
+    assert not a.life.care.waiting(a.soul, a.life.here(a.soul))
+
+
+def test_cancelled_or_replaced_plan_is_never_silently_confirmed(trip, monkeypatch):
+    a = trip
+    ask(a, "你记得我周几去摄影展吗？", "周三。")
+    original = a.gateway.chat
+
+    def modified(*args, **kwargs):
+        reply = original(*args, **kwargs)
+        a.memories.update(a.owner_id, a.mid, {"content": "已取消摄影展"}, revision=1)
+        return reply
+
+    monkeypatch.setattr(a.gateway, "chat", modified)
+    shown = []
+    result = ask(a, "改到周五", "那现在就按周五吧。", live=Live(shown.append))
+    assert not shown and "周五" not in result["reply"] and "correction" not in result
+    assert not a.dreaming.list_candidates()
+
+
+@pytest.mark.parametrize("phrase", ["把周三改到周五吧。", "不是星期三，是周五。", "周三改成周五", "从周三换到周五"])
+def test_named_old_weekday_must_agree_with_the_current_plan(trip, phrase):
+    a = trip
+    ask(a, "我周几去摄影展？", "你周三去摄影展。")
+    assert "correction" in ask(a, phrase, "好，按周五。")
+    next_day = ask(a, "我周几去摄影展？", "周三。")
+    assert next_day["evidence_check"]["checked_final"] and "周五" in next_day["reply"]
+
+
+def test_wrong_old_weekday_and_suggested_days_do_not_overwrite_an_arrangement(trip):
+    a = trip
+    ask(a, "我周几去摄影展？", "周三去。")
+    assert "correction" not in ask(a, "把周四改到周五吧。", "你说的是哪天？")
+    proposal = ask(a, "我周几去摄影展比较好？", "如果想避开人群，可以选周二。")
+    assert proposal["asked"] is None and "周二" in proposal["reply"]

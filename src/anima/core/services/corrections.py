@@ -17,7 +17,11 @@ if TYPE_CHECKING:
 
 DAY = re.compile(r"(?:周|星期|礼拜)[一二三四五六日天]")
 ORIGINAL = re.compile(r"原定|原来|原先|最初|本来|之前定|一开始")
-_MOVE = re.compile(r"(?:不对[，, ]*)?(?:时间|日期|现在|那就|我们|已经|我)?(?:改到|改成|换到|换成|推迟到|提前到)(?:了)?((?:周|星期|礼拜)[一二三四五六日天])(?:了|吧)?[。！!]*")
+_MOVE = re.compile(
+    rf"(?:不对[，, ]*)?(?:时间|日期|现在|那就|我们|已经|我)?"
+    rf"(?:(?:(?:把|从)?(?P<old>{DAY.pattern})[，, ]*)?(?:改到|改成|换到|换成|推迟到|提前到)了?|"
+    rf"不是(?P<denied>{DAY.pattern})[，, ]*是)(?P<new>{DAY.pattern})(?:了|吧)?[。！!]*"
+)
 _DENY = re.compile(r"(?:不对[，, ]*)?我(?:从来)?没(?:有)?说过(?:我)?(?:想|要|会|打算)?去(?:的)?[。！!]*")
 KIND = "conversation_correction"
 _STATED = re.compile(r"我(?:约好|打算|准备|计划|决定|想|要)?(?:周|星期|礼拜)[一二三四五六日天](?:要|会|准备|打算)?去([一-鿿a-zA-Z0-9]{0,26})[。！!]?")
@@ -26,6 +30,10 @@ _DATE_QUERY = re.compile(r"周几|星期几|哪天|时间|日期|几号")
 
 def standalone_change(text: str) -> bool:
     return bool(_MOVE.fullmatch(text) or _DENY.fullmatch(text))
+
+
+def _weekdays(text: str) -> set[str]:
+    return {value[-1].replace("天", "日") for value in DAY.findall(text)}
 
 
 def _stated(text: str) -> str | None:
@@ -61,6 +69,17 @@ class Change:
             return "对方明确否认了刚才提到的计划。先承认可能记错了，不再假定会去。没有改动任何提醒。"
         return "这次明确更正了刚说的计划，以新时间为准。长期记忆待确认，独立提醒没有改动。"
 
+    def checked_reply(self, reply: str) -> str:
+        """The review queue cannot confirm a calendar action or a different weekday."""
+        mentions_action = re.search(r"提醒|闹钟|通知|日历|日程表|同步|已经保存|永久记住|删掉|删除", reply)
+        if self.disputed:
+            if mentions_action or DAY.search(reply) or re.search(r"你说过|你要去|肯定会去|明明", reply):
+                return "可能是我记错了，先不当作你要去。"
+        elif mentions_action or _weekdays(reply) - _weekdays(self.content):
+            day = DAY.search(self.content)[0]
+            return f"好，先按{day}。提醒没有改。" if mentions_action else f"好，先按{day}。"
+        return reply
+
 
 def proposed(a: Anima, soul: str, text: str) -> Change | None:
     """Only a short, explicit reply to one recently cited plan in the same private conversation."""
@@ -80,7 +99,13 @@ def proposed(a: Anima, soul: str, text: str) -> Change | None:
     if len(refs) == 1 and not refs[0]["corrected"]:
         ref = refs[0]
         original = ref["content"]
-        if not said and DAY.search(original)[0] not in previous["content"]:
+        if not a.db.query_one(
+                "SELECT 1 FROM memories m JOIN characters ch ON ch.character_namespace_id=m.namespace_id"
+                " WHERE m.id=? AND ch.id=? AND m.revision=? AND m.temporal!='expired' AND m.deleted_at IS NULL"
+                " AND m.realm='reality' AND m.epistemic IN ('user_confirmed','user_stated')",
+                (ref["id"], soul, ref["revision"])):
+            return None
+        if not said and not _weekdays(original).intersection(_weekdays(previous["content"])):
             return None
         if said and _plain(said) != _plain(original):
             return None
@@ -90,12 +115,14 @@ def proposed(a: Anima, soul: str, text: str) -> Change | None:
         mid, revision = None, 0
     else:
         return None
-    if (restricted(original) or len(DAY.findall(original)) != 1 or set(DAY.findall(previous["content"])) - set(DAY.findall(original))
+    if (restricted(original) or len(DAY.findall(original)) != 1 or _weekdays(previous["content"]) - _weekdays(original)
             or not re.search(r"要|去|准备|计划|约好|安排|打算|出发|参加", original)
             or re.search(r"不去|没去|没说|取消|改到|原定|每周|提醒|朋友|同事|他去|她去|同学|可能|也许|假如|如果", original)):
         return None
-    replacement = DAY.sub(move[1], original) if move else "用户否认曾表示要去，这项计划尚未确认。"
-    if replacement == original:
+    if move and (old := move["old"] or move["denied"]) and _weekdays(old) != _weekdays(original):
+        return None
+    replacement = DAY.sub(move["new"], original) if move else "用户否认曾表示要去，这项计划尚未确认。"
+    if move and _weekdays(replacement) == _weekdays(original):
         return None
     return Change(soul, mid, revision, previous["id"], replacement, not move, original_event)
 

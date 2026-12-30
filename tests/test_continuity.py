@@ -458,6 +458,35 @@ def test_permission_changes_during_generation_cannot_republish_old_answers(pair,
     assert a.c.get(a.items).json() == []
 
 
+@pytest.mark.parametrize("action", ["off", "clear", "expire"])
+def test_loss_of_a_source_during_streaming_never_publishes_its_answer(pair, monkeypatch, action):
+    a = pair
+    granted(a)
+    enable(a)
+    qq(a, "给三个配色", reply=COLORS).raise_for_status()
+    link, = a.c.get(a.items).json()
+    original = a.gateway.chat
+
+    def changed(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if action == "off":
+            a.c.patch(a.path, json=SPEC["disable"]).raise_for_status()
+            enable(a, 2)
+        elif action == "clear":
+            a.c.delete(a.items + "/" + link["item_id"]).raise_for_status()
+        else:
+            now = a.continuity.now()
+            a.continuity.now = lambda: now + TTL
+        return result
+
+    monkeypatch.setattr(a.gateway, "chat", changed)
+    pieces = []
+    turn = web(a, "接着 QQ 的配色，选第三个", "好，选暗红。", live=Live(pieces.append))
+    assert "暗红" in a.calls[0][0]["content"] and "暗红" not in turn["reply"]
+    assert not pieces and "continuity" not in turn
+    assert a.talk.page(a.soul, "dm")["lines"][-1]["content"] == turn["reply"]
+
+
 def test_project_dependencies_cannot_cross_the_bridge(pair):
     a = pair
     granted(a)

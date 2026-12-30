@@ -1,12 +1,15 @@
 /** A private, encrypted line from a phone to the owner's own computer.
  *
- * Anima has no public certificate at home, so its pairing code carries the
- * fingerprint of the one it made. Nothing is sent before the fingerprint matches. */
-import { createHash, timingSafeEqual } from "node:crypto";
+ * There is no public certificate for a computer at home, so the pairing code carries the
+ * one that Anima made. It is the only one trusted here. Nothing is sent before it was checked. */
+import { X509Certificate } from "node:crypto";
 import { request } from "node:http";
 import { isIPv4 } from "node:net";
 import { Readable } from "node:stream";
 import { connect } from "node:tls";
+
+/** Addresses at home change, so the certificate is for this name. The same one stands in nearby.py. */
+const NAME = "anima.internal";
 
 /** Addresses used at home or inside a private network such as Tailscale. Never a public host. */
 export function homeAddress(host) {
@@ -29,21 +32,28 @@ export function homeOrigins(value) {
   return list.length > 0 && list.length <= 4 && list.every(homeOrigin) ? list : null;
 }
 
-function reach(origin, pin, signal) {
+/** The certificate of a pairing code, ready to be trusted. Null for anything that Anima would not have made. */
+export function homeCertificate(value) {
+  if (typeof value !== "string" || !/^[\w-]{200,1000}$/.test(value)) return null;
+  try {
+    const cert = new X509Certificate(Buffer.from(value, "base64url"));
+    return cert.checkHost(NAME) && cert.verify(cert.publicKey) ? cert.toString() : null;
+  } catch { return null; }
+}
+
+function reach(origin, ca, signal) {
   return new Promise((resolve, reject) => {
     const u = new URL(origin);
-    // The chain cannot be checked for a certificate made at home. The pinned fingerprint below replaces it.
-    const socket = connect({ host: u.hostname, port: Number(u.port), rejectUnauthorized: false, minVersion: "TLSv1.3" });
+    // Checked like any public site, except that the owner's own certificate is the only one that counts.
+    const socket = connect({
+      host: u.hostname, port: Number(u.port), servername: NAME, ca, rejectUnauthorized: true, minVersion: "TLSv1.3",
+    });
     const stop = error => { signal.removeEventListener("abort", quit); socket.destroy(); reject(error); };
     const quit = () => stop(new Error("offline"));
     if (signal.aborted) return quit();
     signal.addEventListener("abort", quit, { once: true });
-    socket.once("error", () => stop(new Error("offline")));
+    socket.once("error", () => stop(new Error(socket.authorizationError ? "stranger" : "offline")));
     socket.once("secureConnect", () => {
-      const raw = socket.getPeerCertificate()?.raw;
-      const seen = createHash("sha256").update(raw ?? "").digest();
-      const known = Buffer.from(pin, "base64url");
-      if (!raw || seen.length !== known.length || !timingSafeEqual(seen, known)) return stop(new Error("stranger"));
       signal.removeEventListener("abort", quit);
       resolve(socket);
     });
@@ -51,11 +61,11 @@ function reach(origin, pin, signal) {
 }
 
 /** The first address that answers with the right certificate. The others are closed unused. */
-async function open(origins, pin, signal) {
+async function open(origins, ca, signal) {
   const rest = new AbortController();
   const both = AbortSignal.any([signal, rest.signal]);
   let taken = false;
-  const tries = origins.map(origin => reach(origin, pin, both).then(socket => {
+  const tries = origins.map(origin => reach(origin, ca, both).then(socket => {
     if (taken) { socket.destroy(); throw new Error("offline"); }
     taken = true;
     return { socket, origin };
@@ -68,8 +78,10 @@ async function open(origins, pin, signal) {
 }
 
 /** Same shape as fetch, for the few JSON requests of this plugin. Redirects are never followed. */
-export async function pinnedFetch(origins, pin, path, { headers, body, signal }) {
-  const { socket, origin } = await open(origins, pin, signal);
+export async function homeFetch(origins, cert, path, { headers, body, signal }) {
+  const ca = homeCertificate(cert);
+  if (!ca) throw new Error("invalid");
+  const { socket, origin } = await open(origins, ca, signal);
   return new Promise((resolve, reject) => {
     const req = request({
       createConnection: () => socket, method: "POST", path, signal,

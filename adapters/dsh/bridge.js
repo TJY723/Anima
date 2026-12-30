@@ -1,7 +1,7 @@
 /** DeepSeek Harness adapter. All state is owned by the selected DSH profile. */
 import { createHash, randomBytes } from "node:crypto";
 import { basename, isAbsolute, normalize } from "node:path";
-import { homeAddress, homeOrigins, pinnedFetch } from "./nearby.js";
+import { homeAddress, homeCertificate, homeFetch, homeOrigins } from "./nearby.js";
 
 export const name = "dsh-anima-memory";
 const digest = (...parts) => createHash("sha256").update(parts.join("\0")).digest("hex");
@@ -45,12 +45,12 @@ function validOrigin(origin) {
 
 export function parseInvite(value) {
   const parts = typeof value === "string" ? value.trim().split("|") : [];
-  const [version, origin, code, pin] = parts;
+  const [version, origin, code, cert] = parts;
   if (version === "Anima2") {
-    if (parts.length !== 4 || !homeOrigins(origin) || !/^adp_[\w-]{32}$/.test(code) || !/^[\w-]{43}$/.test(pin)) {
+    if (parts.length !== 4 || !homeOrigins(origin) || !/^adp_[\w-]{32}$/.test(code) || !homeCertificate(cert)) {
       throw new Error("invite");
     }
-    return { origin, code, pin };
+    return { origin, code, cert };
   }
   if (parts.length !== 3 || version !== "Anima1" || !validOrigin(origin) || !/^adp_[\w-]{32}$/.test(code)) {
     throw new Error("invite");
@@ -101,7 +101,7 @@ function publicStatus(record) {
   if (["local", "off"].includes(record.mode)) return { mode: record.mode, write: record.write, note: record.note };
   return {
     mode: record.mode, write: record.write, role: record.role,
-    includeGlobal: record.include_global, origin: record.origin, ...(record.pin ? { nearby: true } : {}), ...(record.project ? { project: true } : {}),
+    includeGlobal: record.include_global, origin: record.origin, ...(record.cert ? { nearby: true } : {}), ...(record.project ? { project: true } : {}),
   };
 }
 
@@ -139,7 +139,7 @@ export function createBridge(ctx, fetcher = globalThis.fetch, { phone = false } 
 
   async function send(record, action, data = {}, signal) {
     const pairing = action === "access/dsh";
-    const origins = record.pin ? homeOrigins(record.origin) : validOrigin(record.origin) && [record.origin];
+    const origins = record.cert ? homeOrigins(record.origin) : validOrigin(record.origin) && [record.origin];
     if (!origins || !/^[a-f0-9]{64}$/.test(record.workspace) ||
         !(pairing ? /^adp_[\w-]{32}$/.test(record.code) : /^adh_[\w-]{32}$/.test(record.token))) {
       throw new Error("invalid");
@@ -149,10 +149,10 @@ export function createBridge(ctx, fetcher = globalThis.fetch, { phone = false } 
     else headers.Authorization = "Bearer " + record.token;
     const path = pairing ? action : "v1/dsh/" + action;
     // Wi-Fi on a phone that just woke up needs a little longer.
-    const deadline = AbortSignal.timeout(action === "recall" ? (record.pin ? 2500 : 1300) : record.pin ? 8000 : 4500);
+    const deadline = AbortSignal.timeout(action === "recall" ? (record.cert ? 2500 : 1300) : record.cert ? 8000 : 4500);
     const all = AbortSignal.any([deadline, lifecycle.signal, ...(signal ? [signal] : [])]);
     const body = JSON.stringify({ workspace: record.workspace, ...data });
-    if (record.pin) return limitedJson(await pinnedFetch(origins, record.pin, "/api/" + path, { headers, body, signal: all }));
+    if (record.cert) return limitedJson(await homeFetch(origins, record.cert, "/api/" + path, { headers, body, signal: all }));
     const response = await fetcher(record.origin + "/api/" + path, {
       method: "POST", redirect: "error", credentials: "omit", cache: "no-store", signal: all, headers, body,
     });
@@ -220,8 +220,8 @@ export function createBridge(ctx, fetcher = globalThis.fetch, { phone = false } 
           return status;
         } catch (error) { await fail(w, current, error); throw error; }
       }
-      if (body.action === "move" && current?.pin) {
-        // The router gave the computer a new address. The fingerprint still proves it is the same one.
+      if (body.action === "move" && current?.cert) {
+        // The router gave the computer a new address. The certificate still proves it is the same one.
         const host = typeof body.address === "string" ? body.address.trim() : "";
         if (!homeAddress(host)) throw new Error("address");
         const next = { ...current, origin: "https://" + host + ":" + new URL(homeOrigins(current.origin)[0]).port };
@@ -240,10 +240,10 @@ export function createBridge(ctx, fetcher = globalThis.fetch, { phone = false } 
         return publicStatus(local);
       }
       if (body.action !== "pair") throw new Error("invalid");
-      const { origin, code, pin } = parseInvite(body.invite);
+      const { origin, code, cert } = parseInvite(body.invite);
       const workspace = identifier();
-      const { token } = await send({ origin, workspace, code, pin }, "access/dsh");
-      const data = { origin, token, workspace, ...(pin ? { pin } : {}) };
+      const { token } = await send({ origin, workspace, code, cert }, "access/dsh");
+      const data = { origin, token, workspace, ...(cert ? { cert } : {}) };
       try {
         const record = { ...data, ...statusFields(await send(data, "status")) };
         await update(w, old => {

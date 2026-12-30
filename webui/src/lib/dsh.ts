@@ -36,14 +36,14 @@ export function invitation(origin: string, token: string) {
   } catch { return null; }
 }
 
-export type Door = { available: boolean; open: boolean; addresses: string[]; origin: string; fingerprint: string };
+export type Door = { available: boolean; open: boolean; addresses: string[]; origin: string; certificate: string };
 
-// For a phone the code also carries this computer's fingerprint. The phone checks it before it sends anything.
-export function phoneInvitation(door: Pick<Door, "open" | "origin" | "fingerprint"> | undefined, token: string) {
-  if (!door?.open || !/^adp_[\w-]{32}$/.test(token) || !/^[\w-]{43}$/.test(door.fingerprint)) return null;
+// For a phone the code also carries this computer's certificate. The phone trusts no other, and checks it before it sends anything.
+export function phoneInvitation(door: Pick<Door, "open" | "origin" | "certificate"> | undefined, token: string) {
+  if (!door?.open || !/^adp_[\w-]{32}$/.test(token) || !/^[\w-]{200,1000}$/.test(door.certificate)) return null;
   const all = door.origin.split(",");
   return all.length <= 4 && all.every(o => /^https:\/\/\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$/.test(o))
-    ? ["Anima2", door.origin, token, door.fingerprint].join("|") : null;
+    ? ["Anima2", door.origin, token, door.certificate].join("|") : null;
 }
 
 export function dshReceipt(link: DshLink) {

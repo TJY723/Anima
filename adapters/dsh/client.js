@@ -207,7 +207,7 @@ window.__ModuleLoader__.load({
             local && paragraph("连接后只使用 Anima 提供的记忆。已保存的本地内容将暂停使用，断开后仍能找回。"),
             paragraph("打开 Anima → 连接应用 → DeepSeek Harness，选择角色和权限，复制 5 分钟内有效的连接码。"),
             h("label", null, "一次性连接码", h("input", {
-              type: "password", className: "field", value: invite, autoComplete: "off", maxLength: 400,
+              type: "password", className: "field", value: invite, autoComplete: "off", maxLength: 1400,
               onChange: e => setInvite(e.target.value.trim()), placeholder: "在这里粘贴，别发到聊天中",
             })),
             peer && paragraph("将连接 " + peer.slice(0, 160) + "。请确认这是你的服务地址。"),

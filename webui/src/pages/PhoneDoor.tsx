@@ -32,7 +32,7 @@ export function PhoneDoor({ door, setDoor, act }: { door: Door; setDoor: (d: Doo
 /** The code as a picture, so nothing has to be sent through a chat app to reach the phone. */
 export function CodePicture({ value }: { value: string }) {
   const { path, size } = useMemo(() => {
-    const code = qrcode(0, "M");
+    const code = qrcode(0, "L");  // Long, and a screen is never dirty or torn. Larger squares help more than repair.
     code.addData(value, "Byte");
     code.make();
     const n = code.getModuleCount();
@@ -41,6 +41,6 @@ export function CodePicture({ value }: { value: string }) {
     return { path: d, size: n + 8 };
   }, [value]);
   // Black on white in both themes, or some cameras cannot read it.
-  return <svg role="img" aria-label="手机扫的连接码" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-52 shrink-0 rounded-lg border">
+  return <svg role="img" aria-label="手机扫的连接码" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-80 max-w-full shrink-0 rounded-lg border">
     <rect width={size} height={size} fill="#fff"/><path d={path} fill="#000"/></svg>;
 }

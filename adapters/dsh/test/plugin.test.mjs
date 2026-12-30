@@ -394,17 +394,26 @@ test("on a phone only the owner's own messages count, not automations or lines w
   assert.equal(sent.length, before);
 });
 
-test("a phone code names private addresses only and always carries a fingerprint", () => {
-  const home = "https://192.168.1.8:8740", pin = "p".repeat(43);
+// Made by nearby.py for this test. Its key was thrown away.
+const certificate = [
+  "MIIBPjCB5aADAgECAhRTJMYZWMOZkrBAC0XykwfMWd31UDAKBggqhkjOPQQDAjAQMQ4wDAYDVQQDDAVBbmltYTAeFw0yMDAxMDEwMDAwMDBaFw",
+  "00OTEyMzEwMDAwMDBaMBAxDjAMBgNVBAMMBUFuaW1hMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjBte02olV1taRa1HoqbKQxyXvvFqYida",
+  "no_iwhvEaUu0w17HFvqwFUgSRjyMfj33Up0D2MOgfrAJsi9H_IQUqKMdMBswGQYDVR0RBBIwEIIOYW5pbWEuaW50ZXJuYWwwCgYIKoZIzj0EAw",
+  "IDSAAwRQIgaL54FVm8WlrhXXBhIzK4n1bu0Z7v1MKMTGlxdALmXU0CIQCjzcWV839hnLS5p6I9OZj0matw-K5mKGCx5RrlT_NYxA",
+].join("");
+
+test("a phone code names private addresses only and always carries the certificate", () => {
+  const home = "https://192.168.1.8:8740", cert = certificate;
   const both = home + ",https://100.70.0.2:8740";
-  assert.deepEqual(parseInvite(["Anima2", both, code, pin].join("|")), { origin: both, code, pin });
+  assert.deepEqual(parseInvite(["Anima2", both, code, cert].join("|")), { origin: both, code, cert });
   for (const bad of ["http://192.168.1.8:8740", "https://8.8.8.8:8740", "https://home.example:8740", "https://192.168.1.8",
     home + "/x", home + ",", [home, home, home, home, home].join(",")]) {
     assert.equal(homeOrigins(bad), null, bad);
-    assert.throws(() => parseInvite(["Anima2", bad, code, pin].join("|")));
+    assert.throws(() => parseInvite(["Anima2", bad, code, cert].join("|")));
   }
   assert.throws(() => parseInvite(["Anima2", home, code].join("|")));
-  assert.throws(() => parseInvite(["Anima2", home, code, "short"].join("|")));
+  for (const bad of ["short", "p".repeat(43), "p".repeat(430), cert.slice(0, -8), cert.slice(0, -4) + "AAAA", cert + "|x"])
+    assert.throws(() => parseInvite(["Anima2", home, code, bad].join("|")));
 });
 
 test("the phone page pairs, keeps the code off the screen, and asks twice before leaving", async () => {

@@ -3,7 +3,7 @@
 Anima itself keeps listening on this computer only. This second listener answers private network
 addresses, passes on nothing but the DeepSeek Harness plugin's own requests, and every one of them
 still needs a one-time code or a revocable workspace token. There is no public certificate for a
-computer at home, so the pairing code carries the fingerprint of the one made here.
+computer at home, so the pairing code carries the one made here, and the phone trusts no other.
 """
 
 from __future__ import annotations
@@ -11,13 +11,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import hashlib
 import ipaddress
 import json
 import logging
 import os
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
@@ -34,6 +33,7 @@ if TYPE_CHECKING:
     from anima.core.instance import Anima
 
 KEY = "nearby"
+NAME = "anima.internal"  # Addresses at home change, so the certificate is for this name. It leads nowhere by itself.
 PORT = 8740
 BODY_LIMIT = 16_384
 HEAR_OUT = 2.0  # Seconds.
@@ -78,18 +78,28 @@ def addresses() -> list[str]:
 def make_identity() -> tuple[bytes, bytes]:
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Anima")])
-    now = datetime.now(timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=2))
-            .not_valid_after(now + timedelta(days=3650)).sign(key, hashes.SHA256()))
+            .serial_number(x509.random_serial_number())
+            # Wide apart, so that a phone with a wrong clock still gets in. It ends when the owner disconnects it.
+            .not_valid_before(datetime(2020, 1, 1, tzinfo=timezone.utc)).not_valid_after(datetime(2049, 12, 31, tzinfo=timezone.utc))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(NAME)]), critical=False).sign(key, hashes.SHA256()))
     return (cert.public_bytes(serialization.Encoding.PEM),
             key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                               serialization.NoEncryption()))
 
 
-def fingerprint(cert_pem: bytes) -> str:
+def in_code(cert_pem: bytes) -> str:
+    """The certificate as it stands in a pairing code. It holds a public key and a name, nothing secret."""
     der = x509.load_pem_x509_certificate(cert_pem).public_bytes(serialization.Encoding.DER)
-    return base64.urlsafe_b64encode(hashlib.sha256(der).digest()).rstrip(b"=").decode()
+    return base64.urlsafe_b64encode(der).rstrip(b"=").decode()
+
+
+def is_ours(cert_pem: bytes) -> bool:
+    try:
+        names = x509.load_pem_x509_certificate(cert_pem).extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        return NAME in names.value.get_values_for_type(x509.DNSName)
+    except (ValueError, x509.ExtensionNotFound):
+        return False
 
 
 class Doorway:
@@ -167,23 +177,23 @@ class Door:
     def _identity(self) -> str:
         """The same certificate every time, or phones that are already paired would turn away."""
         cert, key = self._files
-        if not cert.is_file() or not key.is_file():
+        if not cert.is_file() or not key.is_file() or not is_ours(cert.read_bytes()):
             cert_pem, key_pem = make_identity()
             with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
                 f.write(key_pem)
             cert.write_bytes(cert_pem)
-        return fingerprint(cert.read_bytes())
+        return in_code(cert.read_bytes())
 
     @property
     def is_open(self) -> bool:
         return bool(self._server and self._server.started and self._task and not self._task.done())
 
     def state(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"available": self.available, "open": self.is_open, "addresses": [], "origin": "", "fingerprint": ""}
+        out: dict[str, Any] = {"available": self.available, "open": self.is_open, "addresses": [], "origin": "", "certificate": ""}
         if self.is_open:
             where = addresses() if self.bind == "0.0.0.0" else [self.bind]
             out |= {"addresses": where, "origin": ",".join(f"https://{a}:{self._port}" for a in where),
-                    "fingerprint": self._identity()}
+                    "certificate": self._identity()}
         return out
 
     def _listen(self) -> socket.socket:

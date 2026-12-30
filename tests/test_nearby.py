@@ -1,7 +1,6 @@
 """The door for the owner's phone: closed by default, encrypted, and only for the DSH plugin."""
 
 import base64
-import hashlib
 import json
 import shutil
 import socket
@@ -37,17 +36,23 @@ def site(jr):
         yield web, jr
 
 
+class ByName(HTTPSConnection):
+    """Calls an address and expects the certificate of the name, as the plugin does."""
+
+    def connect(self):
+        self.sock = self._context.wrap_socket(socket.create_connection((self.host, self.port), self.timeout), server_hostname=nearby.NAME)
+
+
 def ask(state, path, *, method="POST", body=None, **headers):
     host, port = state["origin"].removeprefix("https://").split(":")
-    ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    c = HTTPSConnection(host, int(port), context=ctx, timeout=10)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # Trusts nobody but the certificate of the pairing code.
+    ctx.load_verify_locations(cadata=base64.urlsafe_b64decode(state["certificate"] + "=="))
+    c = ByName(host, int(port), context=ctx, timeout=10)
     try:
         data = json.dumps(body or {"workspace": TAG})
         c.request(method, path, data, {"Content-Type": "application/json", "X-Anima-Client": "dsh-anima-memory", **headers})
-        pin = base64.urlsafe_b64encode(hashlib.sha256(c.sock.getpeercert(True)).digest()).rstrip(b"=").decode()
         r = c.getresponse()
-        return r.status, json.loads(r.read() or b"{}"), pin
+        return r.status, json.loads(r.read() or b"{}")
     finally:
         c.close()
 
@@ -61,7 +66,7 @@ def pair(web, jr):
 
 def test_closed_until_the_owner_opens_it(site):
     web, _ = site
-    assert web.get("/api/nearby").json() == {"available": True, "open": False, "addresses": [], "origin": "", "fingerprint": ""}
+    assert web.get("/api/nearby").json() == {"available": True, "open": False, "addresses": [], "origin": "", "certificate": ""}
     assert web.put("/api/nearby", json={"open": True}, headers={"X-Anima-Owner-Token": "wrong"}).status_code == 401
     state = web.put("/api/nearby", json={"open": True}).json()
     assert state["open"] and state["origin"].startswith("https://127.0.0.1:")
@@ -86,8 +91,8 @@ def test_only_the_plugin_requests_pass_and_only_with_a_code_or_token(site):
     assert ask(state, "/api/access/dsh", Cookie="a=b")[0] == 404
     assert ask(state, "/api/access/dsh", body={"workspace": "x" * 20_000})[0] == 413
     code = pair(web, jr)
-    status, got, pin = ask(state, "/api/access/dsh", **{"X-Anima-Pairing": code})
-    assert status == 200 and got["token"].startswith("adh_") and pin == state["fingerprint"]
+    status, got = ask(state, "/api/access/dsh", **{"X-Anima-Pairing": code})
+    assert status == 200 and got["token"].startswith("adh_")
     assert ask(state, "/api/access/dsh", **{"X-Anima-Pairing": code})[0] == 401
     bearer = {"Authorization": "Bearer " + got["token"]}
     assert ask(state, "/api/v1/dsh/status", **bearer)[1]["role"] == "远山"
@@ -102,6 +107,17 @@ def test_same_certificate_and_port_after_a_restart(jr):
         with TestClient(app, base_url="http://127.0.0.1:8730", headers=HEADERS) as web:
             seen.append(web.get("/api/nearby").json() if seen else web.put("/api/nearby", json={"open": True}).json())
     assert seen[0]["open"] and seen[0] == seen[1]
+
+
+def test_a_certificate_without_the_name_is_made_again(jr, tmp_path):
+    door = nearby.Door(jr, None)
+    made = door._identity()
+    assert door._identity() == made
+    for old in (b"", b"not a certificate"):
+        door._files[0].write_bytes(old)
+        again = door._identity()
+        assert again != made and door._identity() == again
+        made = again
 
 
 def test_not_offered_by_servers_and_trials(jr):
@@ -126,8 +142,8 @@ def test_the_real_plugin_pairs_reads_and_writes_through_the_door(site):
     state = web.put("/api/nearby", json={"open": True}).json()
     script = Path(__file__).with_name("nearby_plugin.mjs")
 
-    def run(origin, pin):
-        invite = "|".join(["Anima2", origin, pair(web, jr), pin])
+    def run(origin, certificate):
+        invite = "|".join(["Anima2", origin, pair(web, jr), certificate])
         done = subprocess.run(["node", str(script), invite], capture_output=True, text=True, encoding="utf-8", timeout=40)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout.splitlines()[-1])
@@ -136,12 +152,12 @@ def test_the_real_plugin_pairs_reads_and_writes_through_the_door(site):
     with socket.socket() as spare:
         spare.bind(("127.0.0.1", 0))
         dead = f"https://127.0.0.1:{spare.getsockname()[1]}"
-    got = run(dead + "," + state["origin"], state["fingerprint"])
+    got = run(dead + "," + state["origin"], state["certificate"])
     assert got["paired"]["role"] == "远山" and got["paired"]["nearby"]
     assert got["context"] and got["after"] == {"mode": "off"}
     assert jr.db.query_one("SELECT COUNT(*) AS n FROM memories WHERE content LIKE '%先说结论%'")["n"] == 1
-    stranger = run(state["origin"], "A" * 43)
-    assert stranger == {"error": "stranger"}
+    # Another computer with a certificate of the same name, made the same way.
+    assert run(state["origin"], nearby.in_code(nearby.make_identity()[0])) == {"error": "stranger"}
     # The code never left the phone, so it can still be used.
     assert jr.db.query_one("SELECT COUNT(*) AS n FROM dsh_links WHERE workspace_hash IS NULL")["n"] == 1
     assert threading.active_count() < 60

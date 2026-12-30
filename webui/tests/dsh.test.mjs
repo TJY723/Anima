@@ -105,11 +105,11 @@ test("DSH tab return retains only the original, still pending and unexpired code
   }
 });
 
-test("a phone gets the fingerprint with its code, and no code at all while the door is closed", () => {
-  const token = "adp_" + "s".repeat(32), fingerprint = "f".repeat(43);
-  const door = { open: true, origin: "https://192.168.1.8:8740,https://100.70.1.2:8740", fingerprint };
-  assert.equal(phoneInvitation(door, token), ["Anima2", door.origin, token, fingerprint].join("|"));
-  for (const bad of [undefined, { ...door, open: false }, { ...door, origin: "" }, { ...door, fingerprint: "" },
+test("a phone gets the certificate with its code, and no code at all while the door is closed", () => {
+  const token = "adp_" + "s".repeat(32), certificate = "f".repeat(430);
+  const door = { open: true, origin: "https://192.168.1.8:8740,https://100.70.1.2:8740", certificate };
+  assert.equal(phoneInvitation(door, token), ["Anima2", door.origin, token, certificate].join("|"));
+  for (const bad of [undefined, { ...door, open: false }, { ...door, origin: "" }, { ...door, certificate: "" }, { ...door, certificate: "f".repeat(43) },
     { ...door, origin: "http://192.168.1.8:8740" }, { ...door, origin: "https://example.org:8740" }])
     assert.equal(phoneInvitation(bad, token), null);
   assert.equal(phoneInvitation(door, "anm_" + "s".repeat(32)), null);

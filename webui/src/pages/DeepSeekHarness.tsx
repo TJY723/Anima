@@ -46,7 +46,7 @@ function Invite({ value, expire }: { value: Pair; expire: () => void }) {
     {value.phone ? <div className="flex flex-wrap items-center gap-5">
       <CodePicture value={value.code}/>
       <ol className={cn(help, "min-w-48 flex-1 list-decimal space-y-1.5 pl-4")}>
-        <li>用手机自带的相机或浏览器扫码，会看到一行以 Anima2 开头的文字，复制它。</li>
+        <li>用手机自带的相机或浏览器扫码，会看到以 Anima2 开头的一长串文字，全部复制。扫不出来就凑近一点，让码占满画面。</li>
         <li>在手机的 DSH 打开「Anima 记忆」，把文字粘贴进连接码。</li>
         <li>点「连接」，这里会自动更新。</li>
       </ol>

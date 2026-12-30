@@ -98,3 +98,39 @@ def test_default_is_one_turn_and_legacy_storage_does_not_gain_unknown_fields(s):
     s.simulate_soul_turn(s.soul, "小猫", commit_turn=True)
     s.simulate_soul_turn(s.soul, "继续", commit_turn=True)
     assert "另一条专属回应" not in s.calls[-1][0]["content"]
+
+
+@pytest.mark.parametrize("phrase", ["小狗，先停一下。", "小狗，别闹了。", "小狗，正常说话", "小狗，今天先不玩了", "小狗，退出吧"])
+def test_addressing_the_companion_to_stop_still_stops(phrase):
+    for mode in ["direct", "contains"]:
+        assert "示例应答" not in str(sign_manner(match=mode).lines(phrase))
+
+
+def test_a_quote_can_be_discussed_without_ending_an_active_interaction(s):  # noqa: F811
+    s.manner.save(s.soul, MannerIn(revision=0, manner=sign_manner(until_exit=True)))
+
+    def says(words):
+        s.simulate_soul_turn(s.soul, words, commit_turn=True)
+        return "示例应答" in s.calls[-1][0]["content"]
+
+    assert says("小狗，过来")
+    assert not says("「小狗模式结束了」这句只是个例子。")
+    assert says("继续说呀")
+    assert not says("「小狗，过来」是个例子，先退出吧。")
+    assert not says("继续说呀")
+
+
+def test_an_earlier_slow_call_cannot_restart_a_mode_after_an_exit_or_stop(s):  # noqa: F811
+    signs = sign_manner(until_exit=True).signs
+    lines = s.simulate_soul_turn(s.soul, "今天挺开心。", commit_turn=True)["saved"]
+    pair = (lines["mine"], lines["answer"])
+    for stop in ("退出", "停止"):
+        pending = s.interaction.plan(s.soul, signs, "小狗，过来", False)
+        assert pending.sign
+        if stop == "退出":
+            leave = s.interaction.plan(s.soul, signs, "小狗模式结束了", False)
+            s.interaction.commit(s.soul, leave, pair)
+        else:
+            s.interaction.reset(s.soul)
+        s.interaction.commit(s.soul, pending, pair)
+        assert s.interaction.plan(s.soul, signs, "接着呢", False).sign is None

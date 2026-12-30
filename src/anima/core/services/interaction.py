@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 IDLE = 15 * 60
 _QUOTES = {"“": "”", "‘": "’", "「": "」", "『": "』", "《": "》", '"': '"', "'": "'", "\x60": "\x60"}
-_STOP = re.compile(r"^(?:先|请|好了[, ]*|我们)?(?:停(?:下|一下|止)?|退出|结束|暂停|别闹了|正常说话|说正事|不玩了|算了|恢复日常|回到日常|切回日常)(?:吧|啦|了)?[。,! ]*$"
+_STOP = re.compile(r"(?:^|[,。!、\s])(?:先|请|好了[, ]*|我们|今天|现在){0,3}(?:停(?:下|一下|止)?|退出|结束|暂停|别闹了|正常说话|说正事|不玩了|算了|恢复日常|回到日常|切回日常)(?:吧|啦|了)?(?:[。,! ]|$)"
                    r"|(?:退出|结束|停止|暂停|关掉|关闭|取消|别再|不要再|不用再|切回|恢复)(?:.{0,12})(?:模式|扮演|称呼|叫|这样说|这样聊|正常|日常)"
                    r"|(?:模式|扮演|称呼)(?:先|就此|到此)?(?:结束|关闭|停止|暂停|退出|取消|到此为止)|(?:别|不要|不用|不许)(?:再|继续)?(?:当|叫|喊|说|演|这样|开启|进入|用)")
 _WORK = re.compile(r"写代码|代码|程序报错|修复|排查|调试|写报告|改论文|工作任务|说正事|工作模式|认真点|严肃点|开会|接口设计|\b(?:bug|debug|sql|python)\b", re.I)
@@ -93,10 +93,12 @@ class Interactions:
         self.db = db
         self.now = time.monotonic
         self._live: OrderedDict[str, Session] = OrderedDict()
+        self._pending: OrderedDict[str, Decision] = OrderedDict()
 
     def reset(self, soul: str) -> None:
         with self.db.tx():
             self._live.pop(soul, None)
+            self._pending.pop(soul, None)
 
     def _valid(self, state: Session) -> bool:
         return self.now() < state.until and all(self.db.query_one("SELECT 1 FROM raw_events WHERE id=?", (key,))
@@ -110,20 +112,33 @@ class Interactions:
 
     def plan(self, soul: str, signs: list[Sign], message: str, serious: bool) -> Decision:
         with self.db.tx():
+            # An intervening request (especially an exit) supersedes an earlier call still at the model.
+            self._pending.pop(soul, None)
             current = self._live.get(soul)
             if current and (current.sign not in signs or not self._valid(current)):
                 self._live.pop(soul)
                 current = None
             sign = match_sign(signs, message, serious=serious, active=current.sign if current else None)
             if current and sign is None:
+                text = _outside(message)
+                if (len(message) <= 2048 and not serious and not _WORK.search(text) and not _STOP.search(text)
+                        and not _DENY.search(text) and (not text or _DISCUSS.search(text))):
+                    return Decision(None, current)  # No prompt and no change to the previous deadline.
                 self._live.pop(soul)
                 current = None
-            return Decision(sign, current)
+            decision = Decision(sign, current)
+            self._pending[soul] = decision
+            if len(self._pending) > 128:
+                self._pending.popitem(last=False)
+            return decision
 
     def commit(self, soul: str, decision: Decision, events: tuple[str, str]) -> None:
         with self.db.tx():
+            if self._pending.get(soul) is not decision:
+                return
+            self._pending.pop(soul)
             current = self._live.get(soul)
-            if current is not decision.previous:
+            if current is not decision.previous or current and not self._valid(current):
                 return
             self._live.pop(soul, None)
             if decision.sign and decision.sign.until_exit and all(events):

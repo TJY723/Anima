@@ -374,3 +374,41 @@ def test_a_role_without_a_confirmed_speaker_cannot_supply_a_personal_fact(s):
     s.answers.append("把薄荷分了三盆。")
     turn = s.simulate_soul_turn(s.soul, "昨天我们聊了什么？", review_memory=False)
     assert "薄荷" not in turn["reply"]
+
+
+@pytest.mark.parametrize("second", [None, "", "它叫年糕，是你在青岛捡到的。"])
+def test_remember_the_name_without_inventing_the_story_or_asking_for_it_again(s, second):
+    s.keep("用户的猫叫年糕。", cues="猫")
+    s.answers += ["叫年糕。那天你在南京遇到它。", second]
+    seen = []
+    result = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", live=Live(seen.append), commit_turn=True)
+    assert len(s.calls) == 2 and not seen
+    assert result["evidence_check"]["result"] == "partial"
+    assert "年糕" in result["reply"] and "南京" not in result["reply"] and "青岛" not in result["reply"]
+    assert "？" not in result["reply"] and result["reply"] == s.talk.page(s.soul, "dm")["lines"][-1]["content"]
+
+
+def test_one_supported_preference_survives_an_invented_detail(s):
+    s.keep("用户喜欢先看例子。", cues="例子")
+    s.answers.append("你喜欢先看例子，去年你在北京学过编程。")
+    result = s.simulate_soul_turn(s.soul, "你记得我喜欢先看例子吗？", review_memory=False)
+    assert "喜欢先看例子" in result["reply"] and "北京" not in result["reply"]
+    assert result["evidence_check"]["result"] == "partial" and len(s.calls) == 1
+
+
+def test_another_persons_pet_name_is_not_the_owners_and_two_names_are_ambiguous(s):
+    s.keep("朋友小雨的猫叫桃子。", cues="猫")
+    s.answers.append("叫桃子。")
+    wrong = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", review_memory=False)
+    assert "桃子" not in wrong["reply"]
+    s.keep("用户的猫叫奶糖。", cues="猫")
+    s.keep("用户的猫叫年糕。", cues="猫")
+    s.answers.append("肯定叫奶糖。")
+    both = s.simulate_soul_turn(s.soul, "还记得我的猫叫什么吗？", review_memory=False)
+    assert all(name not in both["reply"] for name in ("桃子", "奶糖", "年糕"))
+    assert "哪" in both["reply"] and both["evidence_check"]["result"] == "clarify"
+
+
+@pytest.mark.parametrize("plan", ["用户计划去青岛", "用户明天要去青岛", "朋友小雨去过青岛。"])
+def test_an_intention_or_a_friends_experience_is_not_a_trip_the_owner_took(plan):
+    assert invents("clear", "你去过青岛。", plan)

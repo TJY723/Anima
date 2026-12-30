@@ -36,6 +36,12 @@ _EMBELLISH = re.compile(r"^(?:[嗯啊哦]|(我)?(只|还|也)?(记得|记着|记
 _IGNORE = re.compile(r"用户|对方|咱们|我们|你们|你|我|您|那天|之前|当时|还|在|是|的|过|了|着|呢|呀|啊|吧|啦|[^\w]")
 _CONFIRM = re.compile(r"^(?:只记得这[些点]|细节呢|对不对|对吗|是吗|没错吧|是这样吗|没记错吧|是不是这样|有没有记错)$")
 _OPINION = re.compile(r"^(?:感觉|我觉得|听起来|一点(?:儿)?也|也|还)?(?:不太|不|很|有点)(?:远|近|难|容易|好看|可爱|有意思|特别|好听)[呢啊呀吧嘛]?$")
+_INTENT = re.compile(r"准备|打算|计划|改到|想去|未来|以后|下周|明天|将要|要去|可能会|希望|下一次|下次")
+_FINISHED = re.compile(r"(?:去|来|吃|看|住|见|到|买|送|说|穿|做|参加|经历|遇见)(?:过|了)|已经|曾经")
+_OTHER = re.compile(r"朋友|同学|同事|邻居|家人|爸[爸妈]?|妈|哥|姐|妹|弟|别人|路人|他|她")
+_PET = re.compile(r"我(?:的|家的?|养的|养的那只)?(?:小|那只)?(猫|狗|兔|仓鼠|鹦鹉)(?:咪|狗|子)?(?:的名字|叫(?:什么|啥)|名叫)")
+_NAME = re.compile(r"(猫|狗|兔|仓鼠|鹦鹉)(?:咪|狗|子)?[，, ]*(?:名?叫(?:做)?|的名字是)[「“]?([一-鿿A-Za-z]{1,12})[」”]?(?=[，,。；;！! \n]|$)")
+_LIKES = re.compile(r"^(?:用户|我|本人)(?P<fact>(?:最|更|不)?(?:喜欢|爱吃|爱喝|讨厌|害怕|习惯)[一-鿿a-zA-Z]{1,24})[。！!]?$")
 
 
 def _norm(text: str) -> str:
@@ -81,7 +87,8 @@ def unsupported(level: str, reply: str, known: str) -> bool:
         if _CONFIRM.fullmatch(piece) or _OPINION.fullmatch(piece):
             continue
         if re.fullmatch(r"(?:去|来|看|听|见|吃|试)过一次", piece) and any(
-                piece[0] in line and not _NEG.search(line) and not _AMOUNT.search(line) for line in sources):
+                piece[0] in line and not _NEG.search(line) and not _AMOUNT.search(line)
+                and not _INTENT.search(line) and not _OTHER.search(line) for line in sources):
             continue
         if any(q not in known for q in _SPEECH.findall(piece)):
             return True
@@ -120,7 +127,7 @@ def _same_speaker(piece: str, line: str) -> bool:
 
 def _supports(core: str, source: str, piece: str) -> bool:
     for line in re.split(r"[,，]|但是|其实|不过|后来|现在改", source):
-        if not _same_speaker(piece, line.strip()):
+        if not _same_speaker(piece, line.strip()) or _FINISHED.search(piece) and _INTENT.search(line):
             continue
         written = _gist(line)
         if not written or bool(_NEG.search(written)) != bool(_NEG.search(core)):
@@ -139,10 +146,11 @@ class Evidence:
     versions: list[tuple[str, int]] = field(default_factory=list)
     events: set[str] = field(default_factory=set)
     changes: dict[str, str] = field(default_factory=dict)
+    ambiguous: bool = False
 
     @property
     def known(self) -> str:
-        return "\n".join(dict.fromkeys(self.facts))
+        return "" if self.ambiguous else "\n".join(dict.fromkeys(self.facts))
 
     def valid(self, db: Database, soul: str) -> bool:
         changes = pending(db, soul) if self.versions or self.changes else {}
@@ -170,6 +178,14 @@ def supports_memory(content: str, lines: list[str]) -> bool:
 
     known = "\n".join(line for line in lines if _statement(line))
     return bool(known) and not invents("clear", content, known)
+
+
+def _names(question: str, facts: list[str]) -> set[str]:
+    pet = _PET.search(question)
+    if not pet:
+        return set()
+    return {match[2] for fact in facts if not _OTHER.search(fact) and not re.search(r"可能|也许|好像|猜测|没叫|不叫|原名", fact)
+            for match in _NAME.finditer(fact) if match[1] == pet[1]}
 
 
 def collect(db: Database, owner: str, rec: dict, history: list[dict], question) -> Evidence:
@@ -233,15 +249,29 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
         full = " ".join(event["content"].split())
         if len(full) <= 120 and full in daily["text"]:
             consider(event["role"], full, eid)
+    if _PET.search(rec["query"]):
+        evidence.facts = [fact for fact in evidence.facts if not _OTHER.search(fact)]
+        evidence.ambiguous = len(_names(rec["query"], evidence.facts)) > 1
     return evidence
 
 
 def fallback(level: str, question: str, known: str) -> tuple[str, str]:
     """Use a small verified part when possible. Never quote unchecked model output."""
     if level == "vague":
+        if _PET.search(question):
+            return "你说的是哪一只呀？", "clarify"
         return "你说的是哪件事呀？", "clarify"
     if level == "known":
         return "认得呀。", "fallback"
+    if level in ("clear", "faint") and (names := _names(question, known.splitlines())) and len(names) == 1:
+        name = names.pop()
+        if level == "faint":
+            return f"我印象里叫{name}，对吗？", "partial"
+        return f"叫{name}。", "partial"
+    if level == "clear":
+        preferences = {m["fact"] for line in known.splitlines() if (m := _LIKES.fullmatch(line)) and m["fact"] in question}
+        if len(preferences) == 1:
+            return f"我记得，你{preferences.pop()}。", "partial"
     if level == "clear" and re.search(r"周几|星期几|哪天", question):
         days = set(DAY.findall(known))
         if len(days) == 1 and not re.search(r"可能|不去|取消|没说|未定|没有|待定|不确定", known):

@@ -435,7 +435,9 @@ class Anima:
         check_result = "unchecked"
         if level and (question := asks(clean_msg)):
             evidence = collect(self.db, self.owner_id, rec, thread_sent, question)
-            if level == "none" and evidence.facts:
+            if evidence.ambiguous:
+                level = "vague"
+            elif level == "none" and evidence.facts:
                 level = "clear"
             elif level == "clear" and not evidence.facts:
                 level = "none"

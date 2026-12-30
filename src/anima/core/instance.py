@@ -444,6 +444,7 @@ class Anima:
         evidence = Evidence()
         check_result = "unchecked"
         review_status = "not_run"
+        call_id = None
         if level and (question := asks(clean_msg)):
             evidence = collect(self.db, self.owner_id, rec, thread_sent, question, history_ids=history_ids)
             if evidence.ambiguous:
@@ -502,7 +503,7 @@ class Anima:
             known = evidence.known
 
             def ask(note: str, *, review: bool = False) -> str:
-                nonlocal shareable_reply
+                nonlocal shareable_reply, call_id
                 if live:
                     live.check()
                 res = self.gateway.chat(
@@ -515,6 +516,8 @@ class Anima:
                 )
                 if grant and restricted(res.content):
                     shareable_reply = False
+                if not review:
+                    call_id = getattr(res, "egress_id", None)
                 return unmarked(without_thoughts(res.content))
 
             try:
@@ -627,6 +630,8 @@ class Anima:
                     )
                     self.talk.rename_old(soul_id, audience, title)
                     saved = self.talk.saved(soul_id, turn)
+                    if call_id and len(logged) == 2 and result["inserted"] and saved["answer"]:
+                        self.talk.bind_receipt(call_id, saved["answer"])
                     if pictures and saved["mine"]:
                         self.pictures.belong(soul_id, pictures, saved["mine"])
                     if interaction and not again and len(logged) == 2 and result["inserted"] and saved["answer"]:
@@ -639,6 +644,9 @@ class Anima:
                     elif not choice and not remind.hint and not drawing and shareable_reply and not spoken["rewritten"]:
                         optional(lambda: self.continuity.remember(grant, "webui", clean_msg, reply,
                                                                  (saved["mine"], saved["answer"]), rec=rec, history=local_context))
+                elif grant and generated_by == "llm" and saved["answer"]:
+                    # A retried response can recover the old badge, never replay its decision.
+                    received = optional(lambda: self.continuity.receipts(soul_id, {saved["answer"]}).get(saved["answer"]))
             elif pictures and use_llm:
                 self.pictures.sweep(only=pictures)  # Seen, and not to be kept.
 
@@ -661,7 +669,9 @@ class Anima:
             "sticker": may_send and generated_by == "llm",
             "reminders": self.reminders.shown(remind.ids),
             "turn": turn,
-            "receipt": self.talk.receipt(soul_id, audience, turn, spoken_at) if generated_by == "llm" else None,
+            "receipt": self.talk.receipt(soul_id, audience, turn, spoken_at,
+                                         answer_id=saved["answer"] if saved else None,
+                                         preview_call=None if saved else call_id) if generated_by == "llm" else None,
             "saved": saved,
             "spoken": spoken,
             "decision": {

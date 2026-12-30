@@ -175,6 +175,27 @@ def test_unavailable_receipt_cache_does_not_hide_saved_conversation(pair, monkey
     assert line["content"] == result["reply"] and "continuity" not in line
 
 
+def test_retry_recovers_the_live_receipt_but_does_not_reapply_the_choice(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    qq(a, SPEC["qq_request"], reply=SPEC["qq_reply"]).raise_for_status()
+    text = SPEC["resume_request"]["message"]
+    result = web(a, text, "试试这个。", turn="choice-retry")
+    changed = web(a, "改成第二个", "好。")
+    assert changed["continuity"]["item_id"] == result["continuity"]["item_id"]
+    path = a.items + "/" + result["continuity"]["item_id"]
+    for active in (True, False):
+        if not active:
+            a.c.delete(path).raise_for_status()
+        retry = a.simulate_soul_turn(a.soul, text, turn="choice-retry", commit_turn=True)
+        assert retry["reply"] == result["reply"] and retry["saved"] == result["saved"] and len(a.calls) == 2
+        if active:
+            assert retry["continuity"] == result["continuity"] and a.c.get(path).json()["selected"] == 2
+        else:
+            assert "continuity" not in retry
+
+
 def test_real_direction_in_each_mode(pair):
     a = pair
     granted(a, "recall")

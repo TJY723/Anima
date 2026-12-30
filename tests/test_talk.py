@@ -247,6 +247,50 @@ def test_same_turn_name_cannot_mix_receipts_and_an_edit_is_marked(chat):
     assert first[0]["corrected"] and first[0]["revision"] == 2 and not second[0]["corrected"]
 
 
+@pytest.mark.parametrize("scenario", ["preview", "rollback"])
+def test_only_the_successfully_saved_call_owns_a_turn_receipt(chat, monkeypatch, scenario):
+    a, model, sid = chat
+    ns = a.characters.get(sid)["character_namespace_id"]
+    topic = "摄影展的票在哪儿"
+    first = a.simulate_soul_turn(sid, topic, commit_turn=True, turn="same-request")
+    assert first["receipt"]["memories"] == []
+    mid = a.memories.add(a.owner_id, ns, "摄影展的票放在蓝色小盒子里。", pinned=True)
+    if scenario == "preview":
+        preview = a.simulate_soul_turn(sid, topic, commit_turn=False, turn="same-request")
+        assert [m["id"] for m in preview["receipt"]["memories"]] == [mid]
+    else:
+        def fail(*args, **kwargs):
+            raise RuntimeError("synthetic failed commit")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(a, "log_realtime_events", fail)
+            with pytest.raises(RuntimeError, match="synthetic failed commit"):
+                a.simulate_soul_turn(sid, topic, commit_turn=True, turn="same-request", again=True)
+    saved = a.talk.page(sid, "dm")["lines"][-1]
+    assert len(model.sent) == 2 and saved["content"] == first["reply"]
+    assert saved["receipt"] == first["receipt"]
+    retry = a.simulate_soul_turn(sid, topic, commit_turn=True, turn="same-request")
+    assert len(model.sent) == 2 and retry["receipt"] == first["receipt"]
+    updated = a.simulate_soul_turn(sid, topic, commit_turn=True, turn="same-request", again=True)
+    assert updated["saved"]["answer"] != first["saved"]["answer"]
+    assert [m["id"] for m in updated["receipt"]["memories"]] == [mid]
+    assert a.talk.page(sid, "dm")["lines"][-1]["receipt"] == updated["receipt"]
+
+
+def test_legacy_receipt_without_answer_id_is_readable_only_when_unambiguous(chat):
+    a, _, sid = chat
+    ns = a.characters.get(sid)["character_namespace_id"]
+    mid = a.memories.add(a.owner_id, ns, "摄影展在周三", pinned=True)
+    first = a.simulate_soul_turn(sid, "摄影展是哪天", commit_turn=True, turn="legacy-turn")
+    with a.db.tx() as c:
+        c.execute("UPDATE egress_log SET item_refs_json=?", (json.dumps([mid, "turn:legacy-turn"]),))
+    old = a.talk.page(sid, "dm")["lines"][-1]["receipt"]
+    assert old["memories"] == first["receipt"]["memories"]
+    other = a.characters.create("浮云")
+    a.simulate_soul_turn(other, "你好", commit_turn=True, turn="legacy-turn")
+    assert a.talk.page(sid, "dm")["lines"][-1]["receipt"] is None
+
+
 def test_withdrawal_rechecks_what_remaining_sources_actually_say(chat):
     a, _, sid = chat
     anchor = a.simulate_soul_turn(sid, "我周三去摄影展，还要去看画。", commit_turn=True)["saved"]["mine"]

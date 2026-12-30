@@ -124,7 +124,7 @@ class Talk:
         for line in lines:
             parts = (line.pop("key") or "").split(":")
             line["turn"] = parts[1] if len(parts) == 3 else None
-        turns = {line["turn"] for line in lines if line["turn"]}
+        turns = {line["turn"]: line["id"] for line in lines if line["turn"] and line["role"] == "assistant"}
         receipts = self._receipts(soul, audience, turns, lines[0]["occurred_at"], lines[-1]["occurred_at"]) if turns else {}
         pictures = self.pictures.of_events([line["id"] for line in lines])
         stickers = self.stickers.of_events([line["id"] for line in lines]) if self.stickers else {}
@@ -244,10 +244,26 @@ class Talk:
         self.pictures.sweep(only=shown)
         return result
 
-    def receipt(self, soul: str, audience: str, turn: str, since: str) -> dict[str, Any] | None:
-        return self._receipts(soul, audience, {turn}, since, utcnow()).get(turn)
+    def bind_receipt(self, call_id: str, answer_id: str) -> None:
+        """Add only the saved event ID in the same transaction as the answer. Failed attempts still count."""
+        with self.db.tx() as c:
+            c.execute("UPDATE egress_log SET item_refs_json=json_insert(item_refs_json,'$[#]',?)"
+                      " WHERE id=? AND purpose=? AND status='ok'", (f"answer:{answer_id}", call_id, PURPOSE))
 
-    def _receipts(self, soul: str, audience: str, turns: set[str], first: str, last: str) -> dict[str, dict[str, Any]]:
+    def receipt(self, soul: str, audience: str, turn: str, since: str, *,
+                answer_id: str | None = None, preview_call: str | None = None) -> dict[str, Any] | None:
+        if answer_id:
+            row = self.db.query_one("SELECT occurred_at FROM raw_events WHERE id=?", (answer_id,))
+            if not row:
+                return None
+            since = row[0]
+        elif not preview_call:
+            return None
+        return self._receipts(soul, audience, {turn: answer_id}, since, since if answer_id else utcnow(),
+                              preview_call=preview_call).get(turn)
+
+    def _receipts(self, soul: str, audience: str, turns: dict[str, str | None], first: str, last: str, *,
+                  preview_call: str | None = None) -> dict[str, dict[str, Any]]:
         """What the outbound log says about these answers. A memory deleted since then is only counted."""
         if not turns:
             return {}
@@ -255,14 +271,19 @@ class Talk:
         until = datetime.fromisoformat(last) + timedelta(minutes=10)
         found: dict[str, dict[str, Any]] = {}
         for r in self.db.query(
-            "SELECT provider, model, tokens_in, tokens_out, duration_ms, item_refs_json FROM egress_log"
+            "SELECT id, provider, model, tokens_in, tokens_out, duration_ms, item_refs_json FROM egress_log"
             " WHERE purpose=? AND status='ok' AND at BETWEEN ? AND ? ORDER BY at,rowid",
             (PURPOSE, since.isoformat(timespec="milliseconds"), until.isoformat(timespec="milliseconds"))):
             call = dict(r)
+            call_id = call.pop("id")
+            if preview_call and call_id != preview_call:
+                continue
             refs = json.loads(call.pop("item_refs_json") or "[]")
             turn = next((ref[5:] for ref in refs if ref.startswith("turn:")), None)
             thread_id = next((ref[7:] for ref in refs if ref.startswith("thread:")), None)
             if turn not in turns or thread_id and thread_id != session_key(soul, audience):
+                continue
+            if thread_id and not preview_call and f"answer:{turns[turn]}" not in refs:
                 continue
             if not thread_id:
                 # Legacy receipts have no scope. Do not guess if the turn is ambiguous.

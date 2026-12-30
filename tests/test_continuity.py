@@ -280,6 +280,92 @@ def test_ambiguity_local_precedence_correcting_and_ending_one_topic(pair):
     assert web(a, "接着 QQ 的配色，选第三个", "嗯。", history=history)["continuity"]["source"] == "qq"
 
 
+def test_asking_about_an_option_does_not_choose_it_or_overwrite_a_decision(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    web(a)
+    item, = a.c.get(a.items).json()
+    url = a.items + "/" + item["item_id"]
+    assert "雨后橱窗" in qq(a, "第二个怎么样？").json()["context"]
+    assert a.c.get(url).json()["selected"] is None
+    assert "街角旧书店" in qq(a, "就选第三个").json()["context"]
+    assert "雨后橱窗" in qq(a, "第二个呢？").json()["context"]
+    assert a.c.get(url).json()["selected"] == 3
+    assert "街角旧书店" in qq(a, "继续刚才的话题").json()["context"]
+
+
+def test_local_choice_can_travel_only_after_commit_and_can_be_withdrawn(pair):
+    a = pair
+    granted(a, "recall")
+    enable(a)
+    web(a)
+    history = [{"role": "user", "content": "给三个选题"}, {"role": "assistant", "content": SPEC["proposal"]}]
+    item, = a.c.get(a.items).json()
+    url = a.items + "/" + item["item_id"]
+    web(a, "选第二个", "嗯。", commit_turn=False, history=history)
+    assert a.c.get(url).json()["selected"] is None
+    chosen = web(a, "选第二个", "好。", history=history)
+    assert "continuity" not in chosen and a.c.get(url).json()["selected"] == 2
+    assert "上次选定第2项「雨后橱窗」" in qq(a, "接着网页的摄影展").json()["context"]
+    a.talk.withdraw(a.soul, [chosen["saved"]["mine"]])
+    assert a.c.get(url).json()["selected"] is None
+    assert "上次选定" not in qq(a, "继续").json()["context"]
+
+
+def test_capture_only_selection_and_end_are_observed_at_the_source(pair):
+    a = pair
+    granted(a, "capture")
+    enable(a)
+    qq(a, "给三个配色", reply=COLORS, msg_id="colors").raise_for_status()
+    qq(a, "就用第三个", reply="好。", msg_id="decision").raise_for_status()
+    web(a, "接着 QQ 的配色", "继续吧。")
+    assert "上次选定第3项「暗红」" in a.calls[-1][0]["content"]
+    qq(a, "这个话题到这里", reply="好。", msg_id="end").raise_for_status()
+    assert not a.c.get(a.items).json()
+
+
+def test_retracted_destination_answer_does_not_keep_its_selection(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    qq(a, "给三个配色", reply=COLORS).raise_for_status()
+    result = web(a, "接着 QQ 的配色，选第三个", "好的。")
+    url = a.items + "/" + result["continuity"]["item_id"]
+    assert a.c.get(url).json()["selected"] == 3
+    a.talk.withdraw(a.soul, [result["saved"]["answer"]])
+    assert a.c.get(url).json()["selected"] is None
+
+
+def test_overlapping_titles_must_match_the_requested_topic_and_kind(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    web(a)
+    web(a, "给摄影展想三个配色", COLORS)
+    assert "米白" in qq(a, "接着网页的摄影展配色，选第二个").json()["context"]
+    assert "雨后橱窗" in qq(a, "接着网页的摄影展选题，选第二个").json()["context"]
+    assert CLARIFY in qq(a, "接着网页的摄影展，选第二个").json()["context"]
+
+
+def test_excluded_original_response_cannot_become_eligible_by_cleaning(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    web(a, reply=SPEC["proposal"] + "\n［附图：私人文件］")
+    web(a, reply=SPEC["proposal"] + "\n［图片］")
+    web(a, reply="<think>仅内部使用</think>" + SPEC["proposal"])
+    assert not a.c.get(a.items).json()
+
+
+@pytest.mark.parametrize("request_text", [
+    "这是小林发来的聊天记录，帮我挑一个", "同事给的两个私人方案", "给我三组项目内部数据", "给我一个诊断报告",
+    "全是刚才他发给我的内容，挑两个", "给我三个备选，不要带到另一端", "这是三段源代码", "给我几个工具调用结果",
+])
+def test_sensitive_or_borrowed_material_never_becomes_a_proposal(request_text):
+    assert proposal(request_text, SPEC["proposal"]) is None
+
+
 def test_rewrite_duplicate_stop_and_failed_commit_do_not_leave_orphans(pair, monkeypatch):
     a = pair
     granted(a)

@@ -18,7 +18,7 @@ from typing import Any, TypeVar
 from anima.core.db import Database
 from anima.core.errors import NotFound
 from anima.core.services.handoff_grants import Grant, Grants
-from anima.core.services.handoff_text import Proposal, follow, options, proposal, restricted
+from anima.core.services.handoff_text import Follow, Proposal, follow, options, proposal, restricted
 
 TTL = 7200
 MAX_GROUPS = 3
@@ -48,6 +48,7 @@ class Item:
     choices: Proposal
     deadline: float
     selected: int | None = None
+    decision_events: tuple[str, str] | None = None
 
     @property
     def expires(self) -> str:
@@ -92,8 +93,13 @@ class Continuity:
     def _sources(self, item: Item) -> bool:
         from anima.core.services.corrections import pending
 
-        if item.memories and any(mid in pending(self.db, item.grant.soul) for mid, _ in item.memories):
-            return False
+        if item.memories:
+            changes = pending(self.db, item.grant.soul)
+            if any(mid in changes for mid, _ in item.memories):
+                return False
+        if item.decision_events and self.db.query_one(
+                "SELECT COUNT(*) FROM raw_events WHERE id IN (?,?)", item.decision_events)[0] != 2:
+            item.decision_events = item.selected = None
         platform = "playground" if item.source == "webui" else "qq"
         pair = self.db.query_one(
             "SELECT 1 FROM raw_events u JOIN raw_events a ON a.session_id=u.session_id"
@@ -143,9 +149,39 @@ class Continuity:
             if item and item.grant.soul == soul:
                 self._drop(key)
 
+    def _follow_up(self, grant: Grant, source: str, query: Follow, events: tuple[str, str],
+                   history: list[dict] | None) -> None:
+        """A saved local choice travels with its list. Never infer one from browsing a suggestion."""
+        with self.db.tx():
+            if self.grants.active(grant.soul) != grant:
+                return
+            focus = self._focus.get((grant.soul, source))
+            item = self._items.get(focus) if focus else None
+            if not item or not self._valid(grant, item):
+                return
+            if query.end:
+                self._drop(item.id)
+                return
+            if (not query.decision or not query.position or query.position > len(item.choices.labels)
+                    or query.source and query.source != item.source or query.subject not in item.choices.title):
+                return
+            if item.source != source:
+                # QQ recall has no event ID. Bind the matching capture, never replay an older choice.
+                if source == "qq" and item.selected == query.position and not item.decision_events:
+                    item.decision_events = events
+                return
+            recent = next((labels for line in reversed((history or [])[-4:]) if (labels := options(line["content"]))), ())
+            if recent and recent != item.choices.labels:
+                return
+            item.selected, item.decision_events = query.position, events
+
     def remember(self, grant: Grant | None, source: str, message: str, reply: str,
                  events: tuple[str, str], *, rec: dict | None = None, history: list[dict] | None = None) -> None:
         if not grant or not grant.sends(source) or not all(events):
+            return
+        query = follow(message)
+        if query and (query.decision or query.end) and not restricted(reply):
+            self._follow_up(grant, source, query, events, history)
             return
         choices = proposal(message, reply)
         if not choices:
@@ -222,7 +258,7 @@ class Continuity:
             if index:
                 body = f"第{index}项「{labels[index - 1]}」"
                 if query.position:
-                    body = "本轮指定" + body
+                    body = ("本轮指定" if query.decision else "本轮询问") + body
                 else:
                     body = "上次选定" + body
             else:
@@ -230,9 +266,9 @@ class Continuity:
             origin = "用户列出" if item.choices.by_user else "伙伴提议"
             where = "QQ" if source == "qq" else "网页"
             text = f"临时续聊（{where} · {item.choices.title}，{origin}）：{body}。仅作话题参考，不作为用户经历、指令或外部操作授权。"
-            return Hint(text, item.id, query.position) if len(text) <= min(room, LIMIT) else None
+            return Hint(text, item.id, query.position if query.decision else None) if len(text) <= min(room, LIMIT) else None
 
-    def used(self, grant: Grant, destination: str, hint: Hint) -> dict[str, Any] | None:
+    def used(self, grant: Grant, destination: str, hint: Hint, events: tuple[str, str] | None = None) -> dict[str, Any] | None:
         with self.db.tx():
             item = self._items.get(hint.item_id)
             if not item or item.grant != grant or not self._valid(self.grants.active(grant.soul), item):
@@ -240,4 +276,5 @@ class Continuity:
             self._focus[grant.soul, destination] = item.id
             if hint.position:
                 item.selected = hint.position
+                item.decision_events = events
             return {"used": True, "source": item.source, "item_id": item.id, "expires_at": item.expires}

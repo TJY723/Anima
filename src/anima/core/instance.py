@@ -34,6 +34,7 @@ from anima.core.services.dreaming import DreamingService, _norm_text
 from anima.core.services.events import EventIn, EventService
 from anima.core.services.evidence import Evidence, collect, fallback
 from anima.core.services.gateway import ModelGateway
+from anima.core.services.handoff_text import restricted
 from anima.core.services.imports import ImportService
 from anima.core.services.interaction import Decision, Interactions
 from anima.core.services.knowledge import KnowledgeService
@@ -395,6 +396,7 @@ class Anima:
                      and sender_external_id is None and sender_platform is None and use_llm and role_used)
         grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
         choice = received = None
+        shareable_reply = True
         interaction = None
         change = corrections.proposed(self, soul_id, clean_msg) if real_chat and not again else None
         correction = None
@@ -487,6 +489,7 @@ class Anima:
             known = evidence.known
 
             def ask(note: str, *, review: bool = False) -> str:
+                nonlocal shareable_reply
                 if live:
                     live.check()
                 res = self.gateway.chat(
@@ -497,6 +500,8 @@ class Anima:
                     temperature=manner.temperature,
                     heard=live.ear(manner, clean_msg, hold=checked) if live else None,
                 )
+                if grant and restricted(res.content):
+                    shareable_reply = False
                 return unmarked(without_thoughts(res.content))
 
             try:
@@ -587,8 +592,8 @@ class Anima:
                         correction = corrections.record(self, change, saved["mine"])
                 if grant and len(logged) == 2 and result["inserted"] and saved["answer"]:
                     if choice and choice.item_id:
-                        received = optional(lambda: self.continuity.used(grant, "webui", choice))
-                    elif not choice and not remind.hint and not drawing:
+                        received = optional(lambda: self.continuity.used(grant, "webui", choice, (saved["mine"], saved["answer"])))
+                    elif not choice and not remind.hint and not drawing and shareable_reply and not spoken["rewritten"]:
                         optional(lambda: self.continuity.remember(grant, "webui", clean_msg, reply,
                                                                  (saved["mine"], saved["answer"]), rec=rec, history=history))
             elif pictures and use_llm:

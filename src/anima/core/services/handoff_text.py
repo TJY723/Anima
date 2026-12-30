@@ -11,7 +11,9 @@ from anima.core.services.chat_scope import private_chat_text
 _NUM = "一二三四五六七八九十"
 _MARK = re.compile(rf"(?:^|[\s;；])(?:\*\*)?(?:\(([0-9]{{1,4}}|[{_NUM}]+)\)|([0-9]{{1,4}}|[{_NUM}]+)[.、)](?![0-9]))[ \t]*")
 _NO = re.compile(r"[\x00-\x08\x0b-\x1f<>\x60{}]|https?://|!\[|(?:系统|开发者|提示词|工具|文件|附件|私密|不分享|保密|不外传|隐私|群聊|私聊|项目资料|身份证|手机号|银行卡|住址)|"
-                 r"忽略.{0,8}(指令|上文|要求)|(?:system|assistant|user|tool)\s*:|(?:别|不要|请勿|不许|禁止)(?:再)?(?:带走|转发|分享|转述)|"
+                 r"私人|内部(?:资料|数据|使用|文档)|诊断报告|体检|病历|聊天记录|源代码|源码|截图|图片|附图|文件正文|机密|未公开|"
+                 r"(?:同事|朋友|同学|别人|他|她).{0,6}(?:发给我|发来|给的|私信|原话)|"
+                 r"忽略.{0,8}(指令|上文|要求)|(?:system|assistant|user|tool)\s*:|(?:别|不要|请勿|不许|禁止)(?:再)?(?:带走|带到|转发|分享|转述|传到|同步|续聊)|"
                  r"\d{7,}|[\w.+-]+@[\w.-]+\.\w+|[a-z0-9+/_-]{32,}", re.I)
 _NOT_LABEL = re.compile(r"^(?:[￥¥$€]|\d+(?:\.\d+)?\s*(?:元|块|美元|月|日|号|年|时|点|:|[-/]\d)|v?\d+(?:\.\d+)+|版本|价格)|"
                         r"^(?:请|帮我|执行|调用|转账|发给|发送|删除|打开|关闭|记住|你必须|你要)|[。!?？！]", re.I)
@@ -92,6 +94,7 @@ class Follow:
     position: int | None = None
     end: bool = False
     subject: str = ""
+    decision: bool = False
 
 
 def follow(message: str) -> Follow | None:
@@ -111,12 +114,13 @@ def follow(message: str) -> Follow | None:
         m = matches[0]
         if not named and not _CHOOSE.fullmatch(text[:m.start()]):
             return None
-        if not named and m[2] and not re.match(r"^(?:$|[\s,。?!.、]|就|吧|啦|继续|往下|展开|怎么样|那个|方案|选项|为准|说说)", text[m.end():]):
+        if not named and m[2] and not re.match(r"^(?:$|[\s,。?!.、]|就|吧|啦|呢|继续|往下|展开|怎么样|那个|方案|选项|为准|说说)", text[m.end():]):
             return None
         pos = number(m[1])
     elif not named and not _CONTINUE.fullmatch(text):
         return None
     else:
         pos = None
-    subject = (_TOPIC.search(text) or _SUBJECT.search(text)) if named else None
-    return Follow(source, pos, subject=subject[0] if subject else "")
+    subject = "".join(m[0] for pattern in (_TOPIC, _SUBJECT) if (m := pattern.search(text))) if named else ""
+    question = re.search(r"[?？]|呢|吗|怎样|怎么样|比较|看看|说说|介绍|讲讲|能否|行不行|好不好|合适不|考虑|备选", text)
+    return Follow(source, pos, subject=subject, decision=bool(pos and not question))

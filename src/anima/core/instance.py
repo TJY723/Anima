@@ -26,6 +26,7 @@ from anima.core.services.bond import BondService
 from anima.core.services.characters import CharacterService
 from anima.core.services.chronicle import Chronicle
 from anima.core.services.circle import CircleService
+from anima.core.services.continuity import Continuity, optional
 from anima.core.services.dates import DateService
 from anima.core.services.digest import DigestService
 from anima.core.services.dreaming import DreamingService, _norm_text
@@ -96,6 +97,7 @@ class Anima:
         self.gateway = ModelGateway(db, self.secrets, transport=transport)
         self.pictures = PictureService(db, data_dir, self.gateway, self.owner_id)
         self.talk = Talk(db, self.events, self.pictures)
+        self.continuity = Continuity(db, self.owner_id)
         self.running = Running()
         self.writer = StoryWriter(self.memoirs, self.gateway)
         self.world = WorldService(db, self.gateway, self.owner_id)
@@ -345,6 +347,7 @@ class Anima:
         pictures: list[str] | None = None,
         eyes: str = "",
         live: Live | None = None,
+        allow_handoff: bool = True,
     ) -> dict[str, Any]:
         """Built-in chat: one soul turn without any external host.
 
@@ -381,6 +384,10 @@ class Anima:
         turn = check_turn(turn) or new_id("event").removeprefix("evt_")
         nearby, last = self.talk.before(soul_id, audience, len(history or []), turn)
         role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
+        real_chat = (commit_turn and audience == "dm" and not scene and not pictures and manner is None
+                     and sender_external_id is None and sender_platform is None and use_llm and role_used)
+        grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
+        choice = received = None
         rec = self.recall.recall(
             soul_id,
             clean_msg,
@@ -430,8 +437,19 @@ class Anima:
             reply, generated_by = already, "llm"
         elif use_llm and role_used:
             to_owner = sender_external_id is None or self.people.resolve(sender_platform or "", sender_external_id) == self.owner_id
+            prompt_context = compiled
+            if grant and not level and not remind.hint and not drawing:
+                choice = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=history))
+                if choice:
+                    # Do not send the snippet back in the diagnostic payload or record it in the egress log.
+                    tokens = estimate_tokens(choice.text)
+                    if estimate_tokens(compiled["text"] + "\n\n" + choice.text) <= compiled["budget_tokens"]:
+                        section = {"id": "continuity", "text": choice.text, "tokens": tokens}
+                        prompt_context = {**compiled, "sections": [*compiled["sections"], section]}
+                    else:
+                        choice = None
             sys_prompt = self._instructions(
-                soul_id, soul["name"], clean_msg, compiled, audience=audience, to_owner=to_owner, manner=manner, address=address,
+                soul_id, soul["name"], clean_msg, prompt_context, audience=audience, to_owner=to_owner, manner=manner, address=address,
                 model=model, level=level, opening=clock(tz, last) + spoke_first(history) + imagined(scene) + (retry(already) if again else "")
                 + (self.stickers.for_turn(soul_id, clean_msg) if may_send else "")
                 + ("\n" + remind.hint if remind.hint else "")
@@ -487,29 +505,37 @@ class Anima:
         saved = None
         with live or nullcontext():  # From here on it is too late to stop.
             if commit_turn:
-                title = title_for(soul["name"], audience)
-                logged = [EventIn("user", clean_msg, spoken_at, external_event_id=line_key(soul_id, turn, "me"),
-                                  sender_principal_id=self.owner_id)]
-                # The local diagnostic report is UI feedback, never a real assistant utterance.
-                if generated_by == "llm" and not (already and reply == already):
-                    if already:
-                        self.talk.withdraw(soul_id, [self.talk.saved(soul_id, turn)["answer"]])
-                    logged.append(EventIn("assistant", reply, utcnow(), external_event_id=line_key(soul_id, turn, "ta"),
-                                          sender_principal_id=soul_id))
-                self.log_realtime_events(
-                    platform=TALK,
-                    external_session_id=session_key(soul_id, audience),
-                    events=logged,
-                    audience=audience,
-                    principal_id=soul_id,
-                    title=title,
-                    channel_key=f"playground:{audience}",
-                    channel_label=channel_label or ("Anima 对话" if audience == "dm" else title),
-                )
-                self.talk.rename_old(soul_id, audience, title)
-                saved = self.talk.saved(soul_id, turn)
-                if pictures and saved["mine"]:
-                    self.pictures.belong(soul_id, pictures, saved["mine"])
+                # Persist both lines and any replacement atomically. Never wait on a model under this lock.
+                with self.db.tx():
+                    title = title_for(soul["name"], audience)
+                    logged = [EventIn("user", clean_msg, spoken_at, external_event_id=line_key(soul_id, turn, "me"),
+                                      sender_principal_id=self.owner_id)]
+                    current = self.talk.answered(soul_id, turn)
+                    if current and (not again or current != already):
+                        reply, generated_by = current, "llm"
+                        choice = None
+                    elif generated_by == "llm" and reply != already:
+                        if already:
+                            if not self.talk.newest(soul_id, audience, turn):
+                                raise PolicyViolation("只能给最近一句换个说法")
+                            self.talk.withdraw(soul_id, [self.talk.saved(soul_id, turn)["answer"]])
+                        logged.append(EventIn("assistant", reply, utcnow(), external_event_id=line_key(soul_id, turn, "ta"),
+                                              sender_principal_id=soul_id))
+                    result = self.log_realtime_events(
+                        platform=TALK, external_session_id=session_key(soul_id, audience), events=logged,
+                        audience=audience, principal_id=soul_id, title=title, channel_key=f"playground:{audience}",
+                        channel_label=channel_label or ("Anima 对话" if audience == "dm" else title),
+                    )
+                    self.talk.rename_old(soul_id, audience, title)
+                    saved = self.talk.saved(soul_id, turn)
+                    if pictures and saved["mine"]:
+                        self.pictures.belong(soul_id, pictures, saved["mine"])
+                if grant and len(logged) == 2 and result["inserted"] and saved["answer"]:
+                    if choice and choice.item_id:
+                        received = optional(lambda: self.continuity.used(grant, "webui", choice))
+                    elif not choice and not remind.hint and not drawing:
+                        optional(lambda: self.continuity.remember(grant, "webui", clean_msg, reply,
+                                                                 (saved["mine"], saved["answer"]), rec=rec, history=history))
             elif pictures and use_llm:
                 self.pictures.sweep(only=pictures)  # Seen, and not to be kept.
 
@@ -523,6 +549,7 @@ class Anima:
             "reply": reply,
             "said": clean_msg,
             "asked": level,
+            **({"continuity": received} if received else {}),
             "pictures": shown,
             "draw": drawing and generated_by == "llm",
             "sticker": may_send and generated_by == "llm",

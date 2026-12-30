@@ -295,6 +295,7 @@ def prepare(z: zipfile.ZipFile, stage: Path, own: Own | None = None) -> dict:
         with db.tx() as c:
             # Never reactivate an old client. Its access may have been taken away since.
             c.execute("UPDATE app_tokens SET revoked_at=? WHERE revoked_at IS NULL", (utcnow(),))
+            c.execute("DELETE FROM settings WHERE key LIKE 'continuity.handoff.%'")
             c.execute("DELETE FROM story_grants")
             c.execute("DELETE FROM digests")
             if own:

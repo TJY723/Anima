@@ -17,6 +17,7 @@ from anima.core.db import utcnow
 from anima.core.errors import NotFound, PermissionDenied, PolicyViolation
 from anima.core.services import aloud
 from anima.core.services.chat_scope import personal_memories, private_chat_text
+from anima.core.services.continuity import optional
 from anima.core.services.events import EventIn
 from anima.core.services.remembering import ROOM, Asked, asks, told
 from anima.core.services.room import IN_CHAT, Room, Step
@@ -178,6 +179,9 @@ class AstrBotLinks:
             item["can_deliver"] = self._may_deliver(item)
             item["room"] = bool(item["room"])
             item["can_room"] = self._owned(item["account_ids"])
+            extra = optional(lambda row=row: self.a.continuity.grants.describe(row["soul_id"], row["token_id"]))
+            if extra:
+                item.update(extra)
             out.append(item)
         return out
 
@@ -505,8 +509,20 @@ class AstrBotLinks:
                     lines.insert(1, CANNOT)
                 if aloud.asks(body.message):
                     lines.insert(1, aloud.CANNOT)
+            # Temporary choices are not evidence about the past. Do not truncate a numbered list.
             if asked:
                 lines = ["\n".join(lines)[:3000 - ROOM], self._told(asked, lines)]
+            elif body.platform == "qq" and person == self.a.owner_id:
+                def matching():
+                    cache = self.a.continuity
+                    grant = cache.grants.active(soul)
+                    if grant and grant.token == token_id and grant.account == actor["id"]:
+                        choice = cache.resolve(grant, "qq", body.message, room=2999 - len("\n".join(lines)))
+                        if choice and (not choice.item_id or cache.used(grant, "qq", choice)):
+                            return choice.text
+
+                if added := optional(matching):
+                    lines.append(added)
             c.execute("UPDATE astrbot_links SET last_recall_at=? WHERE token_id=?", (utcnow(), token_id))
             return {"context": "\n".join(lines)[:3000], **following}
 
@@ -591,4 +607,15 @@ class AstrBotLinks:
                 separate_senders=group or person != self.a.owner_id,
             )
             c.execute("UPDATE astrbot_links SET last_capture_at=? WHERE token_id=?", (now, token_id))
+            if not group and person == self.a.owner_id and body.platform == "qq" and result["inserted"] == 2:
+                def remember():
+                    cache = self.a.continuity
+                    grant = cache.grants.active(soul)
+                    if not grant or grant.token != token_id or grant.account != actor["id"]:
+                        return
+                    ids = tuple(c.execute("SELECT id FROM raw_events WHERE platform='qq' AND external_event_id=?",
+                                          (event.external_event_id,)).fetchone()[0] for event in events)
+                    cache.remember(grant, "qq", body.message, body.reply, ids)
+
+                optional(remember)
             return {k: result[k] for k in ("inserted", "duplicates")}

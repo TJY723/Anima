@@ -312,6 +312,14 @@ class LinkChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     deliver: bool | None = None
     room: bool | None = None
+    handoff: bool | None = None
+    expected_handoff_revision: int | None = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def _handoff_pair(self):
+        if (self.handoff is None) != (self.expected_handoff_revision is None):
+            raise ValueError("修改续聊时请同时提交开关和当前版本。")
+        return self
 
 
 class MannerTrial(BaseModel):
@@ -957,11 +965,30 @@ def create_app(
     def change_astrbot(token_id: str, body: LinkChange):
         if preview:
             raise PermissionDenied("独立试用不会连接机器人")
-        if body.deliver is not None:
-            bridge.set_deliver(token_id, body.deliver)
-        if body.room is not None:
-            bridge.set_room(token_id, body.room)
-        return bridge.list_active()
+        with jr.db.tx():
+            if body.deliver is not None:
+                bridge.set_deliver(token_id, body.deliver)
+            if body.room is not None:
+                bridge.set_room(token_id, body.room)
+            if body.handoff is not None:
+                jr.continuity.configure(token_id, body.handoff, body.expected_handoff_revision)
+            return bridge.list_active()
+
+    @app.get("/api/souls/{sid}/continuity")
+    def continuity_list(sid: str):
+        return [] if preview else jr.continuity.items(sid)
+
+    @app.get("/api/souls/{sid}/continuity/{item_id}")
+    def continuity_detail(sid: str, item_id: str):
+        if preview:
+            raise NotFound("这条续聊线索已失效。")
+        return jr.continuity.items(sid, item_id)
+
+    @app.delete("/api/souls/{sid}/continuity/{item_id}", status_code=204)
+    def continuity_clear(sid: str, item_id: str):
+        if not preview:
+            jr.continuity.clear(sid, item_id)
+        return Response(status_code=204)
 
     @app.post("/api/v1/astrbot/room")
     def astrbot_room(request: Request, body: room.Step):
@@ -2085,7 +2112,7 @@ def create_app(
 
     @app.post("/api/souls/{sid}/simulate")
     async def simulate_soul(sid: str, body: SoulSimulateRequest):
-        said = await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body))
+        said = await asyncio.to_thread(jr.simulate_soul_turn, sid, **_turn(body), allow_handoff=not preview)
         if worker and said["saved"]:
             worker.wake()
         return said
@@ -2101,7 +2128,7 @@ def create_app(
             if body.turn:
                 jr.running.begin(sid, body.turn, live)
             try:
-                said = jr.simulate_soul_turn(sid, **_turn(body), live=live)
+                said = jr.simulate_soul_turn(sid, **_turn(body), live=live, allow_handoff=not preview)
                 if worker and said["saved"]:
                     worker.wake()
                 return said

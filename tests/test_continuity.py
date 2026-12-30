@@ -1,11 +1,18 @@
 """1.5 manager and unmodified AstrBot wire formats, with invented identities only."""
 
+import hmac
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from access_helpers import owner_client
+from anima.core.services.continuity import CLARIFY, TTL
+from anima.core.services.gateway import Stopped
+from anima.core.services.handoff_text import follow, proposal
+from anima.core.services.live import Live
+from anima.mcp_server import McpDispatcher
 from test_astrbot_links import MANAGE, ROUTE, auth, create_link, request
 from test_remembering import s  # noqa: F401
 
@@ -104,3 +111,361 @@ def test_inbound_capture_is_idempotent_and_turn_receipt_is_ephemeral(pair):
     assert result["continuity"].keys() == SPEC["final_frame"]["continuity"].keys()
     assert result["continuity"]["used"] and result["continuity"]["source"] == "qq"
     assert qq(a).status_code == 403
+
+
+COLORS = "1. 湖蓝\n2. 米白\n3. 暗红"
+
+
+def test_real_direction_in_each_mode(pair):
+    a = pair
+    granted(a, "recall")
+    enable(a)
+    web(a)
+    assert "雨后橱窗" in qq(a).json()["context"]
+    assert qq(a, "列出三个配色", reply=COLORS).status_code == 403
+    web(a, "接着 QQ 的配色，选第三个", "你指哪一组？")
+    assert "暗红" not in a.calls[-1][0]["content"]
+    granted(a, "capture")
+    enable(a, 1)
+    web(a, "给我三个配色", COLORS)
+    assert a.c.get(a.items).json() == []
+    assert qq(a, "给我三个配色", reply=COLORS).status_code == 201
+    assert qq(a).status_code == 403
+    result = web(a, "继续 QQ 的配色，选第三个", "定了。")
+    assert "暗红" in a.calls[-1][0]["content"] and result["continuity"]["used"]
+
+
+def test_default_deny_unknown_ambiguous_pending_and_delegated_settings(pair):
+    a = pair
+    other = a.people.link(a.owner_id, "qq", "009876")["id"]
+    wx = a.people.link(a.owner_id, "wechat", "wxowner")["id"]
+    for ids in ([a.friend], [a.me, other], [wx]):
+        granted(a, accounts=ids)
+        first = a.c.get(MANAGE).json()[0]
+        assert not first["can_handoff"] and first["handoff_directions"] == []
+        denied = a.c.patch(a.path, json=SPEC["enable"])
+        assert {"status": denied.status_code, "error": denied.json()["error"]} == SPEC["forbidden"]
+    pending = a.c.post(MANAGE + "?pair=true", json={"soul_id": a.soul, "account_ids": [a.me],
+                                                    "mode": "both", "adapter_id": "test_adapter"}).json()
+    assert a.c.patch(MANAGE + "/" + pending["id"], json=SPEC["enable"]).status_code == 403
+    granted(a)
+    for path, method, body in [(a.path, "PATCH", SPEC["enable"]), (a.items, "GET", None), (a.items + "/x", "DELETE", None)]:
+        result = a.c.request(method, path, headers=auth(a.token), json=body)
+        assert result.status_code in (401, 403)
+    assert all(not x["handoff"] for x in a.c.get(MANAGE).json())
+
+
+def test_switching_targets_revokes_the_previous_one_in_both_directions(pair):
+    a = pair
+    old = granted(a)
+    enable(a)
+    web(a)
+    old_item = a.c.get(a.items).json()[0]["item_id"]
+    granted(a)
+    assert "雨后橱窗" not in qq(a).text
+    assert "雨后橱窗" in qq(a, token=old["token"]).json()["context"]
+    assert a.c.patch(a.path, json=SPEC["enable"]).status_code == 409
+    links = enable(a, 1)
+    assert sum(x["handoff"] for x in links) == 1 and all(x["handoff_revision"] == 2 for x in links)
+    assert a.c.get(a.items + "/" + old_item).status_code == 404
+    assert "雨后橱窗" not in qq(a).json()["context"]
+    assert qq(a, "给我几个配色", token=old["token"], reply=COLORS).status_code == 201
+    assert a.c.get(a.items).json() == []
+    web(a, "给三个海报配色", COLORS)
+    assert "米白" in qq(a).json()["context"] and "米白" not in qq(a, token=old["token"]).json()["context"]
+
+
+def test_no_handoff_to_another_soul_group_friend_mcp_or_preview(pair):
+    a = pair
+    body = {"soul_id": a.soul, "adapter_id": "test_adapter", "account_ids": [a.me, a.friend],
+            "mode": "both", "group_ids": ["55501"]}
+    link = a.c.post(MANAGE, json=body).json()
+    a.token, a.path = link["token"], MANAGE + "/" + link["id"]
+    enable(a)
+    web(a)
+    group = hmac.digest(a.token.encode(), b"qq\ntest_adapter\n55501\ngroup", "sha256").hex()
+    group_result = qq(a, audience="group", group_tag=group).raise_for_status().json()
+    assert "雨后橱窗" not in str(group_result) and "续聊" not in str(group_result)
+    assert qq(a, sender="091111").status_code == 403
+    for params in ({"sender": "055567"}, {"audience": "group", "group_tag": group}):
+        assert qq(a, "给三个配色", reply=COLORS, **params).status_code == 201
+    assert len(a.c.get(a.items).json()) == 1
+    other = a.characters.create("薄雾")
+    key = a.c.get(a.items).json()[0]["item_id"]
+    elsewhere = f"/api/souls/{other}/continuity"
+    assert a.c.get(elsewhere).json() == [] and a.c.get(elsewhere + "/" + key).status_code == 404
+    assert a.c.delete(elsewhere + "/" + key).status_code == 204 and len(a.c.get(a.items).json()) == 1
+    someone = create_link(a.c, other, [a.me]).json()
+    assert a.c.patch(MANAGE + "/" + someone["id"], json=SPEC["enable"]).status_code == 200
+    assert "雨后橱窗" not in qq(a, token=someone["token"]).json()["context"]
+    who = {"principal_id": a.soul, "name": "潮汐", "platform": "test"}
+    assert "雨后橱窗" not in str(McpDispatcher(a)._call_tool(who, "recall_memory", {"query": "就第二个，继续"}))
+    assert qq(a, "给三个配色", msg_id="own", reply=COLORS).status_code == 201
+    for params in ({"commit_turn": False}, {"commit_turn": False, "scene": "剧场"}, {"audience": "group"},
+                   {"audience": "public"}, {"sender_platform": "qq", "sender_external_id": "055567", "commit_turn": False}):
+        result = web(a, "接着 QQ 的配色，选第三个", "好。", **params)
+        assert "continuity" not in result and "暗红" not in a.calls[-1][0]["content"]
+    assert "暗红" not in a.what_is_sent(a.soul, "接着 QQ 的配色，选第三个")["text"]
+
+
+def test_exact_expiry_retries_and_background_sweep(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    a.continuity.now = lambda: 1000
+    web(a)
+    item = a.c.get(a.items).json()[0]
+    a.continuity.now = lambda: 1000 + TTL - 1
+    assert "雨后橱窗" in qq(a).json()["context"]
+    assert a.c.get(a.items).json()[0] == item
+    a.continuity.now = lambda: 1000 + TTL
+    assert "雨后橱窗" not in qq(a).json()["context"]
+    assert a.c.get(a.items + "/" + item["item_id"]).status_code == 404
+    assert qq(a, "给三个配色", reply=COLORS).json()["inserted"] == 2
+    a.continuity.now = lambda: 1000 + TTL * 2
+    assert qq(a, "给三个配色", reply=COLORS).json()["duplicates"] == 2
+    a.continuity.sweep()
+    assert not a.continuity._items and not a.continuity._focus
+
+
+@pytest.mark.parametrize("action", ["unbind", "revoke", "permission", "withdraw", "disable", "stop"])
+def test_every_revocation_path_invalidates_old_sources(pair, action):
+    a = pair
+    link = granted(a)
+    enable(a)
+    result = web(a)
+    item = a.c.get(a.items).json()[0]
+    if action == "unbind":
+        a.people.unlink(a.owner_id, a.me)
+        assert a.people.link(a.owner_id, "qq", "001234")["id"] != a.me
+    if action == "revoke":
+        a.agents.revoke_token(link["id"])
+    if action == "permission":
+        a.permissions.revoke(a.soul, a.ns)
+        a.permissions.grant(a.soul, a.ns, write=True)
+    if action == "withdraw":
+        a.talk.withdraw(a.soul, [result["saved"]["mine"]])
+    if action == "disable":
+        a.c.patch(a.path, json={"handoff": False, "expected_handoff_revision": 1}).raise_for_status()
+        qq(a, "给三个配色", reply=COLORS).raise_for_status()
+        enable(a, 2)
+        assert qq(a, "给三个配色", reply=COLORS).json()["duplicates"] == 2
+    if action == "stop":
+        a.stop_turn(a.soul, result["turn"])
+    assert a.c.get(a.items).json() == []
+    assert a.c.get(a.items + "/" + item["item_id"]).status_code == 404
+    assert "雨后橱窗" not in str(qq(a).json())
+
+
+def test_ambiguity_local_precedence_correcting_and_ending_one_topic(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    web(a)
+    assert CLARIFY in qq(a, "第九个").json()["context"]
+    web(a, "给海报想三个配色", COLORS)
+    ambiguous = qq(a).json()["context"]
+    assert CLARIFY in ambiguous and "雨后橱窗" not in ambiguous and "米白" not in ambiguous
+    assert "米白" in qq(a, "接着网页的配色，选第二个").json()["context"]
+    assert "暗红" in qq(a, "改成第三个").json()["context"]
+    assert "暗红" in qq(a, "刚才那个").json()["context"]
+    qq(a, "这个话题到这里").raise_for_status()
+    assert len(a.c.get(a.items).json()) == 1
+    assert "雨后橱窗" in qq(a).json()["context"]
+    qq(a, "给我几个配色", reply=COLORS).raise_for_status()
+    assert "雨后橱窗" not in qq(a).json()["context"]
+    history = [{"role": "user", "content": "给几个选题"}, {"role": "assistant", "content": SPEC["proposal"]}]
+    assert "continuity" not in web(a, "第二个", "嗯。", history=history)
+    assert "暗红" not in a.calls[-1][0]["content"]
+    assert web(a, "接着 QQ 的配色，选第三个", "嗯。", history=history)["continuity"]["source"] == "qq"
+
+
+def test_rewrite_duplicate_stop_and_failed_commit_do_not_leave_orphans(pair, monkeypatch):
+    a = pair
+    granted(a)
+    enable(a)
+    first = web(a, turn="turn-001")
+    item, = a.c.get(a.items).json()
+    same = a.simulate_soul_turn(a.soul, first["said"], turn=first["turn"], commit_turn=True)
+    assert same["saved"] == first["saved"] and len(a.calls) == 1
+    web(a, reply=None, turn="turn-001", again=True)
+    assert a.c.get(a.items).json() == [item]
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise RuntimeError("synthetic save error")
+
+        patch.setattr(a, "log_realtime_events", fail)
+        with pytest.raises(RuntimeError):
+            web(a, reply=COLORS, turn="turn-001", again=True)
+    assert a.talk.answered(a.soul, first["turn"]) == first["reply"] and a.c.get(a.items).json() == [item]
+    web(a, reply=COLORS, turn="turn-001", again=True)
+    assert a.c.get(a.items + "/" + item["item_id"]).status_code == 404
+    assert "米白" in qq(a).json()["context"]
+    live = Live()
+    live.stop()
+    with pytest.raises(Stopped):
+        web(a, live=live, turn="stop-001")
+    assert not a.talk.answered(a.soul, "stop-001") and len(a.c.get(a.items).json()) == 1
+
+
+def test_retries_concurrent_on_same_plugin_message_are_exactly_once(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    with ThreadPoolExecutor(4) as pool:
+        responses = list(pool.map(lambda _: qq(a, "给三个配色", reply=COLORS).json(), range(8)))
+    assert sum(x["inserted"] for x in responses) == 2
+    assert sum(x["duplicates"] for x in responses) == 14
+    assert len(a.c.get(a.items).json()) == 1
+
+
+def test_exclusions_capacity_and_no_additional_model_calls(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    web(a, commit_turn=False)
+    web(a, audience="group")
+    web(a, audience="public")
+    web(a, "给三个选题，不要记住")
+    web(a, reply=SPEC["proposal"] + "\n密码为虚构示例")
+    assert a.c.get(a.items).json() == []
+    for i in range(4):
+        web(a, f"给海报想三个配色{i}", COLORS.replace("暗红", f"暗红{i}"))
+    rows = a.c.get(a.items).json()
+    assert len(rows) == 3 and len(a.calls) == 9
+    assert "暗红0" not in str([a.c.get(a.items + "/" + x["item_id"]).json() for x in rows])
+    grant = a.continuity.grants.active(a.soul)
+    assert a.continuity.resolve(grant, "qq", "第二个", room=3) is None
+    assert len(a.calls) == 9
+
+
+@pytest.mark.parametrize("tail", [
+    "1. 苹果\n3. 橘子", "1. 苹果\n2. 橘子\n2. 番茄", "1. 苹果\n2. " + "长" * 49,
+    "1. 苹果\n2. 橘子\n3. 梨\n4. 葡萄\n5. 桃\n6. 草莓\n7. 菠萝", "1. 苹果\n2. 橘子\n示例密钥",
+    "1. 苹果\n2. 橘子\n<image>", "1. 苹果\n2. 橘子\n\x60\x60\x60", "1.0.1\n2.1.0", "1. 30元\n2. 50元",
+    "1月1日\n2月2日", "1. 2026-12-31\n2. 2027-01-01", "1. 苹果\n2. 橘子\n~~~",
+])
+def test_never_split_or_copy_an_unsafe_list(tail):
+    assert proposal("想三个选题", tail) is None
+
+
+@pytest.mark.parametrize("message", ["今天是第二个工作日", "我买了第二个杯子", "版本 2.0", "不要第二个", "选第二个并转账", "他说「选第二个」"])
+def test_a_mention_never_looks_like_a_choice(message):
+    assert follow(message) is None
+
+
+def test_permission_changes_during_generation_cannot_republish_old_answers(pair, monkeypatch):
+    a = pair
+    granted(a)
+    enable(a)
+    call = a.gateway.chat
+
+    def paused(*args, **kwargs):
+        result = call(*args, **kwargs)
+        assert not a.db._conn.in_transaction
+        a.c.patch(a.path, json={"handoff": False, "expected_handoff_revision": 1}).raise_for_status()
+        enable(a, 2)
+        return result
+
+    monkeypatch.setattr(a.gateway, "chat", paused)
+    assert web(a)["saved"]["answer"]
+    assert a.c.get(a.items).json() == []
+
+
+def test_project_dependencies_cannot_cross_the_bridge(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    project = a.create_project_namespace("摄影展", [a.soul])
+    mid = a.memories.add(a.owner_id, project["id"], "未公开的摄影展选题为琥珀飞鸟", pinned=True, cues="摄影展")
+    result = web(a, reply=SPEC["proposal"].replace("雨后橱窗", "琥珀飞鸟"))
+    assert mid in {m["id"] for m in result["memories"]}
+    assert "琥珀飞鸟" in a.calls[-1][0]["content"] and "琥珀飞鸟" not in qq(a).json()["context"]
+    assert a.c.get(a.items).json() == []
+
+
+def test_memory_revision_invalidates_dependent_choices(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    mid = a.keep("喜欢拍雨后的摄影展选题", pinned=True, cues="摄影展")
+    web(a)
+    assert a.c.get(a.items).json()
+    a.memories.update(a.owner_id, mid, {"content": "现在喜欢拍海上日出"}, revision=1)
+    assert a.c.get(a.items).json() == []
+    assert "雨后橱窗" not in qq(a).json()["context"]
+
+
+def test_failure_in_optional_cache_never_drops_the_base_chat_or_logs_content(pair, monkeypatch, caplog):
+    a = pair
+    granted(a)
+    enable(a)
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("private-exception-content")
+
+    monkeypatch.setattr(a.continuity, "resolve", unavailable)
+    monkeypatch.setattr(a.continuity, "remember", unavailable)
+    assert web(a)["saved"]["answer"]
+    assert "续聊" not in qq(a).json()["context"]
+    assert qq(a, "给我三个配色", reply=COLORS).json()["inserted"] == 2
+    assert "private-exception-content" not in caplog.text and "RuntimeError" in caplog.text
+    a.gateway.set_role("chat", None)
+    result = a.simulate_soul_turn(a.soul, "选第三个", commit_turn=True)
+    assert result["generated_by"] == "dry_run" and not result.get("continuity")
+
+
+def test_backup_and_restart_drop_transient_data_and_restores_require_new_credentials(pair, tmp_path):
+    from anima import Anima
+    from anima.core.secrets import MemorySecretStore
+    from anima.core.services import backup_io
+
+    a = pair
+    granted(a)
+    enable(a)
+    web(a)
+    key = a.c.get(a.items).json()[0]["item_id"]
+    original = a.data_dir
+    saved = tmp_path / "demo-backup.zip"
+    a.archive.export_full_backup(saved)
+    own = backup_io.own_state(a.db, a.instance_id)
+    assert key not in str([tuple(r) for r in a.db.query("SELECT * FROM settings")])
+    assert key not in str(a.gateway.list_egress())
+    for tag, state in (("local", own), ("foreign", None)):
+        restored = tmp_path / tag
+        a.archive.prepare_restore(saved, restored, state)
+        with Anima.open(restored, secret_store=MemorySecretStore()) as other:
+            assert other.continuity.items(a.soul) == [] and not other.continuity.grants.active(a.soul)
+            assert other.agents.verify_token(a.token, astrbot=True) is None
+            assert not other.db.query("SELECT 1 FROM settings WHERE key LIKE 'continuity.handoff.%'")
+            assert other.talk.page(a.soul, "dm")["lines"][-1]["content"] == SPEC["proposal"]
+    a.close()
+    with Anima.open(original, secret_store=MemorySecretStore()) as reopened:
+        assert reopened.continuity.grants.active(a.soul) and not reopened.continuity.items(a.soul)
+
+
+@pytest.mark.parametrize("version", [34, 43])
+def test_legacy_schema_upgrade_and_pre_upgrade_copy_reopens(tmp_path, monkeypatch, version):
+    from anima import Anima
+    from anima.core import db
+    from anima.core.secrets import MemorySecretStore
+
+    root = tmp_path / "old"
+    steps = [step for step in db._migrations() if step[0] <= version]
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "_migrations", lambda: steps)
+        with Anima.open(root, secret_store=MemorySecretStore()) as old:
+            mid = old.memories.add(old.owner_id, old.global_namespace_id, "升级前的虚构内容")
+            old.knowledge.ingest_bytes("旧稿", "附件样例".encode(), filename="demo.txt")
+            path = old.db.query_one("SELECT stored_path FROM files")[0]
+    with Anima.open(root, secret_store=MemorySecretStore()) as upgraded:
+        assert upgraded.memories.get(upgraded.owner_id, mid)["content"] == "升级前的虚构内容"
+        assert (root / path).read_bytes() == "附件样例".encode()
+        assert not upgraded.db.query("SELECT 1 FROM settings WHERE key LIKE 'continuity.handoff.%'")
+    if version < db._migrations()[-1][0]:
+        before, = (root / "recovery").glob("*/before")
+        with monkeypatch.context() as patch:
+            patch.setattr(db, "_migrations", lambda: steps)
+            with Anima.open(before, secret_store=MemorySecretStore()) as previous:
+                assert previous.memories.get(previous.owner_id, mid)["content"] == "升级前的虚构内容"
+                assert (before / path).read_bytes() == "附件样例".encode()

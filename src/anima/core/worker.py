@@ -12,6 +12,7 @@ import threading
 from datetime import datetime
 
 from anima.core.instance import Anima
+from anima.core.services.continuity import optional
 
 log = logging.getLogger("anima.worker")
 
@@ -82,6 +83,7 @@ class DreamWorker:
         if self._stop.is_set():
             return
         self.jr.backups.tick(self._stop)  # Before anything that could fail, and no matter what is paused.
+        optional(lambda: self.jr.continuity.sweep())
         if self._stop.is_set():
             return
         policy = self.jr.gateway.get_policy()

@@ -316,3 +316,61 @@ def test_disable_review_and_real_stream_output_has_only_the_checked_frame(s):
         frames = [json.loads(line) for line in r.text.splitlines()]
     assert len(frames) == len(s.calls) == 1 and "南京" not in r.text
     assert frames[0]["done"]["evidence_check"]["result"] == "fallback"
+
+
+@pytest.mark.parametrize("line", [
+    "想不起来了。给我个提示吧？",
+    "这事我记不太清了，再和我说说吧。",
+    "具体我也记不清了，你愿意再跟我讲讲吗？",
+    "抱歉，一时想不起来，能提醒我一下吗？",
+    "印象已经很模糊了，能再说一遍吗？",
+])
+def test_short_admissions_can_keep_the_companions_own_wording(line):
+    assert not invents("none", line)
+    assert invents("none", line + "那天你戴了一顶蓝色的帽子。")
+
+
+@pytest.mark.parametrize(("fact", "claim"), [
+    ("朋友小雨去过青岛。", "你去过青岛。"),
+    ("用户的朋友小雨去了青岛。", "你去了青岛。"),
+    ("用户周五去看了摄影展。", "我周五去看了摄影展。"),
+    ("用户的同学有一只叫云朵的兔子。", "你有一只叫云朵的兔子。"),
+    ("用户12月3日去看海。\n用户去看过摄影展。", "你12月3日去看过摄影展。"),
+    ("用户去过青岛。", "下次可以再去你上次住过的青岛海景酒店。"),
+    ("我们见过一面。", "我们见过一面。建议再去那家我们上次见面的咖啡馆。"),
+])
+def test_facts_cannot_change_speaker_join_an_unrelated_date_or_hide_in_a_suggestion(fact, claim):
+    assert invents("clear", claim, fact)
+
+
+def test_day_question_uses_only_the_actual_owners_lines_and_rechecks_them(s, monkeypatch):
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="milliseconds")
+    s.log_realtime_events(platform="playground", character_id=s.soul, external_session_id="past", audience="dm",
+                          events=[EventIn("user", "把薄荷分了三盆", yesterday, sender_principal_id=s.owner_id)])
+    mid = s.db.query_one("SELECT id FROM raw_events WHERE content='把薄荷分了三盆'")[0]
+    s.answers.append("把薄荷分了三盆。")
+    turn = s.simulate_soul_turn(s.soul, "昨天我们聊了什么？", review_memory=False)
+    assert "薄荷" in turn["reply"]
+    assert mid in next(section for section in turn["compiled_context"]["sections"] if section["id"] == "that_day")["refs"]
+    original = s.gateway.chat
+
+    def withdraw(*args, **kwargs):
+        reply = original(*args, **kwargs)
+        with s.db.tx() as c:
+            s.events.drop(c, "id=?", (mid,))
+        return reply
+
+    monkeypatch.setattr(s.gateway, "chat", withdraw)
+    s.answers.append("把薄荷分了三盆。")
+    turn = s.simulate_soul_turn(s.soul, "昨天我们聊了什么？", review_memory=False)
+    assert "薄荷" not in turn["reply"] and turn["evidence_check"]["result"] == "fallback"
+
+
+def test_a_role_without_a_confirmed_speaker_cannot_supply_a_personal_fact(s):
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="milliseconds")
+    speaker = s.people.save("路人")["id"]
+    s.log_realtime_events(platform="playground", character_id=s.soul, external_session_id="past", audience="dm",
+                          events=[EventIn("user", "把薄荷分了三盆", yesterday, sender_principal_id=speaker)])
+    s.answers.append("把薄荷分了三盆。")
+    turn = s.simulate_soul_turn(s.soul, "昨天我们聊了什么？", review_memory=False)
+    assert "薄荷" not in turn["reply"]

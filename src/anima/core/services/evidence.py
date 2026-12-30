@@ -26,7 +26,7 @@ _GENERAL = re.compile(r"^(?:嗯+|啊+|好呀?|唔+|抱歉|对不起|哎呀|真[�
                       r"^(?:我|当然|我当然|怎么会不|我还|一直|还|是的|是啊|那当然|没错|对呀?|没忘|记得|认得|认识|你|呀|啊|呢|啦|了|的|哦|嘛|~|…){1,9}$")
 _ASK = re.compile(r"^(?:你|能不能|能|要不|可以|愿意|再|给我|跟我|和我|方便|想|想不想|要不要|不如|不妨|请|能否|跟|我|把这件事){0,7}"
                   r"(?:说|讲|告诉|聊|提|提醒|补充|描述|问|透露)(?:(?:一|两|点|遍|下|给|我|听|听看|讲|说|聊|吧|吗|呀|呢|好|看|线索|细节|经过|当时的情况|这件事|怎么回事)){0,10}$"
-                  r"|^(?:你|能|可以|方便|再|给我|一个|点|一点|给|我){1,8}(?:提示|线索|细节)(?:吗|吧|呀)?$")
+                  r"|^(?:你|能|可以|方便|再|给我|一个|个|点|一点|给|我){1,8}(?:提示|线索|细节)(?:吗|吧|呀)?$")
 _POINT = re.compile(r"^(?:你|我|您|咱们|我们|到底|具体|是|指|问|说|指的|说的|哪|一|件|个|次|回|什么|事|事情|那|的|时候|天|呢|呀|啊|来着){1,16}$")
 _EMPTY = re.compile(r"^(?:可惜|但|不过|至于|其实|这个|这次|那个|这件事|那件事|这一点|这部分|具体|细节|地点|名字|时间|日期|在哪里|在哪儿|在哪|哪一天|哪天|什么时候|哪家店|我|真|真的|也|就|有点|完全|实在|一时|现在|还|好像|已经|太|一下|确实|有些|都|有|对这件事|对这次|脑子里|脑海里|印象|不太|有些|这段|这段记忆|给|没能|暂时|到底|不敢|记忆里|能|可|可能|恐怕|了|啦|呀|呢|啊|哦|吧|很|清楚|起来|来|得|到|过|的|~|…){0,18}$")
 _FORGET = re.compile(r"想不(?:太)?起来?|记不(?:太)?(?:得|清楚?|起来?)|不(?:太|大|怎么|是很)?(?:记得|确定|清楚|知道|晓得|敢肯定)|"
@@ -57,7 +57,7 @@ def neutral(clause: str) -> bool:
     if _ASK.fullmatch(clause) or _SPOKEN.fullmatch(clause) or _POINT.fullmatch(clause) and "哪" in clause:
         return True
     if _FORGET.search(clause):
-        return bool(_EMPTY.fullmatch(_FORGET.sub("", clause)))
+        return bool(_EMPTY.fullmatch(_FORGET.sub("", clause.replace("这事", "这件事"))))
     return bool(re.fullmatch(r"(?:嗯+|啊+|唔+|抱歉|对不起|不好意思|真的|这个|要不|这件事|至于细节|具体的呢|你说的是|要不这样|[~…]+)", clause))
 
 
@@ -74,7 +74,9 @@ def unsupported(level: str, reply: str, known: str) -> bool:
         return True
     sources = [s for s in re.split(r"[\n。;；!?]", known) if s.strip()]
     for piece in pieces:
-        if neutral(piece) or _GENERAL.fullmatch(piece) or _FUTURE.match(piece):
+        if neutral(piece) or _GENERAL.fullmatch(piece):
+            continue
+        if _FUTURE.match(piece) and not re.search(r"上次|之前|那次|那天|上回|以前|曾经|还记得|去过|见过|说过|住过|昨天|去年", piece):
             continue
         if _CONFIRM.fullmatch(piece) or _OPINION.fullmatch(piece):
             continue
@@ -89,18 +91,37 @@ def unsupported(level: str, reply: str, known: str) -> bool:
         if who and not any(re.search(r"(?:用户|本人|我|你)(?:的名字|的姓名)?(?:名?叫|是)" + re.escape(who[1]), s) for s in sources):
             return True
         # Dates, ages and clock times were already compared numerically by baseless().
-        from anima.core.services.remembering import _FIGURE
+        from anima.core.services.remembering import _FIGURE, _figures
 
         core = _gist(_FIGURE.sub("", piece))
+        dates = _figures(piece)
+        eligible = [s for s in sources if not dates or dates.keys() <= _figures(s).keys()]
+        if dates and not eligible:
+            return True
         if not core:
             continue
-        if not any(_supports(core, s) for s in sources):
+        if not any(_supports(core, s, piece) for s in eligible):
             return True
     return False
 
 
-def _supports(core: str, source: str) -> bool:
+def _same_speaker(piece: str, line: str) -> bool:
+    """A companion's first-person action is not the owner's, nor is a friend's the owner's."""
+    subject = _EMBELLISH.sub("", piece).lstrip()
+    if re.match(r"我(?!们|俩|和你|跟你|记得|印象|觉得|想|知道|能|不确定)", subject):
+        return bool(re.match(r"伙伴原话|伙伴本人|你(?:曾经|当时|说过)", line))
+    if subject.startswith(("你", "您")):
+        if re.match(r"^(?:用户|本人|你|我|对方)?的?(?:好?朋友|同学|同事|邻居|家人|表[姐妹弟哥]|哥哥|姐姐|弟弟|妹妹|父母|妈妈|爸爸|他|她|别人)", line):
+            return False
+        if not re.match(r"用户|本人|你|我|对方|咱们|我们", line) and re.search(r"^[一-鿿]{2,4}(?:去过|去了|住在|喜欢|买了|见过|参加)", line):
+            return False
+    return True
+
+
+def _supports(core: str, source: str, piece: str) -> bool:
     for line in re.split(r"[,，]|但是|其实|不过|后来|现在改", source):
+        if not _same_speaker(piece, line.strip()):
+            continue
         written = _gist(line)
         if not written or bool(_NEG.search(written)) != bool(_NEG.search(core)):
             continue
@@ -117,13 +138,19 @@ class Evidence:
     facts: list[str] = field(default_factory=list)
     versions: list[tuple[str, int]] = field(default_factory=list)
     events: set[str] = field(default_factory=set)
+    changes: dict[str, str] = field(default_factory=dict)
 
     @property
     def known(self) -> str:
         return "\n".join(dict.fromkeys(self.facts))
 
     def valid(self, db: Database, soul: str) -> bool:
+        from anima.core.services.corrections import pending
+
+        changes = pending(db, soul) if self.versions else {}
         for mid, revision in self.versions:
+            if self.changes.get(mid) != changes.get(mid, {}).get("event"):
+                return False
             if not db.query_one("SELECT 1 FROM memories m JOIN grants g ON g.target_kind='namespace' AND g.target_id=m.namespace_id"
                                " WHERE m.id=? AND m.revision=? AND m.deleted_at IS NULL AND m.temporal!='expired'"
                                " AND g.principal_id=? AND g.can_read=1 AND g.revoked_at IS NULL", (mid, revision, soul)):
@@ -163,6 +190,7 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
             evidence.versions.append((hit["id"], hit["revision"]))
             if hit.get("correction_event"):
                 evidence.events.add(hit["correction_event"])
+                evidence.changes[hit["id"]] = hit["correction_event"]
 
     current_days = set(DAY.findall(evidence.known))
 
@@ -175,7 +203,7 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
             return
         if event:
             evidence.events.add(event)
-        evidence.facts.append(text)
+        evidence.facts.append(("伙伴原话：" if role == "assistant" else "") + text)
 
     for row in history:
         consider(row["role"], row["content"])
@@ -190,9 +218,14 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
             actor = owner if role == "user" else rec["as_principal_id"]
             if db.query_one("SELECT 1 FROM raw_events WHERE id=? AND sender_principal_id=?", (turn["id"], actor)):
                 consider(role, turn["content"], turn["id"])
-    for line in sections.get("that_day", {}).get("text", "").splitlines()[1:]:
-        if match := re.fullmatch(r"\d\d:\d\d (对方|你)：(.+)", line):
-            consider("user" if match[1] == "对方" else "assistant", match[2])
+    daily = sections.get("that_day", {})
+    for eid in daily.get("refs", ()):
+        event = db.query_one("SELECT role,sender_principal_id,content FROM raw_events WHERE id=?", (eid,))
+        if not event or event["sender_principal_id"] != (owner if event["role"] == "user" else rec["as_principal_id"]):
+            continue
+        full = " ".join(event["content"].split())
+        if len(full) <= 120 and full in daily["text"]:
+            consider(event["role"], full, eid)
     return evidence
 
 

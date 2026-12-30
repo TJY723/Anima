@@ -187,6 +187,8 @@ def for_chat(db: Database, updates: dict[str, dict], owner: str, query: str, hit
             if not day:
                 continue
             hit = {**hit, "content": "原定" + DAY.sub(day, hit["content"]), "historical": True}
+            if change:
+                hit["correction_event"] = change["event"]
         out.append(hit)
     return out
 

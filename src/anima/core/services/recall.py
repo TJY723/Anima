@@ -391,9 +391,9 @@ class RecallService:
         ]
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self") and h not in projects]
 
-        that_day = self._that_day(principal_id, asked, skip_events) if asked and include_history and personal and soul_info else ""
-        if blocked(that_day):
-            that_day = ""
+        that_day = ()
+        if asked and include_history and personal and soul_info:
+            that_day = tuple((eid, line) for eid, line in self._that_day(principal_id, asked, skip_events) if not blocked(line))
         hint = None
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
             hint = self.relationships.for_turn(person, principal_id, clean_q, blocked=blocked)
@@ -520,7 +520,7 @@ class RecallService:
         recall_count: int = 5,
         asked: Asked | None = None,
         lookup: bool = False,
-        that_day: str = "",
+        that_day: tuple[tuple[str, str], ...] = (),
     ) -> dict[str, Any]:
         is_deep = runtime_mode == "deep"
         mods = (soul_info or {}).get("modules") or {}
@@ -542,7 +542,7 @@ class RecallService:
                 tok = estimate_tokens(block)
             # Name only what really made it into the text: a full budget can cut the last entries.
             sections.append({"id": sec_id, "label": label, "count": count, "tokens": tok, "text": block,
-                             "refs": [ref for ref, line in refs if whole.find(line) < len(block)]})
+                             "refs": [ref for ref, line in refs if 0 <= whole.find(line) < len(block)]})
             used += tok
 
         if address is not None:
@@ -682,8 +682,9 @@ class RecallService:
             push("history", "跨群/跨平台历史原文回溯", "\n\n".join(lines), len(lines), zip([h["event_id"] for h in hist_hits], lines, strict=False))
 
         if that_day:
-            budget_tokens += estimate_tokens(that_day) + 12
-            push("that_day", "那天你们说过的话", that_day, that_day.count("\n") + 1)
+            transcript = "\n".join(line for _, line in that_day)
+            budget_tokens += estimate_tokens(transcript) + 12
+            push("that_day", "那天你们说过的话", transcript, len(that_day), that_day)
 
         level = None
         if asked:
@@ -711,19 +712,20 @@ class RecallService:
 
     # ------------------------------------------------------------------ internals
 
-    def _that_day(self, soul: str, asked: Asked, skip: frozenset[str]) -> str:
+    def _that_day(self, soul: str, asked: Asked, skip: frozenset[str]) -> list[tuple[str, str]]:
         """昨天聊了什么 names no subject to search for, only a day. So the words of that day are read again."""
         scope, args = self._history_scope(soul)
         if asked.day is None or asked.units or not scope or not self.life:
-            return ""
+            return []
         here = self.life.here(soul)
         day = here.today - timedelta(days=asked.day)
         since, until = (here.end_of(d).isoformat(timespec="milliseconds") for d in (day - timedelta(days=1), day))
         rows = self.db.query(
             "SELECT e.id,e.role,e.content,e.occurred_at FROM raw_events e JOIN sessions s ON s.id=e.session_id"
             f" WHERE e.role IN ('user','assistant') AND e.occurred_at>? AND e.occurred_at<=? AND ({scope})"
-            " ORDER BY e.occurred_at DESC,e.rowid DESC LIMIT 60", (since, until, *args))
-        lines: list[str] = []
+            " AND e.sender_principal_id=CASE e.role WHEN 'user' THEN ? ELSE ? END"
+            " ORDER BY e.occurred_at DESC,e.rowid DESC LIMIT 60", (since, until, *args, self.owner_id, soul))
+        lines: list[tuple[str, str]] = []
         room = 900
         for r in rows:
             if r["id"] in skip:
@@ -732,8 +734,9 @@ class RecallService:
             room -= len(text)
             if room < 0 or len(lines) == 16:
                 break
-            lines.insert(0, f"{here.local(moment(r['occurred_at'])):%H:%M} {'对方' if r['role'] == 'user' else '你'}：{text}")
-        return "\n".join(lines)
+            line = f"{here.local(moment(r['occurred_at'])):%H:%M} {'对方' if r['role'] == 'user' else '你'}：{text}"
+            lines.insert(0, (r["id"], line))
+        return lines
 
     def _count_shielded_memories(self, principal_id: str, allowed_visibilities: tuple[str, ...] | None) -> int:
         if not allowed_visibilities:

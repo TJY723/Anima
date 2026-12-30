@@ -89,7 +89,7 @@ def smoke(setup: Path, base: Path, previous: Path | None = None):
     programs = local / "Programs/Anima"
     exe = programs / version.replace("rc", "-rc.") / "Anima.exe"
     old_exe = programs / "0.1.1/Anima.exe"
-    previous_schemas = {"0.1.1": 9, "1.0.0rc1": 14, "1.0.0rc2": 15}
+    previous_schemas = {"0.1.1": 9, "1.0.0rc1": 14, "1.0.0rc2": 15, "1.3.0": 34}
     earlier = ""
     try:
         if previous:

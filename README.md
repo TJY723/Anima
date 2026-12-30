@@ -19,39 +19,51 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，各个应用和模型的连接状态，一起经历的时光，铭刻的事">
+  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，你们走到了哪个阶段，TA 怎么看你，各个应用和模型的连接状态">
 </picture>
 
 <div align="center"><sub>截图里的伙伴和故事都是虚构的。你安装后从空白开始。</sub></div>
 
 ## 这是一个初级版本
 
-1.3.0 是第一个公开测试版。主要功能已经能用，但还年轻，一定会有不顺手和出错的地方。遇到了请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
+1.4.0 仍是公开测试版。主要功能已经能用，但还年轻，一定会有不顺手和出错的地方。遇到了请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
 
-目前还没充分测过的有：各家真实模型服务、云端声音、麦克风、QQ 群聊、主动消息送达，以及连续多天运行。
+目前还没充分测过的有：各家真实模型服务、云端声音、麦克风、QQ 群聊，主动消息和提醒在 QQ、微信里的送达，QQ 里的语音和表情包，用真手机连 DeepSeek Harness，以及连续多天运行。
 
 ## TA 能做什么
 
-**记得你们的事。** 聊过的、约好的、重要的，排成一条时光。生日和约定快到时 TA 会想起来，铭刻的事不会淡忘。每条记忆都能查到原话，记错了可以改。
+**记得你们的事。** 聊过的、约好的、重要的，排成一条时光。生日和约定快到时 TA 会想起来，铭刻的事不会淡忘。每条记忆都能查到原话，点一下就能改。
 
-**有自己的样子。** 性格、口头禅、对你的称呼都由你定，常见的「AI 腔」可以逐项关掉。心情会随相处变化，首页那团火也跟着变。
+**记不得就直说。** 问起没记住的事，TA 会说没有印象，不顺着你的话编。你点一下就能补上。模型偶尔还是会说错，回答下面会写明 TA 到底想起了哪件事。
 
-**能听，能看，能画。** 听 TA 说话，发照片给 TA 看，或者让 TA 画给你。声音可以用电脑自带的，也可以接云端服务。
+**到点来叫你。** 聊天时说一声「明天三点提醒我交房租」就行。在哪里说的，就在哪里提醒。
+
+**有自己的样子。** 性格、口头禅、对你的称呼都由你定，常见的「AI 腔」可以逐项关掉。心情会随相处变化，首页那团火也跟着变。你们从初识走到相伴，每一步因为哪句话，都看得见。
+
+**能听，能看，能画。** 听 TA 说话，发照片给 TA 看，或者让 TA 画给你。QQ 私聊里也能发语音。放进你喜欢的表情包，TA 会看心情发一张。声音可以用电脑自带的，也可以接云端服务。
 
 **不止一个。** 可以让几个伙伴坐到一桌聊天，TA 们会互相接话，也会意见不合。
 
-**过自己的日子。** 作息、日记、主动关心，还有伙伴之间的小世界。这些默认都关着，由你决定开哪些。
+**过自己的日子。** 作息、日记、主动关心，还有伙伴之间的小世界。TA 知道今天的农历、节气和节日。选一座城市，TA 也会留意那里的天气。作息、日记、主动关心和小世界默认关着，由你决定开哪些。
 
 **从别处搬来。** 支持酒馆角色卡（PNG 和 JSON），也能导入 ChatGPT 等聊天记录。
 
 <table>
 <tr>
-<td width="50%"><img src="docs/design/chat.png" alt="和伙伴对话，回答下面写着想起了哪件事"></td>
-<td width="50%"><img src="docs/design/together.png" alt="两个伙伴和你坐在一桌聊天，各有各的看法"></td>
+<td width="50%"><img src="docs/design/chat.png" alt="和伙伴对话。想起的事写在回答下面，没有的事直说没有印象"></td>
+<td width="50%"><img src="docs/design/days.png" alt="一起经历的时光，旁边是铭刻的事、提醒、日期与约定"></td>
 </tr>
 <tr>
-<td align="center"><sub>回答下面写着 TA 想起了哪件事</sub></td>
+<td align="center"><sub>想起了哪件事都写明，没有的事就直说</sub></td>
+<td align="center"><sub>一起经历的时光，还有提醒和约定</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/design/together.png" alt="两个伙伴和你坐在一桌聊天，各有各的看法"></td>
+<td width="50%"><img src="docs/design/conversation-style.png" alt="伙伴的说话页，语气、称呼、长短都能选，也能自己写"></td>
+</tr>
+<tr>
 <td align="center"><sub>一起聊，也会各执一词</sub></td>
+<td align="center"><sub>怎么说话由你定，选项之外还能自己写</sub></td>
 </tr>
 </table>
 
@@ -70,8 +82,8 @@
 | 去哪里 | 怎么带过去 |
 | --- | --- |
 | Codex、Claude Code、Antigravity、Cursor | 点「带 TA 过去」，重开应用后新建对话 |
-| QQ、微信 | 通过 AstrBot 插件。[安装和配对](docs/adapters/astrbot.md) |
-| DeepSeek Harness | 装「Anima 记忆」插件。[图解](docs/adapters/dsh.md) |
+| QQ、微信 | 通过 AstrBot 插件，在 AstrBot 里也能看到 TA 的房间。[安装和配对](docs/adapters/astrbot.md) |
+| DeepSeek Harness | 装「Anima 记忆」插件，安卓手机上的也能扫码连。[图解](docs/adapters/dsh.md) |
 | ChatGPT 等网页 | 挑好要带的记忆，复制过去 |
 | 自己的 Linux 服务器 | 电脑关机后也能用。[部署说明](docs/product/server.md) |
 

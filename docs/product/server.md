@@ -32,7 +32,7 @@ docker compose exec anima pair
 
 ## 让 DeepSeek Harness 接入
 
-服务器包内置与 Windows 相同的 `dsh-anima-memory` 插件。请在运行 DSH 的电脑上，用 HTTPS 或本机 SSH 隧道打开 Anima。首次设置的「连接应用」和之后的「连接应用 → 常用软件」都有 DeepSeek Harness。
+服务器包内置与 Windows 相同的 `dsh-anima-memory` 插件。请在运行 DSH 的电脑上，用 HTTPS 或本机 SSH 隧道打开 Anima。首次设置的「连接应用」和之后的「连接应用」都有 DeepSeek Harness。
 
 1. 展开 DeepSeek Harness，点「下载 DSH 插件」。打开 DSH 的「插件 → 添加插件」，粘贴下载文件的完整路径，点「安装 → 立即启用」。已装好插件可跳过。首次启用若提示刷新，点「刷新并继续」，再打开「插件 → Anima 记忆」。
 2. 在 Anima 点「已安装，选择角色」。已有其他灵魂插件时保留「只补记忆」。想使用相处经历就选「角色与记忆」。默认只读角色专属记忆。若测试前面保存在「关于我」的偏好，需单独允许读取。

@@ -1,6 +1,6 @@
 # 在 AstrBot 里用 Anima
 
-适用于独立插件 `astrbot_plugin_anima` v0.4.0 与同一批发布的 Anima。插件也能连接 Anima 1.3.0，只是没有「TA 的房间」。私聊读写已在真实 QQ 上试过。QQ 群、微信和主动送达目前只在真实的 AstrBot 加模拟聊天里试过。插件源码在主仓库维护，[独立仓库](https://github.com/TJY723/astrbot_plugin_anima)同步发布版本。下文使用示例，实际操作只填自己核对过的账号。
+适用于独立插件 `astrbot_plugin_anima` v0.4.0 与 Anima 1.4.0。插件也能连接 Anima 1.3.0，只是没有「TA 的房间」。私聊读写已在真实 QQ 上试过。QQ 群、微信和主动送达目前只在真实的 AstrBot 加模拟聊天里试过。插件源码在主仓库维护，[独立仓库](https://github.com/TJY723/astrbot_plugin_anima)同步发布版本。下文使用示例，实际操作只填自己核对过的账号。
 
 插件可以直接在 Anima 里下载：「连接应用 → QQ 或微信 → 连接」，页面最上面就有。也可以从[对应发行页](https://github.com/TJY723/Anima/releases)取得插件 ZIP 和同名校验文件。已使用 v0.1.x 的用户可以继续用于私聊。群聊和性格需要同时升级 Anima 与插件，再重新配对一次。
 

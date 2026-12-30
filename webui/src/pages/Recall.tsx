@@ -9,6 +9,7 @@ import { useApp } from "../store";
 import { MemoryRow } from "./MemoryRow";
 import { useMemoryEdit } from "./useMemoryEdit";
 import "./memories.css";
+import { asYou } from "../lib/personal";
 
 type Blocked = Pick<Memory, "id" | "namespace_id" | "namespace_title" | "content">;
 type Result = { who: string; said: string; data: RecallResponse; blocked: Blocked[] };
@@ -56,14 +57,14 @@ export default function Recall() {
           : <p className="empty-line">什么也没想起来。</p>}
       </section>
       <Missing key={res.said + res.who} said={res.said} have={data.memories.map(h => h.id)} spaces={data.readable_namespaces}/>
-      {!!sums?.length && <section className="mem-lines"><h3>每次都会带上的概括</h3>{sums.map(s => <p className="mem-sum" key={s}>{s}</p>)}</section>}
+      {!!sums?.length && <section className="mem-lines"><h3>每次都会带上的概括</h3>{sums.map(s => <p className="mem-sum" key={s}>{asYou(s ?? "")}</p>)}</section>}
       {data.knowledge.length > 0 && <section className="mem-lines"><h3>翻到的资料<small>{data.knowledge.length}</small></h3>
         {data.knowledge.map(k => <div className="mem-found" key={k.id}><p>{k.content}</p><small>{k.collection_title}，{k.document_title}</small></div>)}</section>}
       {data.history.length > 0 && <section className="mem-lines"><h3>翻到的聊天原文<small>{data.history.length}</small></h3>
         {data.history.map(h => <div className="mem-found" key={h.event_id}><p>{h.snippet}</p><small>{platformLabel(h.source_platform)}，{fmtTime(h.occurred_at)}
           <button type="button" className="text-link" onClick={() => go("timeline/" + h.session_id + "/" + h.event_id)}>看整段<ChevronRight/></button></small></div>)}</section>}
       {res.blocked.length > 0 && <section className="mem-lines"><h3>有关，但{name}看不到<small>{res.blocked.length}</small><span>只有你能看见这一段</span></h3>
-        {res.blocked.map(b => { const n = nsById.get(b.namespace_id); return <div className="mem-found" key={b.id}><button type="button" onClick={() => setPeek(b.id)}>{b.content}</button><small>在「{spaceName(n?.kind, n?.title ?? b.namespace_title)}」里</small></div>; })}</section>}
+        {res.blocked.map(b => { const n = nsById.get(b.namespace_id); return <div className="mem-found" key={b.id}><button type="button" onClick={() => setPeek(b.id)}>{asYou(b.content)}</button><small>在「{spaceName(n?.kind, n?.title ?? b.namespace_title)}」里</small></div>; })}</section>}
     </div>}
   </Page>;
 }
@@ -88,7 +89,7 @@ function Missing({ said, have, spaces }: { said: string; have: string[]; spaces:
     {find.trim() && <>
       <div className="chips"><span>以后说到</span>{words.map(w => <button type="button" key={w} aria-pressed={picked.includes(w)} onClick={() => setPicked(p => p.includes(w) ? p.filter(x => x !== w) : [...p, w])}>{w}</button>)}
         <input aria-label="自己写一个词" placeholder="自己写一个词" maxLength={24} value={own} onChange={e => setOwn(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && own.trim()) { e.preventDefault(); setPicked(addCues(picked, own).next); setOwn(""); } }}/></div>
-      {list.length ? list.map(m => { const tied = picked.length > 0 && picked.every(w => cuesOf(m).includes(w)); return <div className="mem-found" key={m.id}><p>{m.content}</p>
+      {list.length ? list.map(m => { const tied = picked.length > 0 && picked.every(w => cuesOf(m).includes(w)); return <div className="mem-found" key={m.id}><p>{asYou(m.content)}</p>
         <Button size="sm" variant="outline" disabled={!picked.length || tied} onClick={() => void tie(m)}>{tied ? "已经连上了" : "就想起这条"}</Button></div>; })
         : <p className="empty-line">没有找到。是不是还没记下来？</p>}
     </>}

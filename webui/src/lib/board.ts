@@ -24,7 +24,7 @@ export function appWords(app: BoardApp, when: When): string {
 }
 /* The home page has room for a word or two. What is wrong is told in full there as well. */
 export function appShort(app: BoardApp, when: When): string {
-  return app.state === "on" && app.last_at ? when(app.last_at).trim() : { fix: "断开了", wait: "等你确认", now: "正在用", own: "自己接的", off: "没接", new: "还没用过", on: "还没用过" }[app.state];
+  return app.state === "on" && app.last_at ? when(app.last_at).trim() : { fix: "要重新接", wait: "等你确认", now: "正在用", own: "自己接的", off: "没接", new: "还没用过", on: "还没用过" }[app.state];
 }
 export function modelWords(m: BoardModel, when: When): string {
   if (m.state === "missing") return "没设置";

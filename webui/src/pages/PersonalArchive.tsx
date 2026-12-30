@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useApp } from "../store";
 import { api, type Memory } from "../api";
 import { EPISTEMIC, KIND, TEMPORAL, clarityStateOf, fmtTime, kindLabel, platformLabel } from "../labels";
-import { personalMemories } from "../lib/personal";
+import { asYou, personalMemories } from "../lib/personal";
 import { archiveEntries, linkedTerms, attachHistory, bookPage, splitNote, type Entry, type HistoryPart } from "../lib/archive";
 import { LEVEL, LEVEL_DESC, levelOf, shelfOf, type Shelf } from "../lib/time";
 import { isGuess, LevelPick, levelWords } from "../companion/LevelPick";
@@ -54,11 +54,12 @@ function useMoments(data?: Relationship, path?: string) {
 
 function preview(row: Entry, query: string) {
   const needle = query.trim().toLowerCase();
+  const full = row.type === "memory" ? asYou(row.text) : row.text;
   let text = row.type === "moment" ? row.item.excerpt : row.type === "insight" ?
-    row.item.category === "用语" ? row.item.meaning : row.item.excerpt : row.item.content.replace(/^[^\n]*\n+/, "");
+    row.item.category === "用语" ? row.item.meaning : row.item.excerpt : asYou(row.item.content.replace(/^[^\n]*\n+/, ""));
   if (needle && !title(row).toLowerCase().includes(needle)) {
-    const pos = row.text.toLowerCase().indexOf(needle);
-    text = (pos > 12 ? "…" : "") + row.text.slice(Math.max(0,pos-12));
+    const pos = full.toLowerCase().indexOf(needle);
+    text = (pos > 12 ? "…" : "") + full.slice(Math.max(0,pos-12));
   }
   return title(row) === text ? "" : text.slice(0,120);
 }
@@ -85,7 +86,7 @@ function Keeping({ note }: { note: Memory }) {
 
 function Note({ note, query }: { note: Memory; query: string }) {
   const { setPeek } = useApp();
-  const { title, body } = splitNote(note.content);
+  const { title, body } = splitNote(asYou(note.content));
   const word = query.trim();
   const at = word ? body.toLowerCase().indexOf(word.toLowerCase()) : -1;
   const hit = useRef<HTMLElement>(null);

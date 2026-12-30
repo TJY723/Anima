@@ -111,3 +111,9 @@ export function handoffText(project: Project, task: Task, updated: string): stri
 
 /* Memories are kept in the third person, so that any app can read them. On a page about the two of you, "用户" is you. */
 export const asYou = (text: string) => text.replace(/(?:该|本)?用户(?!名|界面|体验|协议|手册|反馈|研究|画像|群|量|数|端|们|增长|调研|需求)/g, "你");
+
+/* A search goes through a memory both as it was written and as the pages show it. */
+export function searchable(text: string) {
+  const shown = asYou(text);
+  return (shown === text ? text : text + "\n" + shown).toLowerCase();
+}

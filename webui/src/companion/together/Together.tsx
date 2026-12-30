@@ -19,6 +19,7 @@ import { Guests } from "./Guests";
 import { tableAt, useTable } from "./table";
 import "../chat/chat.css";
 import "./together.css";
+import { asYou } from "../../lib/personal";
 
 const STARTERS = ["今天过得怎么样，一个一个说", "帮我出个主意，你们可以不同意对方", "说一件你们最近觉得有意思的事"];
 const touch = () => matchMedia("(pointer: coarse)").matches;
@@ -48,13 +49,13 @@ function Said({ line, name, speech, fresh, busy, erase, tell }: {
   line: TableLine; name: string; speech?: Speech; fresh: boolean; busy: boolean; erase: () => void; tell: (problem: string) => void;
 }) {
   const { setPeek } = useApp();
-  const first = line.memories[0];
+  const first = line.memories[0], recalled = Array.from(asYou(first?.content ?? ""));
   return <div className="table-line" data-new={fresh || undefined}>
     <SoulAvatar id={line.soul_id!} name={name} size={32}/>
     <div><small>{name}</small>
       <div className="told">{line.text.split(/\n{2,}/).map((part, i) => <p key={i}>{part}</p>)}</div>
       <footer>
-        {first && <button type="button" className="table-memory" onClick={() => setPeek(first.id)}>想起了「{Array.from(first.content).slice(0, 18).join("")}{Array.from(first.content).length > 18 && "…"}」{line.memories.length > 1 && "等 " + line.memories.length + " 件事"}</button>}
+        {first && <button type="button" className="table-memory" onClick={() => setPeek(first.id)}>想起了「{recalled.slice(0, 18).join("")}{recalled.length > 18 && "…"}」{line.memories.length > 1 && "等 " + line.memories.length + " 件事"}</button>}
         <span className="line-tools">
           {speech && <Listen speech={speech} label={false} line={{ key: line.id, text: line.text }} tell={tell}/>}
           <button type="button" aria-label="复制这句" title="复制" onClick={() => void navigator.clipboard.writeText(line.text).then(() => toast("已复制"), () => toast("没能复制，请手动选中"))}><Copy/></button>

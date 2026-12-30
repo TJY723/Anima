@@ -135,7 +135,7 @@ def board(core: "Anima", bots: "AstrBotLinks", harness: Any, *, local: bool) -> 
         state = {"live": "on", "quiet": "on", "pending": "wait", "expired": "fix", "none": "off"}[sum_up["state"]]
         seen = max((x["last_used_at"] for x in links if x["state"] == "paired" and x["last_used_at"]), default=None)
         apps.append(_app(key, name, state, soul=sum_up["soul"], read=sum_up["last_read_at"], wrote=sum_up["last_write_at"], seen=seen,
-                         note={"wait": "等你在应用里填配对码", "fix": "连接断开了，重新配对就好"}.get(state, "")))
+                         note={"wait": "等你在应用里填配对码", "fix": "连接码过期了，重新生成一个就好"}.get(state, "")))
     used = {r["id"]: r for r in core.db.query(
         "SELECT m.client_id AS id,t.last_used_at AS at,p.id AS soul,p.display_name AS name FROM managed_connections m"
         " JOIN app_tokens t ON t.id=m.token_id JOIN principals p ON p.id=t.principal_id WHERE t.revoked_at IS NULL")}

@@ -1,5 +1,6 @@
 import type { Memory, Namespace } from "../api";
 import type { Level } from "./time";
+import { searchable } from "./personal.ts";
 
 /* What the memory library does with a list, without anything on the screen. */
 
@@ -53,7 +54,7 @@ export function sift(list: Memory[], f: Filter): Memory[] {
   const words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const kept = list.filter(m => (f.kind === "all" || m.kind === f.kind) && (f.platform === "all" || platformOf(m) === f.platform)
     && (f.year === "all" || yearOf(m) === f.year) && (f.level === "all" || levelOf(m) === f.level) && STATE[f.state](m)
-    && words.every(w => (m.content + "\n" + (m.cues ?? "")).toLowerCase().includes(w)));
+    && words.every(w => searchable(m.content + "\n" + (m.cues ?? "")).includes(w)));
   const key = (m: Memory) => f.sort === "importance" ? m.importance : f.sort === "date" ? dayOf(m) : m.created_at;
   return kept.sort((a, b) => { const x = key(a), y = key(b); return x < y ? 1 : x > y ? -1 : 0; });
 }

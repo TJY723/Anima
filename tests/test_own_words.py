@@ -99,3 +99,18 @@ def test_the_board_tells_only_what_is_known(anima):
     assert mine["state"] == "new" and mine["soul"]["name"] == "青藤" and token["token"] not in json.dumps(board)
     anima.agents.verify_token(token["token"])
     assert next(a for a in client.get("/api/board").json()["apps"] if a["name"] == "Cherry")["state"] == "now"
+
+
+def test_a_code_that_ran_out_was_never_a_broken_connection(anima):
+    client = owner_client(anima, base_url="http://127.0.0.1:7437")
+    sid = anima.characters.create("青藤")
+    made = client.post("/api/dsh/links", json={"soul_id": sid, "label": "写作"}, headers={"X-Anima-Client": "qa"})
+    assert made.status_code == 201, made.text
+
+    def row():
+        return next(a for a in client.get("/api/board").json()["apps"] if a["id"] == "deepseek")
+
+    assert row()["state"] == "wait"
+    with anima.db.tx() as c:
+        c.execute("UPDATE app_tokens SET created_at='2026-01-01T00:00:00.000+00:00'")
+    assert (row()["state"], row()["note"]) == ("fix", "连接码过期了，重新生成一个就好")

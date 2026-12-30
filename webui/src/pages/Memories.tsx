@@ -17,6 +17,7 @@ import { MemoryRow } from "./MemoryRow";
 import { MergeDialog, RecycleBin } from "./MemoryTools";
 import { useMemoryEdit } from "./useMemoryEdit";
 import "./memories.css";
+import { asYou } from "../lib/personal";
 
 type Subject = { id: string; name: string; note: string; spaces: { id: string; title?: string; hint?: string }[]; digest?: string; kind: "all" | "me" | "soul" | "app" | "project" };
 const STATES: Record<State, string> = { all: "全部", guess: "没确认过的", cued: "有触发词的", faded: "快淡忘的", locked: "锁定的", expired: "已过期的" };
@@ -179,8 +180,8 @@ function DigestLine({ digest, subject }: { digest: Digest; subject: Subject }) {
     const d = await act.run(() => api.post<Digest>("/digests/refresh", { scope_kind: subject.kind === "me" ? "global" : subject.kind === "soul" ? "character" : "agent", scope_id: subject.digest, use_llm: true, force: true }));
     if (d) { toast("概括更新了"); await reload(); }
   };
-  return <details className="mem-digest"><summary><span>概括</span>{digest.summary}</summary>
-    <div>{digest.highlights.length > 0 && <p>{digest.highlights.join("、")}</p>}
+  return <details className="mem-digest"><summary><span>概括</span>{asYou(digest.summary)}</summary>
+    <div>{digest.highlights.length > 0 && <p>{asYou(digest.highlights.join("、"))}</p>}
       <button type="button" className="text-link" disabled={act.busy} onClick={() => void again()}><RefreshCw className={act.busy ? "animate-spin" : undefined}/>重新概括</button>
       <small>{act.error ?? "每次说话都会带上这段概括"}</small></div></details>;
 }

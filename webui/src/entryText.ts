@@ -1,10 +1,11 @@
 import { kindLabel, toDate } from "./labels";
 import { chapterOf, type Entry } from "./lib/archive";
+import { asYou } from "./lib/personal";
 
 /* One name for one record, wherever it is listed. */
 export function entryTitle(row: Entry) {
   switch (row.type) {
-    case "memory": return row.item.content.trimStart().split(/\r?\n/, 1)[0];
+    case "memory": return asYou(row.item.content.trimStart().split(/\r?\n/, 1)[0]);
     case "insight": return row.item.category === "用语" ? "「" + row.item.term + "」" : row.item.meaning;
     case "moment": return row.item.label + (row.item.topic_label ? " · " + row.item.topic_label : "");
   }

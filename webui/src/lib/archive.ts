@@ -1,6 +1,7 @@
 import type { Memory } from "../api";
 import type { FeelingPage, Moment, Pending } from "./feelings";
 import type { Relationship } from "../pages/RelationshipPanel";
+import { searchable } from "./personal.ts";
 
 type Insight = Relationship["insights"][number];
 export type Chapter = "all" | "notes" | "insights" | "plans" | "stories" | "about";
@@ -64,7 +65,7 @@ export function bookPage(entries: Entry[], chapter: Chapter, query: string, kind
       if (entry.type !== "memory") return false;
     } else if (chapter !== "all" && chapter !== "about" && chapterOf(entry) !== chapter) return false;
     if (kind && (entry.type !== "memory" || (kind === "pinned" ? !entry.item.pinned : entry.item.kind !== kind))) return false;
-    return !needle || entry.text.toLowerCase().includes(needle);
+    return !needle || (entry.type === "memory" ? searchable(entry.text) : entry.text.toLowerCase()).includes(needle);
   }).sort((a,b) => (oldest ? a.time - b.time : b.time - a.time) || a.key.localeCompare(b.key));
 }
 

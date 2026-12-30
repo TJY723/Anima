@@ -57,3 +57,10 @@ test("paging across a correction cannot resurrect ignored moments or leak previo
   for (const [revision,path] of [[8,"A"],[7,"B"]])assert.deepEqual(attachHistory(head,older,revision,path),head);
   assert.deepEqual(attachHistory({timeline:[],more:false},older,7,"A").timeline,[]);
 });
+
+test("the shared archive finds a note by what it shows, and leaves quotes as they were said",()=>{
+  const entries=archiveEntries([make("k",{content:"用户的风筝是橘色的。"})],{...journal,insights:[{...insight,excerpt:"用户太多了"}]});
+  assert.deepEqual(bookPage(entries,"all","你的风筝","",false).map(x=>x.key),["memory:k"]);
+  assert.deepEqual(bookPage(entries,"all","用户太多","",false).map(x=>x.key),["insight:same"]);
+  assert.equal(bookPage(entries,"all","你太多","",false).length,0);
+});

@@ -17,6 +17,7 @@ import { useMemoryEdit } from "./useMemoryEdit";
 import { useApp } from "../store";
 import { Callout, ErrorNote, Loading, NsTag, Tag, useAction } from "../bits";
 import { EPISTEMIC, EPISTEMIC_DESC, IMP_NAMES, KIND, NS_DESC, NS_KIND, TEMPORAL, TEMPORAL_DESC, fmtTime, fromDots, kindLabel, platformLabel, realmLabel, toDots } from "../labels";
+import { asYou } from "../lib/personal";
 
 const GUESS = new Set(["ai_inferred", "speculative"]);
 
@@ -121,7 +122,7 @@ function PeekBody({ id }: { id: string }) {
       <div className="text-[13px] text-muted-foreground">{fmtTime(m.occurred_at ?? m.created_at, false)} · {kindLabel(m.kind)} · v{m.current_version}</div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.min(18, Math.max(3, text.split("\n").length, Math.ceil(text.length / 27)))}
         className={cn("mt-1 max-h-[56dvh] w-full resize-y bg-transparent leading-[1.75] outline-none", text.length > 100 ? "text-base" : "text-[22px] font-light")} aria-label="记忆内容（点击即可编辑）" />
-      <p className="mb-5 text-[12.5px] text-faint">点击文字即可修改，离开输入框时保存为新版本。</p>
+      <p className="mb-5 text-[12.5px] text-faint">{asYou(m.content) !== m.content && "这里的「用户」就是你。"}点击文字即可修改，离开输入框时保存为新版本。</p>
       {m.can_unmerge && <Callout className="mb-3">这条记忆由多条内容合并而来。再次编辑前可以一并恢复。
         <Button size="sm" variant="outline" className="ml-2" disabled={act.busy} onClick={() => void unmerge()}><RotateCcw />撤销合并</Button>
       </Callout>}
@@ -230,7 +231,7 @@ function PeekBody({ id }: { id: string }) {
                       `恢复到 v${h.version}`, `已把 v${h.version} 的内容存为 v${m.current_version + 1}`)}><RotateCcw />恢复这一版</Button>
                 )}
               </div>
-              {h.snapshot.content !== m.content && <p className="mt-1 text-[13.5px] text-muted-foreground">{h.snapshot.content}</p>}
+              {h.snapshot.content !== m.content && <p className="mt-1 text-[13.5px] text-muted-foreground">{asYou(h.snapshot.content)}</p>}
             </li>
           ))}
         </ul>

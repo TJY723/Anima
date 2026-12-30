@@ -34,7 +34,7 @@ export const MemoryRow = memo(function MemoryRow({ m, place, why, picked, pick, 
   const places = placesFor([m], namespaces);
   const close = () => setOpen(undefined);
   return <li className="mem" data-open={open} data-old={m.temporal === "expired" || undefined} data-picked={picked || undefined}>
-    {pick && <Checkbox className="mem-pick" data-shown={selecting || undefined} aria-label={"选中 " + m.content.slice(0, 24)} checked={!!picked} onCheckedChange={v => pick(m, !!v)}/>}
+    {pick && <Checkbox className="mem-pick" data-shown={selecting || undefined} aria-label={"选中 " + asYou(m.content).slice(0, 24)} checked={!!picked} onCheckedChange={v => pick(m, !!v)}/>}
     <div className="mem-body">
       {open === "text" ? <TextEdit m={m} edit={edit} close={close}/>
         : <p className="mem-text" role="button" tabIndex={0} title="点一下就能改" onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); setOpen("text"); } }}

@@ -13,6 +13,7 @@ import { clarityStateOf, platformLabel } from "../labels";
 import SoulPackage from "../pages/SoulPackage";
 import { useApp } from "../store";
 import { useSoulFile, type Companion } from "./useCompanion";
+import { asYou } from "../lib/personal";
 
 const audiences: Record<Audience, string> = { dm: "私聊", group: "群聊", public: "公开场合" };
 const modes = {
@@ -111,7 +112,7 @@ function Fading({ soul, path, busy, change }: Companion) {
     </div>
     {slipping.length > 0 && <ul className="lines">
       {slipping.slice(0, 5).map(m => <li key={m.id}>
-        <button className="line-link" onClick={() => setPeek(m.id)}>{m.content}</button>
+        <button className="line-link" onClick={() => setPeek(m.id)}>{asYou(m.content)}</button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void change(
           () => api.post<{ activation: number }>("/memories/" + m.id + "/wake", {}),
           r => `已重新想起，清晰度 ${Math.round(r.activation * 100)}%`)}>重新想起</Button>

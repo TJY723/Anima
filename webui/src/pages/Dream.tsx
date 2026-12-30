@@ -11,6 +11,7 @@ import { useApp } from "../store";
 import { Block, Callout, ErrorNote, H2, Loading, NsTag, Page, Tag, useAction } from "../bits";
 import { EPISTEMIC, KIND, NS_KIND, TEMPORAL, fmtRel, fmtTime, fromDots, kindLabel, realmLabel, toDots } from "../labels";
 import { ImportanceEdit } from "./Peek";
+import { asYou } from "../lib/personal";
 
 export default function Dream() {
   const { reload, chars, namespaces, go, setPeek } = useApp();
@@ -241,7 +242,7 @@ function CandidateCard({
 
       {cand.rationale && (
         <p className="mt-2.5 text-[13px] text-muted-foreground">
-          {cand.rationale}
+          {asYou(cand.rationale)}
         </p>
       )}
 
@@ -249,7 +250,7 @@ function CandidateCard({
         <Callout tone="yellow" className="mt-3">
           <div className="text-[13px]">
             <span className="text-faint">已有记忆：</span>
-            <span className="text-foreground">“{cand.conflict_memory.content}”</span>
+            <span className="text-foreground">“{asYou(cand.conflict_memory.content)}”</span>
             {cand.conflict_memory.locked ? <Tag className="ml-2">已锁定</Tag> : null}
           </div>
           {!cand.conflict_memory.locked && (
@@ -424,10 +425,10 @@ function ChangeSetCard({
                 {it.detail.kind && <span className="text-faint">{kindLabel(it.detail.kind)}</span>}
                 {clickable ? (
                   <button onClick={() => onPeek(it.target_id)} className="min-w-0 flex-1 text-left hover:text-primary hover:underline">
-                    {it.detail.content ?? it.target_id}
+                    {asYou(it.detail.content ?? it.target_id)}
                   </button>
                 ) : (
-                  <span className="min-w-0 flex-1 text-muted-foreground">{it.detail.content ?? it.target_id}</span>
+                  <span className="min-w-0 flex-1 text-muted-foreground">{asYou(it.detail.content ?? it.target_id)}</span>
                 )}
               </li>
             );

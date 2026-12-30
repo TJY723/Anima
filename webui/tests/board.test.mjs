@@ -22,7 +22,7 @@ test("an app says only what was seen", () => {
 
 test("the home page says the same in fewer words, and leads to the row it speaks of", () => {
   assert.equal(appShort(app("qq", "on", { last_at: "t", wrote_at: "t" }), when), "14:02");
-  assert.equal(appShort(app("qq", "fix", { note: "连接断开了，重新配对就好" }), when), "断开了");
+  assert.equal(appShort(app("qq", "fix", { note: "连接码过期了，重新生成一个就好" }), when), "要重新接");
   assert.equal(appShort(app("qq", "new"), when), "还没用过");
   assert.deepEqual([appRoute("wechat"), appRoute("token:我的 脚本")], ["#/vessels/wechat", "#/vessels/" + encodeURIComponent("token:我的 脚本")]);
 });

@@ -53,6 +53,7 @@ from anima.core.services.aloud import AloudIn
 from anima.core.services.bond import BondEdit
 from anima.core.services.chronicle import View
 from anima.core.services.circle import ListenIn, PersonNoteIn, TieIn
+from anima.core.services.continuity import optional
 from anima.core.services.dates import DateIn, local_today
 from anima.core.services.digest import ScopeKind
 from anima.core.services.events import EventIn
@@ -980,10 +981,10 @@ def create_app(
         return [] if preview else jr.continuity.items(sid)
 
     @app.get("/api/souls/{sid}/continuity/{item_id}")
-    def continuity_detail(sid: str, item_id: str):
+    def continuity_detail(sid: str, item_id: str, answer_id: str | None = None):
         if preview:
             raise NotFound("这条续聊线索已失效。")
-        return jr.continuity.items(sid, item_id)
+        return jr.continuity.items(sid, item_id, answer_id=answer_id)
 
     @app.delete("/api/souls/{sid}/continuity/{item_id}", status_code=204)
     def continuity_clear(sid: str, item_id: str):
@@ -2151,7 +2152,14 @@ def create_app(
     def soul_conversation(sid: str, audience: Literal["dm", "group", "public"] = "dm", limit: int = Query(40, ge=1, le=100),
                           before: int = Query(0, ge=0, le=2**53 - 1)):
         """The chat kept from the companion's own page. ``before`` counts lines back from the end."""
-        return jr.talk.page(sid, audience, limit=limit, skip=before)
+        page = jr.talk.page(sid, audience, limit=limit, skip=before)
+        if not preview and audience == "dm":
+            answers = {line["id"] for line in page["lines"] if line["role"] == "assistant"}
+            receipts = optional(lambda: jr.continuity.receipts(sid, answers)) or {}
+            for line in page["lines"]:
+                if line["id"] in receipts:
+                    line["continuity"] = receipts[line["id"]]
+        return page
 
     @app.post("/api/souls/{sid}/conversation/withdraw")
     def withdraw_soul_conversation(sid: str, body: Withdrawal):

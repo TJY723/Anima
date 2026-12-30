@@ -116,6 +116,64 @@ def test_inbound_capture_is_idempotent_and_turn_receipt_is_ephemeral(pair):
 COLORS = "1. 湖蓝\n2. 米白\n3. 暗红"
 
 
+@pytest.mark.parametrize("action", ["clear", "expire", "off", "withdraw", "retract_source"])
+def test_refresh_shows_only_the_part_used_by_that_answer_while_authorized(pair, action):
+    a = pair
+    granted(a)
+    enable(a)
+    a.continuity.now = lambda: 1797760800.0
+    qq(a, SPEC["qq_request"], reply=SPEC["qq_reply"]).raise_for_status()
+    result = web(a, SPEC["resume_request"]["message"], "好，试试。")
+    answer = result["saved"]["answer"]
+    item = result["continuity"]["item_id"]
+    path = a.items + "/" + item
+    page = f"/api/souls/{a.soul}/conversation"
+    earlier = path + "?answer_id=" + answer
+    later = web(a, "改成第二个", "也可以。")
+    browse = web(a, "第一个怎么样？", "也可以试。")
+    assert a.c.get(path).json()["selected"] == 2
+    lines = a.c.get(page).raise_for_status().json()["lines"]
+    assert [row.get("continuity") for row in lines] == [
+        None, result["continuity"], None, later["continuity"], None, browse["continuity"]]
+    assert "低机位" not in str(lines) and "俯拍" not in str(lines)
+    detail = a.c.get(earlier).raise_for_status().json()
+    assert {**detail, "item_id": "demo-qq-item"} == SPEC["answer_detail"]
+    assert a.c.get(path, params={"answer_id": later["saved"]["answer"]}).json()["options"] == [
+        {"position": 2, "label": "俯拍"}]
+    question = a.c.get(path, params={"answer_id": browse["saved"]["answer"]}).json()
+    assert question["selected"] is None and question["options"] == [{"position": 1, "label": "平视"}]
+    assert a.c.get(path + "?answer_id=").status_code == 404
+    assert a.c.get(path + "?answer_id=" + result["saved"]["mine"]).status_code == 404
+    assert a.c.get(page + "?audience=group").json()["lines"] == []
+    if action == "clear":
+        a.c.delete(path).raise_for_status()
+    elif action == "expire":
+        a.continuity.now = lambda: 1797760800.0 + TTL
+    elif action == "off":
+        a.c.patch(a.path, json=SPEC["disable"]).raise_for_status()
+    elif action == "withdraw":
+        a.talk.withdraw(a.soul, [result["saved"]["mine"]])
+    else:
+        with a.db.tx() as c:
+            assert a.events.drop(c, "platform=? AND role='user'", ("qq",))["deleted_events"] == 1
+    assert a.c.get(earlier).status_code == 404
+    refreshed = a.c.get(page).json()["lines"]
+    assert all("continuity" not in row for row in refreshed if row["id"] == answer)
+    assert any(row["content"] == "也可以试。" for row in refreshed)
+
+
+def test_unavailable_receipt_cache_does_not_hide_saved_conversation(pair, monkeypatch):
+    a = pair
+    granted(a)
+    enable(a)
+    qq(a, SPEC["qq_request"], reply=SPEC["qq_reply"]).raise_for_status()
+    result = web(a, SPEC["resume_request"]["message"], "好，试试。")
+    monkeypatch.setattr(a.continuity, "receipts", lambda *_: 1 / 0)
+    page = a.c.get(f"/api/souls/{a.soul}/conversation?limit=1").raise_for_status().json()
+    line, = page["lines"]
+    assert line["content"] == result["reply"] and "continuity" not in line
+
+
 def test_real_direction_in_each_mode(pair):
     a = pair
     granted(a, "recall")

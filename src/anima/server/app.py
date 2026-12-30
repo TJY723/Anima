@@ -47,7 +47,7 @@ from anima.core.errors import (
 )
 from anima.core.instance import Anima
 from anima.core.modules import INFRASTRUCTURE_GUARANTEES, MODULE_SPECS, SOUL_PRESETS
-from anima.core.services import astrbot, backups, card_import, connections, dsh, memory_feed, room
+from anima.core.services import astrbot, backups, card_import, connections, corrections, dsh, memory_feed, room
 from anima.core.services.agents import AgentCategory, normalize_platform
 from anima.core.services.aloud import AloudIn
 from anima.core.services.bond import BondEdit
@@ -1322,9 +1322,13 @@ def create_app(
 
     @app.patch("/api/memories/{mid}")
     def update_memory(mid: str, body: MemoryUpdate):
-        jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑",
-                           revision=body.revision)
+        with jr.db.tx():
+            prior = jr.memories.get(jr.owner_id, mid)
+            jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑",
+                               revision=body.revision)
         detail = get_memory(mid)
+        if "content" in body.changes:
+            detail["affected_reminders"] = corrections.related_reminders(jr, prior["namespace_id"], prior["content"])
         jr.digests.refresh_for_namespace(detail["namespace_id"], use_llm=False)
         return detail
 

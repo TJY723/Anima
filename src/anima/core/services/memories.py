@@ -190,6 +190,7 @@ class MemoryService:
             if kept(merged) and merged["activation"] < 1.0:
                 merged["activation"] = changes["activation"] = 1.0
             version, now = current["current_version"] + 1, utcnow()
+            self._retire_corrections(memory_id)
             merged.update(current_version=version, updated_at=now, revision=current.get("revision", 1) + 1)
             sets = list(changes)
             c.execute(
@@ -215,12 +216,22 @@ class MemoryService:
         with self.db.tx() as c:
             current = self._editable(actor_id, memory_id, revision)
             if bool(current["locked"]) != locked:
+                self._retire_corrections(memory_id)
                 c.execute("UPDATE memories SET locked=?, updated_at=? WHERE id=?", (int(locked), utcnow(), memory_id))
+
+    def _retire_corrections(self, memory_id: str) -> None:
+        from anima.core.services.corrections import KIND
+
+        with self.db.tx() as c:
+            c.execute("UPDATE memory_candidates SET status='reverted',resolved_at=?"
+                      " WHERE conflict_memory_id=? AND status='pending' AND change_set_id IN"
+                      " (SELECT id FROM change_sets WHERE kind=?)", (utcnow(), memory_id, KIND))
 
     def delete(self, actor_id: str, memory_id: str) -> None:
         """Soft delete (recycle bin). Hard purge is a separate, explicit operation."""
         with self.db.tx() as c:
             self._editable(actor_id, memory_id, None)
+            self._retire_corrections(memory_id)
             c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (utcnow(), utcnow(), memory_id))
 
     # ---------- read ----------

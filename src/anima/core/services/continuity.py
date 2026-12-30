@@ -90,6 +90,10 @@ class Continuity:
                     self._drop(key)
 
     def _sources(self, item: Item) -> bool:
+        from anima.core.services.corrections import pending
+
+        if item.memories and any(mid in pending(self.db, item.grant.soul) for mid, _ in item.memories):
+            return False
         platform = "playground" if item.source == "webui" else "qq"
         pair = self.db.query_one(
             "SELECT 1 FROM raw_events u JOIN raw_events a ON a.session_id=u.session_id"
@@ -160,6 +164,7 @@ class Continuity:
             for hit in rec["memories"]:
                 if hit["id"] in refs:
                     if (hit.get("namespace_kind") not in ("global", "character") or hit.get("source_agent_id")
+                            or hit.get("corrected") or hit.get("historical")
                             or restricted(hit["content"]) or hit.get("realm") != "reality"):
                         return
                     memories.append((hit["id"], hit["revision"]))

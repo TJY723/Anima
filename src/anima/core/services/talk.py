@@ -248,10 +248,13 @@ class Talk:
                          " WHERE target_kind='namespace' AND principal_id=? AND can_read=1 AND revoked_at IS NULL)"
                          " AND (?='dm' OR visibility='public' OR (?='group' AND visibility='shareable'))",
                          (*wanted, soul, audience, audience))}
+        from anima.core.services.corrections import pending
+
+        disputed = pending(self.db, soul) if wanted and audience == "dm" else {}
         for call in found.values():
             refs = call.pop("refs")
             versions = call.pop("versions")
-            call["memories"] = [{**known[ref], "corrected": ref in versions and versions[ref] != known[ref]["revision"]}
+            call["memories"] = [{**known[ref], "corrected": ref in disputed or ref in versions and versions[ref] != known[ref]["revision"]}
                                 for ref in refs if ref in known]
             call["gone"] = sum(ref not in known for ref in refs)
         return found

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from anima.core import textsearch
 from anima.core.db import Database
 from anima.core.errors import ModelGatewayError, NotFound, PolicyViolation
+from anima.core.services import corrections
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.characters import CharacterService
 from anima.core.services.chat_scope import whose
@@ -153,6 +154,7 @@ class RecallService:
         skip_events: frozenset[str] = frozenset(),
         include_manner: bool = True,
         lookup: bool = False,
+        conversation: bool = False,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         clean_q = (query or "").strip()
@@ -290,6 +292,16 @@ class RecallService:
                 more=limit if personal and use_deep and soul_info and not lookup and query_vec is None else 0,
                 allowed_visibilities=allowed_vis) if h["id"] not in seen]
 
+        updates = corrections.pending(self.db, principal_id) if soul_info else {}
+        blocked = corrections.superseded(self.db, principal_id, updates) if personal and soul_info else corrections.Superseded(())
+        if conversation and personal and not lookup:
+            raw_mem_hits = corrections.for_chat(self.db, updates, self.owner_id, clean_q, raw_mem_hits)
+        else:
+            raw_mem_hits = [h for h in raw_mem_hits if h["id"] not in updates]
+        if blocked.old:
+            summaries.pop("own", None)
+            if blocked((soul_info.get("affect") or {}).get("impression") or ""):
+                soul_info = {**soul_info, "affect": {**soul_info["affect"], "impression": ""}}
         blocked_private_count = self._count_shielded_memories(principal_id, allowed_vis)
 
         dormant_skipped = 0
@@ -327,6 +339,7 @@ class RecallService:
             hist_pool_limit = max(history_limit * 3, 12) if use_deep else min(history_limit, 2)
             hist_hits = self.search_history(principal_id, clean_q, limit=hist_pool_limit,
                                             local_names=local_only or not use_deep, skip=skip_events)
+            hist_hits = [h for h in hist_hits if not any(blocked(t["content"]) for t in h["turns"])]
 
         # 6. Deep mode Rerank API across memories + knowledge + history
         rerank_cfg = None if local_only else self.gateway.get_role("rerank")
@@ -379,9 +392,11 @@ class RecallService:
         own_mems = [h for h in mem_hits if h.get("namespace_kind") not in ("global", "character_self") and h not in projects]
 
         that_day = self._that_day(principal_id, asked, skip_events) if asked and include_history and personal and soul_info else ""
+        if blocked(that_day):
+            that_day = ""
         hint = None
         if include_relationship and self.relationships and person and soul_info and audience == "dm":
-            hint = self.relationships.for_turn(person, principal_id, clean_q)
+            hint = self.relationships.for_turn(person, principal_id, clean_q, blocked=blocked)
         compiled = self._compile_context(
             address="" if hint and hint.neutral_address else address,
             relationship=hint.text if hint else "",
@@ -621,6 +636,10 @@ class RecallService:
             lines = []
             for m in normal_mems[:max_items]:
                 tags = ["项目 · " + m["project_title"]] if m.get("project_title") else []
+                if m.get("corrected"):
+                    tags.append("对方刚更正，以此为准，长期记录待确认")
+                if m.get("historical"):
+                    tags.append("原先的安排，现已变更")
                 if m.get("pinned"):
                     tags.append("铭刻")
                 if m.get("emotion_tag") and mods.get("affect", True):

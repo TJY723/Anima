@@ -18,6 +18,7 @@ from anima.core.errors import AnimaError, NotFound, PermissionDenied, PolicyViol
 from anima.core.ids import new_id
 from anima.core.lock import DirectoryLock
 from anima.core.secrets import SecretStore, default_secret_store
+from anima.core.services import corrections
 from anima.core.services.agents import AgentService, normalize_platform
 from anima.core.services.aloud import Aloud
 from anima.core.services.archive import ArchiveService
@@ -395,6 +396,8 @@ class Anima:
         grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
         choice = received = None
         interaction = None
+        change = corrections.proposed(self, soul_id, clean_msg) if real_chat and not again else None
+        correction = None
         rec = self.recall.recall(
             soul_id,
             clean_msg,
@@ -410,6 +413,7 @@ class Anima:
             log_access=commit_turn or (use_llm and role_used is not None),
             skip_events=nearby,
             include_manner=False,
+            conversation=bool(real_chat),
         )
         compiled = rec["compiled_context"]
         meta = rec["meta"]
@@ -422,6 +426,9 @@ class Anima:
         # Something said a moment ago in this conversation is remembered as well. In an imagined scene anything goes.
         level = None if scene else compiled["asked"]
         thread_sent = thread(history or [])
+        if real_chat and thread_sent:
+            blocked = corrections.superseded(self.db, soul_id, corrections.pending(self.db, soul_id))
+            thread_sent = thread(line for line in thread_sent if not blocked(line["content"]))
         evidence = Evidence()
         check_result = "unchecked"
         if level and (question := asks(clean_msg)):
@@ -438,7 +445,9 @@ class Anima:
         drawing = use_llm and audience == "dm" and sender_external_id is None and self.pictures.will_draw(soul_id, clean_msg)
         may_send = use_llm and audience == "dm" and sender_external_id is None and self.stickers.ready(soul_id)
         remind = Answer()
-        if use_llm and audience == "dm" and sender_external_id is None:
+        if change:
+            remind = Answer(change.hint)
+        elif use_llm and audience == "dm" and sender_external_id is None:
             remind = self.reminders.hear(soul_id, message, name=soul["name"], key=f"talk:{soul_id}:{turn}",
                                          here=self.reminders.here(tz), keep=commit_turn, again=again)
             if commit_turn:
@@ -574,6 +583,8 @@ class Anima:
                         self.pictures.belong(soul_id, pictures, saved["mine"])
                     if interaction and not again and len(logged) == 2 and result["inserted"] and saved["answer"]:
                         self.interaction.commit(soul_id, interaction, (saved["mine"], saved["answer"]))
+                    if change and len(logged) == 2 and result["inserted"] and saved["mine"] and saved["answer"]:
+                        correction = corrections.record(self, change, saved["mine"])
                 if grant and len(logged) == 2 and result["inserted"] and saved["answer"]:
                     if choice and choice.item_id:
                         received = optional(lambda: self.continuity.used(grant, "webui", choice))
@@ -595,6 +606,7 @@ class Anima:
             "asked": level,
             "evidence_check": {"level": level, "result": check_result, "checked_final": check_result != "unchecked"},
             **({"continuity": received} if received else {}),
+            **({"correction": correction} if correction else {}),
             "pictures": shown,
             "draw": drawing and generated_by == "llm",
             "sticker": may_send and generated_by == "llm",

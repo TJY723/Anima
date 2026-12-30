@@ -52,6 +52,7 @@ def personal_memories(
     asked: Asked | None = None,
 ) -> list[str]:
     """``asked`` is set when the message asks about the past. Then a nearly faded memory may answer if no other does."""
+    from anima.core.services.corrections import pending
     from anima.core.services.understanding import relevant
 
     scopes = [a.characters.get(soul)["character_namespace_id"]]
@@ -78,7 +79,10 @@ def personal_memories(
     most = max(1, a.gateway.get_policy()["recall_count"] - 1)  # The apps have less room than the built-in chat.
     notes: list[str] = []
     shown = []
+    disputed = pending(a.db, soul)
     for hit in [*hits.values(), *faded]:
+        if hit["id"] in disputed:
+            continue
         if hit.get("clarity_state") and asked.found:
             break
         if a.db.query_one(

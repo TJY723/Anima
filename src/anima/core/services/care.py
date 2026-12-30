@@ -15,6 +15,7 @@ from typing import Any, Literal, get_args
 from anima.core.db import Database, utcnow
 from anima.core.errors import ModelGatewayError, NotFound
 from anima.core.ids import new_id
+from anima.core.services.corrections import paused
 from anima.core.services.dates import DateService
 from anima.core.services.feelings import feelings
 from anima.core.services.outside import OutsideService, feast_line, great, sky_line
@@ -97,7 +98,7 @@ class Care:
                     " JOIN raw_events e ON e.id=f.event_id WHERE f.person_id=? AND f.soul_id=? AND r.excluded=0"
                     " AND COALESCE(f.correction,'')!='ignore' AND f.spoken_ms=? LIMIT 1",
                     (self.pen.owner, soul, round(since.timestamp() * 1000)))
-                if not line or not permitted(line["content"]) or topic == "plans" and wants(line["content"]):
+                if not line or not permitted(line["content"]) or topic == "plans" and wants(line["content"]) or paused(self.db, soul, line["id"]):
                     continue  # What they asked to be reminded of comes at its own time.
                 on = here.local(since)
                 said = f"你 {on.month}月{on.day}日说过「{clip(line['content'], 80)}」"
@@ -198,6 +199,8 @@ class Care:
         if not re.search(reason.about[1], text):
             raise ModelGatewayError("TA 写的话没说到点子上，这次没有留下")
         with self.db.tx() as c:
+            if reason.source and reason.topic in ("plans", "worries") and paused(self.db, author.id, reason.source):
+                return
             c.execute("INSERT OR IGNORE INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
                       " VALUES (?,?,?,?,?,?,?,?,?,?)",
                       (new_id("care"), author.id, reason.topic, reason.cause, reason.text, text, reason.source,

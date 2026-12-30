@@ -25,6 +25,7 @@ from anima.core import textsearch
 from anima.core.db import Database, utcnow
 from anima.core.errors import (
     BudgetExceededError,
+    Conflict,
     ModelGatewayError,
     ModelNotConfiguredError,
     NotFound,
@@ -915,8 +916,9 @@ class DreamingService:
         eids: list[str],
         stats: dict[str, Any],
         is_conflict: bool,
+        explicit_event: str | None = None,
     ) -> str | None:
-        fp = _fingerprint(ns_id, content)
+        fp = _fingerprint(ns_id, content if not explicit_event else f"{explicit_event}\n{content}")
         existing_cand = self.db.query_one(
             "SELECT id FROM memory_candidates WHERE fingerprint=? AND status IN ('pending','rejected')",
             (fp,),
@@ -982,6 +984,28 @@ class DreamingService:
 
     # ------------------------------------------------------------------ review queue ("醒来后需要你决定")
 
+    def propose_correction(self, change, memory: dict, event: str) -> str | None:
+        """Reuse review/undo for a direct correction, without involving an extraction model."""
+        from anima.core.services.corrections import KIND
+
+        cid = new_id("change_set")
+        stats = {"sessions_read": 1, "events_read": 1, "created": 0, "merged": 0, "candidates": 0,
+                 "conflicts": 0, "deduped": 0, "revision": change.revision, "disputed": change.disputed}
+        with self.db.tx() as c:
+            c.execute("INSERT INTO change_sets(id,kind,character_id,summary,created_at) VALUES (?,?,?,?,?)",
+                      (cid, KIND, change.soul, "对话更正", utcnow()))
+            candidate = self._insert_candidate(
+                chg_id=cid, ns_id=memory["namespace_id"], char_id=change.soul, kind=memory["kind"],
+                content=change.content, realm="reality", epistemic="user_stated", temporal=memory["temporal"],
+                importance=memory["importance"], occurred_at=None, confidence=1.0,
+                rationale="对方否认了原计划，请核实。" if change.disputed else "对方在对话中改了时间，原提醒没有改动。",
+                conflict_memory_id=change.mid, eids=[event], stats=stats, is_conflict=True, explicit_event=event)
+            if not candidate:
+                self._delete_empty_changeset(cid)
+                return None
+            self._finalize_changeset(cid, stats)
+            return candidate
+
     def list_candidates(self, *, status: str = "pending", limit: int = 100) -> list[dict[str, Any]]:
         rows = self.db.query(
             "SELECT c.*, n.title AS namespace_title, n.kind AS namespace_kind,"
@@ -1019,14 +1043,33 @@ class DreamingService:
 
     def accept_candidate(self, candidate_id: str, *, overrides: dict[str, Any] | None = None,
                          supersede_conflict: bool = False) -> dict[str, Any]:
-        row = self.db.query_one("SELECT * FROM memory_candidates WHERE id=?", (candidate_id,))
+        with self.db.tx():
+            return self._accept(candidate_id, overrides or {}, supersede_conflict)
+
+    def _accept(self, candidate_id: str, ov: dict[str, Any], supersede_conflict: bool) -> dict[str, Any]:
+        from anima.core.services.corrections import KIND, pending
+
+        row = self.db.query_one(
+            "SELECT c.*,x.kind AS origin FROM memory_candidates c LEFT JOIN change_sets x ON x.id=c.change_set_id"
+            " WHERE c.id=?", (candidate_id,))
         if not row:
             raise NotFound(candidate_id)
         cand = dict(row)
+        correction = cand["origin"] == KIND
+        cues = ""
+        if correction:
+            current = pending(self.db, cand["character_id"]).get(cand["conflict_memory_id"])
+            if not current or current["id"] != candidate_id:
+                raise Conflict("原记忆或这次更正已经变化，请重新核对")
+            if current["locked"] or not supersede_conflict:
+                raise PolicyViolation("更正须替换未锁定的原计划。如需保留原计划，请拒绝本次更正")
+            if (ov.get("namespace_id", cand["namespace_id"]) != cand["namespace_id"]
+                    or ov.get("realm", "reality") != "reality" or ov.get("epistemic", "user_confirmed") != "user_confirmed"):
+                raise PolicyViolation("更正只能在原空间中确认为本人说过的事")
+            cues = current["cues"]
         if cand["status"] != "pending":
             raise PolicyViolation("该待确认条目已处理过")
 
-        ov = overrides or {}
         ns_id = str(ov.get("namespace_id") or cand["namespace_id"])
         content = str(ov.get("content") if ov.get("content") is not None else cand["content"]).strip()
         kind = str(ov.get("kind") or cand["kind"])
@@ -1059,7 +1102,8 @@ class DreamingService:
             occurred_at=occurred_at,
             sources=sources,
             supersedes_id=supersedes_id,
-            reason="用户确认梦境候选记忆",
+            reason="用户确认对话更正" if correction else "用户确认梦境候选记忆",
+            cues=cues,
             source_platform=src_platform or "manual",
             source_agent_id=cand.get("character_id"),
         )
@@ -1073,15 +1117,12 @@ class DreamingService:
         return self.memories.get(self.owner_id, mid)
 
     def reject_candidate(self, candidate_id: str) -> dict[str, Any]:
-        row = self.db.query_one("SELECT id, status FROM memory_candidates WHERE id=?", (candidate_id,))
-        if not row:
-            raise NotFound(candidate_id)
-        if row["status"] != "pending":
-            raise PolicyViolation("该待确认条目已处理过")
-        now = utcnow()
         with self.db.tx() as c:
-            c.execute("UPDATE memory_candidates SET status='rejected', resolved_at=? WHERE id=?",
-                      (now, candidate_id))
+            if not c.execute("UPDATE memory_candidates SET status='rejected', resolved_at=? WHERE id=? AND status='pending'",
+                             (utcnow(), candidate_id)).rowcount:
+                if not c.execute("SELECT 1 FROM memory_candidates WHERE id=?", (candidate_id,)).fetchone():
+                    raise NotFound(candidate_id)
+                raise PolicyViolation("该待确认条目已处理过")
         return {"id": candidate_id, "status": "rejected"}
 
     # ------------------------------------------------------------------ change sets & rollback

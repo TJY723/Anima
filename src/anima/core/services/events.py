@@ -128,15 +128,15 @@ class EventService:
         sessions = [r[0] for r in c.execute(f"SELECT DISTINCT session_id FROM raw_events WHERE {where}", args)]
         # Withdraw only untouched automatic entries entirely supported by these lines.
         affected = c.execute(
-            "SELECT DISTINCT m.id, m.locked, m.current_version, v.change_set_id FROM memory_sources s"
+            "SELECT DISTINCT m.id, m.content, m.locked, m.current_version, v.change_set_id FROM memory_sources s"
             " JOIN memories m ON m.id=s.memory_id AND m.deleted_at IS NULL"
             " JOIN memory_versions v ON v.memory_id=m.id AND v.version=1"
             f" WHERE s.source_kind='event' AND s.source_id IN ({chosen})", args,
         ).fetchall()
         c.execute(f"DELETE FROM memory_sources WHERE source_kind='event' AND source_id IN ({chosen})", args)
         for mem in affected:
-            remaining = c.execute("SELECT 1 FROM memory_sources WHERE memory_id=? LIMIT 1", (mem["id"],)).fetchone()
-            if mem["change_set_id"] and mem["current_version"] == 1 and not mem["locked"] and not remaining:
+            auto = mem["change_set_id"] and mem["current_version"] == 1 and not mem["locked"]
+            if auto and not EventService._still_supported(c, mem["id"], mem["content"]):
                 c.execute("UPDATE memories SET deleted_at=?, updated_at=? WHERE id=?", (now, now, mem["id"]))
                 result["trashed_memories"] += 1
             else:
@@ -156,6 +156,18 @@ class EventService:
             c.execute("DELETE FROM sessions WHERE id=? AND platform LIKE 'import:%'"
                       " AND NOT EXISTS (SELECT 1 FROM raw_events WHERE session_id=?)", (sid, sid))
         return result
+
+    @staticmethod
+    def _still_supported(c: sqlite3.Connection, mid: str, content: str) -> bool:
+        """After a withdrawal, another source must actually support what an automatic entry says."""
+        from anima.core.services.evidence import supports_memory
+
+        rows = c.execute(
+            "SELECT s.source_kind,e.role,e.content FROM memory_sources s"
+            " LEFT JOIN raw_events e ON s.source_kind='event' AND e.id=s.source_id WHERE s.memory_id=?", (mid,)).fetchall()
+        if any(r[0] != "event" for r in rows):
+            return True
+        return supports_memory(content, [r[2] for r in rows if r[1] == "user"])
 
     def revert_batch(self, batch_id: str) -> int:
         return self.revert_detail(batch_id)["deleted_events"]

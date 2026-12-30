@@ -245,3 +245,28 @@ def test_same_turn_name_cannot_mix_receipts_and_an_edit_is_marked(chat):
     second = a.talk.page(other, "dm")["lines"][-1]["receipt"]["memories"]
     assert [m["id"] for m in first] == [one] and [m["id"] for m in second] == [two]
     assert first[0]["corrected"] and first[0]["revision"] == 2 and not second[0]["corrected"]
+
+
+def test_withdrawal_rechecks_what_remaining_sources_actually_say(chat):
+    a, _, sid = chat
+    anchor = a.simulate_soul_turn(sid, "我周三去摄影展，还要去看画。", commit_turn=True)["saved"]["mine"]
+    other = a.simulate_soul_turn(sid, "我还要去看画。", commit_turn=True)["saved"]["mine"]
+    ns = a.characters.get(sid)["character_namespace_id"]
+    with a.db.tx() as c:
+        c.execute("INSERT INTO change_sets(id,summary,created_at) VALUES ('chg_split','',?)", (utcnow(),))
+
+    def learned(text):
+        return a.memories.add(a.owner_id, ns, text, sources=[("event", anchor), ("event", other)], change_set_id="chg_split")
+
+    unsupported = learned("用户周三去摄影展。")
+    supported = learned("用户要去看画。")
+    edited = learned("用户周三去摄影展。")
+    a.memories.update(a.owner_id, edited, {"content": "用户周五去摄影展。"})
+    locked = learned("用户周三去摄影展。")
+    a.memories.set_locked(a.owner_id, locked, True)
+    result = a.talk.withdraw(sid, [anchor])
+    assert result == {"deleted_events": 1, "trashed_memories": 1, "preserved_memories": 3}
+    with pytest.raises(NotFound):
+        a.memories.get(a.owner_id, unsupported)
+    for mid in (supported, edited, locked):
+        assert a.memories.get(a.owner_id, mid)["sources"] == [{"source_kind": "event", "source_id": other}]

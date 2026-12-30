@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import utcnow
 from anima.core.errors import NotFound, PermissionDenied, PolicyViolation
-from anima.core.services import aloud
+from anima.core.services import aloud, corrections
 from anima.core.services.chat_scope import personal_memories, private_chat_text
 from anima.core.services.continuity import optional
 from anima.core.services.events import EventIn
@@ -474,7 +474,9 @@ class AstrBotLinks:
             person = actor["principal_id"]
             following: dict[str, Any] = {}
             asked = asks(body.message)
-            hint = self.a.relationships.for_turn(person, soul, body.message, blocked=private_chat_text)
+            old = corrections.superseded(self.a.db, soul, corrections.pending(self.a.db, soul)) if person == self.a.owner_id else None
+            hint = self.a.relationships.for_turn(person, soul, body.message,
+                                                 blocked=lambda text: private_chat_text(text) or bool(old and old(text)))
             name = None if hint.neutral_address else self.a.people.address(person, soul, "dm")
             lines = [
                 f"私聊称呼：{name}"

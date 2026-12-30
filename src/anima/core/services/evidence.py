@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from anima.core.services.chat_scope import private_chat_text
+from anima.core.services.corrections import DAY
 
 if TYPE_CHECKING:
     from anima.core.db import Database
@@ -69,7 +70,7 @@ def unsupported(level: str, reply: str, known: str) -> bool:
     pieces = [p.strip() for p in _CLAUSE.split(reply) if p.strip()]
     if level in ("none", "vague"):
         return not pieces or any(not neutral(p) for p in pieces)
-    if level == "faint" and not _UNSURE.search(reply):
+    if level == "faint" and not (_UNSURE.search(reply) or reply.startswith("我记得,") and not re.search(r"当然|确定|肯定|一定", reply)):
         return True
     sources = [s for s in re.split(r"[\n。;；!?]", known) if s.strip()]
     for piece in pieces:
@@ -137,6 +138,13 @@ def _statement(text: str) -> bool:
                 and not re.search(r"[?？]|吗[。！!]*$|是不是|假如|假设|想象|举例|如果|听说|你猜|你说过|有没有", text))
 
 
+def supports_memory(content: str, lines: list[str]) -> bool:
+    from anima.core.services.remembering import invents
+
+    known = "\n".join(line for line in lines if _statement(line))
+    return bool(known) and not invents("clear", content, known)
+
+
 def collect(db: Database, owner: str, rec: dict, history: list[dict], question) -> Evidence:
     """Only complete, transmitted text. No persona, demo lines, previous guesses or question premises."""
     from anima.core.services.remembering import _day
@@ -153,11 +161,17 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
         if _statement(hit["content"]):
             evidence.facts.append(hit["content"] + _day(hit))
             evidence.versions.append((hit["id"], hit["revision"]))
+            if hit.get("correction_event"):
+                evidence.events.add(hit["correction_event"])
+
+    current_days = set(DAY.findall(evidence.known))
 
     def consider(role: str, text: str, event: str = "") -> None:
         if role != "user" and not (question.yours and role == "assistant"):
             return
         if not _statement(text) or not (question.me or question.open or question.touches(text)):
+            return
+        if current_days and set(DAY.findall(text)) - current_days:
             return
         if event:
             evidence.events.add(event)
@@ -188,6 +202,11 @@ def fallback(level: str, question: str, known: str) -> tuple[str, str]:
         return "你说的是哪件事呀？", "clarify"
     if level == "known":
         return "认得呀。", "fallback"
+    if level == "clear" and re.search(r"周几|星期几|哪天", question):
+        days = set(DAY.findall(known))
+        if len(days) == 1 and not re.search(r"可能|不去|取消|没说|未定|没有|待定|不确定", known):
+            prefix = "原定" if "原定" in known else "我记得是"
+            return f"{prefix}{days.pop()}。", "partial"
     if level in ("clear", "faint") and re.search(r"(?:我们|咱们|我和你|你和我)(?:只)?见过一面", known):
         if re.search(r"哪[里儿]|地点|哪家|在哪", question):
             return "只记得我们见过一面，在哪儿我想不起来了。", "partial"

@@ -15,7 +15,7 @@ PREFIX = "continuity.handoff."
 @dataclass(frozen=True)
 class Grant:
     soul: str
-    token: str   # Internal token ID only, never the credential.
+    token: str  # Internal token ID only, never the credential.
     account: str
     permission: str
     mode: str
@@ -56,7 +56,9 @@ class Grants:
             " JOIN external_identities e ON e.id IN (SELECT value FROM json_each(l.account_ids))"
             " JOIN principals u ON u.id=e.principal_id AND u.kind='user' AND u.archived_at IS NULL"
             " WHERE p.id=? AND l.token_id=? AND l.platform='qq' AND e.platform='qq' AND e.confirmed=1"
-            " AND e.principal_id=? LIMIT 2", (soul, token, self.owner))
+            " AND e.principal_id=? LIMIT 2",
+            (soul, token, self.owner),
+        )
         if len(rows) != 1:
             return None
         row = rows[0]
@@ -65,9 +67,12 @@ class Grants:
     def describe(self, soul: str, token: str) -> dict:
         current = self._read(soul)
         possible = self._candidate(soul, token, current["revision"])
-        return {"can_handoff": bool(possible), "handoff": bool(possible and asdict(possible) == current),
-                "handoff_revision": current["revision"],
-                "handoff_directions": DIRECTIONS[possible.mode] if possible else []}
+        return {
+            "can_handoff": bool(possible),
+            "handoff": bool(possible and asdict(possible) == current),
+            "handoff_revision": current["revision"],
+            "handoff_directions": DIRECTIONS[possible.mode] if possible else [],
+        }
 
     def active(self, soul: str) -> Grant | None:
         current = self._read(soul)
@@ -77,8 +82,11 @@ class Grants:
     def change(self, token: str, enabled: bool, expected: int) -> str | None:
         """All links for a companion share an epoch. Two stale tabs cannot silently switch destinations."""
         with self.db.tx() as c:
-            row = c.execute("SELECT t.principal_id FROM app_tokens t JOIN astrbot_links l ON l.token_id=t.id"
-                            " WHERE t.id=? AND t.revoked_at IS NULL", (token,)).fetchone()
+            row = c.execute(
+                "SELECT t.principal_id FROM app_tokens t JOIN astrbot_links l ON l.token_id=t.id"
+                " WHERE t.id=? AND t.revoked_at IS NULL",
+                (token,),
+            ).fetchone()
             if not row:
                 raise PermissionDenied("连接不可用，请重新检查授权。")
             soul = row[0]
@@ -93,7 +101,9 @@ class Grants:
             if enabled and current == {**asdict(target), "revision": expected}:
                 return None
             value = asdict(target) if enabled else {"revision": expected + 1}
-            c.execute("INSERT INTO settings(key,value_json,updated_at) VALUES (?,?,?) ON CONFLICT(key)"
-                      " DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
-                      (PREFIX + soul, json.dumps(value), utcnow()))
+            c.execute(
+                "INSERT INTO settings(key,value_json,updated_at) VALUES (?,?,?) ON CONFLICT(key)"
+                " DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+                (PREFIX + soul, json.dumps(value), utcnow()),
+            )
             return soul

@@ -24,7 +24,9 @@ _MOVE = re.compile(
 )
 _DENY = re.compile(r"(?:不对[，, ]*)?我(?:从来)?没(?:有)?说过(?:我)?(?:想|要|会|打算)?去(?:的)?[。！!]*")
 KIND = "conversation_correction"
-_STATED = re.compile(r"我(?:约好|打算|准备|计划|决定|想|要)?(?:周|星期|礼拜)[一二三四五六日天](?:要|会|准备|打算)?去([一-鿿a-zA-Z0-9]{0,26})[。！!]?")
+_STATED = re.compile(
+    r"我(?:约好|打算|准备|计划|决定|想|要)?(?:周|星期|礼拜)[一二三四五六日天](?:要|会|准备|打算)?去([一-鿿a-zA-Z0-9]{0,26})[。！!]?"
+)
 _DATE_QUERY = re.compile(r"周几|星期几|哪天|时间|日期|几号")
 
 
@@ -38,8 +40,12 @@ def _weekdays(text: str) -> set[str]:
 
 def _stated(text: str) -> str | None:
     match = _STATED.fullmatch(text)
-    if (not match or len(DAY.findall(text)) != 1 or restricted(text)
-            or re.search(r"还要|然后|或者|还是|和|以及|顺便|同时|再去|别|吗|没|不|可能|如果|比如|假如|每周|提醒", text)):
+    if (
+        not match
+        or len(DAY.findall(text)) != 1
+        or restricted(text)
+        or re.search(r"还要|然后|或者|还是|和|以及|顺便|同时|再去|别|吗|没|不|可能|如果|比如|假如|每周|提醒", text)
+    ):
         return None
     return text.replace("我", "用户", 1)
 
@@ -90,7 +96,11 @@ def proposed(a: Anima, soul: str, text: str) -> Change | None:
     if not rows or rows[-1]["role"] != "assistant" or not rows[-1].get("receipt"):
         return None
     previous = rows[-1]
-    if not timedelta(0) <= datetime.now(timezone.utc) - datetime.fromisoformat(previous["occurred_at"]) <= timedelta(minutes=15):
+    if (
+        not timedelta(0)
+        <= datetime.now(timezone.utc) - datetime.fromisoformat(previous["occurred_at"])
+        <= timedelta(minutes=15)
+    ):
         return None
     refs = [m for m in previous["receipt"]["memories"] if DAY.search(m["content"])]
     prior = rows[0] if len(rows) == 2 and rows[0]["role"] == "user" and rows[0]["turn"] == previous["turn"] else None
@@ -100,10 +110,11 @@ def proposed(a: Anima, soul: str, text: str) -> Change | None:
         ref = refs[0]
         original = ref["content"]
         if not a.db.query_one(
-                "SELECT 1 FROM memories m JOIN characters ch ON ch.character_namespace_id=m.namespace_id"
-                " WHERE m.id=? AND ch.id=? AND m.revision=? AND m.temporal!='expired' AND m.deleted_at IS NULL"
-                " AND m.realm='reality' AND m.epistemic IN ('user_confirmed','user_stated')",
-                (ref["id"], soul, ref["revision"])):
+            "SELECT 1 FROM memories m JOIN characters ch ON ch.character_namespace_id=m.namespace_id"
+            " WHERE m.id=? AND ch.id=? AND m.revision=? AND m.temporal!='expired' AND m.deleted_at IS NULL"
+            " AND m.realm='reality' AND m.epistemic IN ('user_confirmed','user_stated')",
+            (ref["id"], soul, ref["revision"]),
+        ):
             return None
         if not said and not _weekdays(original).intersection(_weekdays(previous["content"])):
             return None
@@ -115,9 +126,13 @@ def proposed(a: Anima, soul: str, text: str) -> Change | None:
         mid, revision = None, 0
     else:
         return None
-    if (restricted(original) or len(DAY.findall(original)) != 1 or _weekdays(previous["content"]) - _weekdays(original)
-            or not re.search(r"要|去|准备|计划|约好|安排|打算|出发|参加", original)
-            or re.search(r"不去|没去|没说|取消|改到|原定|每周|提醒|朋友|同事|他去|她去|同学|可能|也许|假如|如果", original)):
+    if (
+        restricted(original)
+        or len(DAY.findall(original)) != 1
+        or _weekdays(previous["content"]) - _weekdays(original)
+        or not re.search(r"要|去|准备|计划|约好|安排|打算|出发|参加", original)
+        or re.search(r"不去|没去|没说|取消|改到|原定|每周|提醒|朋友|同事|他去|她去|同学|可能|也许|假如|如果", original)
+    ):
         return None
     if move and (old := move["old"] or move["denied"]) and _weekdays(old) != _weekdays(original):
         return None
@@ -134,30 +149,40 @@ def record(a: Anima, change: Change, event: str) -> dict | None:
             "SELECT ch.character_namespace_id AS namespace_id,e.content,'fact' AS kind,'planned' AS temporal,0.5 AS importance"
             " FROM characters ch JOIN raw_events e ON e.session_id=(SELECT session_id FROM raw_events WHERE id=?)"
             " WHERE e.id=? AND e.role='user' AND e.sender_principal_id=? AND ch.id=?",
-            (event, change.original_event, a.owner_id, change.soul))
+            (event, change.original_event, a.owner_id, change.soul),
+        )
     else:
         target = a.db.query_one(
             "SELECT m.* FROM memories m JOIN characters ch ON ch.character_namespace_id=m.namespace_id"
             " WHERE m.id=? AND ch.id=? AND m.revision=? AND m.temporal!='expired' AND m.deleted_at IS NULL"
             " AND m.realm='reality' AND m.epistemic IN ('user_confirmed','user_stated')",
-            (change.mid, change.soul, change.revision))
+            (change.mid, change.soul, change.revision),
+        )
     if not target or not a.permissions.can(change.soul, target["namespace_id"], "read"):
         return None
     previous = a.db.query_one(
         "SELECT id FROM raw_events WHERE session_id=(SELECT session_id FROM raw_events WHERE id=?)"
         " AND rowid<(SELECT rowid FROM raw_events WHERE id=?) AND role IN ('user','assistant')"
-        " ORDER BY rowid DESC LIMIT 1", (event, event))
+        " ORDER BY rowid DESC LIMIT 1",
+        (event, event),
+    )
     if not previous or previous[0] != change.previous:
         return None
     cid = a.dreaming.propose_correction(change, dict(target), event)
     if not cid:
         return None
     with a.db.tx() as c:
-        c.execute("UPDATE care_notes SET state='dismissed' WHERE soul_id=? AND state='waiting' AND (source_id=? OR source_id IN"
-                  " (SELECT source_id FROM memory_sources WHERE memory_id=? AND source_kind='event'))",
-                  (change.soul, change.original_event, change.mid))
-    return {"candidate_id": cid, "memory_id": change.mid, "disputed": change.disputed,
-            "affected_reminders": related_reminders(a, target["namespace_id"], target["content"])}
+        c.execute(
+            "UPDATE care_notes SET state='dismissed' WHERE soul_id=? AND state='waiting' AND (source_id=? OR source_id IN"
+            " (SELECT source_id FROM memory_sources WHERE memory_id=? AND source_kind='event'))",
+            (change.soul, change.original_event, change.mid),
+        )
+    return {
+        "candidate_id": cid,
+        "memory_id": change.mid,
+        "disputed": change.disputed,
+        "affected_reminders": related_reminders(a, target["namespace_id"], target["content"]),
+    }
 
 
 def pending(db: Database, soul: str) -> dict[str, dict]:
@@ -179,7 +204,9 @@ def pending(db: Database, soul: str) -> dict[str, dict]:
         " AND s.external_session_id='pg:'||ch.id||':dm'"
         " WHERE c.status='pending' AND c.character_id=?"
         " AND ((m.deleted_at IS NULL AND m.temporal!='expired') OR (c.conflict_memory_id IS NULL AND first.id IS NOT NULL))"
-        " ORDER BY c.rowid", (KIND, soul))
+        " ORDER BY c.rowid",
+        (KIND, soul),
+    )
     entries = {}
     for r in rows:
         stats = json.loads(r["stats_json"])
@@ -202,7 +229,9 @@ def recent(updates: dict[str, dict], query: str) -> tuple[str, tuple[str, str]] 
         topic = _STATED.fullmatch(change["original"])[1]
         if topic and topic not in query:
             continue
-        if not topic and not re.fullmatch(r"(?:那|所以|我|现在|原定|原来|本来|到底|是|周几|星期几|哪天|去|呢|啊|[?？。 ])+", query):
+        if not topic and not re.fullmatch(
+            r"(?:那|所以|我|现在|原定|原来|本来|到底|是|周几|星期几|哪天|去|呢|啊|[?？。 ])+", query
+        ):
             continue
         text = "原定" + original if ORIGINAL.search(query) else change["content"]
         matches.append((text, (change["original_event"], change["event"])))
@@ -216,6 +245,7 @@ def _plain(text: str) -> str:
 @dataclass(frozen=True)
 class Superseded:
     """Withhold the exact old assertion, including copies in the transcript and relationship tips."""
+
     old: tuple[str, ...]
 
     def __call__(self, text: str) -> bool:
@@ -232,7 +262,9 @@ def superseded(db: Database, soul: str, updates: dict[str, dict]) -> Superseded:
         "SELECT coalesce(m.content,e.content) FROM memory_candidates c JOIN change_sets x ON x.id=c.change_set_id"
         " LEFT JOIN memories m ON m.id=c.conflict_memory_id AND m.temporal='expired'"
         " LEFT JOIN raw_events e ON e.id=json_extract(c.source_event_ids_json,'$[1]')"
-        " WHERE c.character_id=? AND c.status='accepted' AND x.kind=? AND (m.id IS NOT NULL OR e.id IS NOT NULL)", (soul, KIND))
+        " WHERE c.character_id=? AND c.status='accepted' AND x.kind=? AND (m.id IS NOT NULL OR e.id IS NOT NULL)",
+        (soul, KIND),
+    )
     texts.extend(row[0] for row in rows)
     return Superseded(tuple(key for text in texts if len(key := _plain(text)) >= 3))
 
@@ -246,25 +278,38 @@ def _old_day(db: Database, hit: dict, owner: str) -> str | None:
         "SELECT e.content FROM memory_candidates c JOIN change_sets x ON x.id=c.change_set_id AND x.kind=?"
         " JOIN raw_events e ON e.id=json_extract(c.source_event_ids_json,'$[1]') AND e.sender_principal_id=?"
         " WHERE c.status='accepted' AND c.resolved_memory_id=? AND c.namespace_id=?",
-        (KIND, owner, hit["id"], hit["namespace_id"]))
+        (KIND, owner, hit["id"], hit["namespace_id"]),
+    )
     if stated and (original := _stated(stated[0])) and DAY.sub("", original) == current_topic:
         return DAY.search(original)[0]
     if hit.get("supersedes_id"):
         prior = db.query_one(
             "SELECT content FROM memories WHERE id=? AND namespace_id=? AND deleted_at IS NULL AND temporal='expired'"
-            " AND realm='reality' AND epistemic IN ('user_stated','user_confirmed')", (hit["supersedes_id"], hit["namespace_id"]))
-        if (prior and len(DAY.findall(prior[0])) == 1 and DAY.sub("", prior[0]) == current_topic
-                and not private_chat_text(prior[0])):
+            " AND realm='reality' AND epistemic IN ('user_stated','user_confirmed')",
+            (hit["supersedes_id"], hit["namespace_id"]),
+        )
+        if (
+            prior
+            and len(DAY.findall(prior[0])) == 1
+            and DAY.sub("", prior[0]) == current_topic
+            and not private_chat_text(prior[0])
+        ):
             return DAY.search(prior[0])[0]
-    for row in db.query("SELECT snapshot_json FROM memory_versions WHERE memory_id=? AND version<?"
-                        " AND author_kind='principal' AND author_id=? ORDER BY version LIMIT 20",
-                        (hit["id"], hit["current_version"], owner)):
+    for row in db.query(
+        "SELECT snapshot_json FROM memory_versions WHERE memory_id=? AND version<?"
+        " AND author_kind='principal' AND author_id=? ORDER BY version LIMIT 20",
+        (hit["id"], hit["current_version"], owner),
+    ):
         snapshot = json.loads(row[0])
         content = snapshot.get("content", "")
-        if (snapshot.get("namespace_id") == hit["namespace_id"] and snapshot.get("realm") == "reality"
-                and snapshot.get("epistemic") in ("user_stated", "user_confirmed")
-                and len(DAY.findall(content)) == 1 and DAY.sub("", content) == current_topic
-                and not private_chat_text(content)):
+        if (
+            snapshot.get("namespace_id") == hit["namespace_id"]
+            and snapshot.get("realm") == "reality"
+            and snapshot.get("epistemic") in ("user_stated", "user_confirmed")
+            and len(DAY.findall(content)) == 1
+            and DAY.sub("", content) == current_topic
+            and not private_chat_text(content)
+        ):
             return DAY.search(content)[0]
     return None
 
@@ -292,8 +337,11 @@ def for_chat(db: Database, updates: dict[str, dict], owner: str, query: str, hit
 
 def paused(db: Database, soul: str, source: str) -> bool:
     """Recheck before writing a note, including a model reply that was already in flight."""
-    mids = db.query("SELECT m.id,m.deleted_at,m.temporal,m.current_version FROM memory_sources s"
-                    " JOIN memories m ON m.id=s.memory_id WHERE s.source_kind='event' AND s.source_id=?", (source,))
+    mids = db.query(
+        "SELECT m.id,m.deleted_at,m.temporal,m.current_version FROM memory_sources s"
+        " JOIN memories m ON m.id=s.memory_id WHERE s.source_kind='event' AND s.source_id=?",
+        (source,),
+    )
     changes = pending(db, soul)
     if any(row[0] in changes or row[1] or row[2] == "expired" or row[3] > 1 for row in mids):
         return True

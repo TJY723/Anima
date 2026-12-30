@@ -31,7 +31,9 @@ async def wire(core, folder: Path, stage: str) -> None:
     with core.open(folder / ("wire-" + stage), secret_store=MemorySecretStore()) as a:
         soul = a.characters.create("潮汐")
         account = a.people.link(a.owner_id, "qq", "001234")["id"]
-        link = AstrBotLinks(a).create(Grant(soul_id=soul, account_ids=[account], adapter_id="offline", mode="both"), pair=True)
+        link = AstrBotLinks(a).create(
+            Grant(soul_id=soul, account_ids=[account], adapter_id="offline", mode="both"), pair=True
+        )
         app = create_app(a, background_worker=False)
         target = bridge.Endpoint.parse("anima1 http://localhost:8730 " + link["token"])
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
@@ -48,20 +50,24 @@ async def wire(core, folder: Path, stage: str) -> None:
                 await channel.capture(me, "给海报想三个配色", "1. 湖蓝\n2. 米白\n3. 暗红", "e-1", "conversation")
             assert a.db.query_one("SELECT count(*) FROM raw_events")[0] == 2
             if stage == "upgrade":
-                item, = a.continuity.items(soul)
+                (item,) = a.continuity.items(soul)
                 assert a.continuity.items(soul, item["item_id"])["options"][1]["label"] == "米白"
 
 
 def exercise(version: int, stage: str) -> None:
     """In a fresh interpreter, assert that no installed working copy won import resolution."""
     folder = Path.cwd().resolve()
-    if (folder.parent != Path(tempfile.gettempdir()).resolve() or not folder.name.startswith("anima-compat-")
-            or version not in BASES or stage not in ("seed", "upgrade", "rollback", "reopen")):
+    if (
+        folder.parent != Path(tempfile.gettempdir()).resolve()
+        or not folder.name.startswith("anima-compat-")
+        or version not in BASES
+        or stage not in ("seed", "upgrade", "rollback", "reopen")
+    ):
         raise ValueError("A compatibility run needs a dedicated scratch directory")
     source = (folder if stage in ("seed", "rollback") else ROOT) / "src"
     data = folder / "demo"
     if stage == "rollback" and version == 34:
-        data, = (data / "recovery").glob("*/before")
+        (data,) = (data / "recovery").glob("*/before")
     if not data.resolve().is_relative_to(folder):
         raise ValueError("Unexpected data path")
     sys.path.insert(0, str(source))
@@ -89,11 +95,11 @@ def exercise(version: int, stage: str) -> None:
         expected = 43 if stage in ("upgrade", "reopen") else version
         assert a.db.query_one("SELECT max(version) FROM schema_migrations")[0] == expected
         assert a.db.query_one("PRAGMA integrity_check")[0] == "ok" and not a.db.query("PRAGMA foreign_key_check")
-        link, = bridge.list_active()
+        (link,) = bridge.list_active()
         if stage == "upgrade":
             assert link["can_handoff"] and not link["handoff"] and link["handoff_revision"] == 0
             if version == 43:
-                sign, = a.manner.of(soul).signs
+                (sign,) = a.manner.of(soul).signs
                 assert sign.match == "direct" and not sign.until_exit
             a.continuity.configure(token_id, True, 0)
             mode = Manner(signs=[{**CUE, "match": "exact", "until_exit": True}])
@@ -114,13 +120,22 @@ def verify() -> None:
         with tempfile.TemporaryDirectory(prefix="anima-compat-") as tmp:
             folder = Path(tmp)
             archive = subprocess.check_output(
-                ["git", "archive", "--format=zip", revision, "src/anima", "adapters/astrbot/astrbot_plugin_anima/bridge.py"],
-                cwd=ROOT)
+                [
+                    "git",
+                    "archive",
+                    "--format=zip",
+                    revision,
+                    "src/anima",
+                    "adapters/astrbot/astrbot_plugin_anima/bridge.py",
+                ],
+                cwd=ROOT,
+            )
             with zipfile.ZipFile(io.BytesIO(archive)) as contents:
                 contents.extractall(folder)
             for stage in ("seed", "upgrade", "rollback", "reopen"):
-                subprocess.run([sys.executable, "-I", "-B", __file__, "--child", str(version), stage],
-                               check=True, cwd=folder)
+                subprocess.run(
+                    [sys.executable, "-I", "-B", __file__, "--child", str(version), stage], check=True, cwd=folder
+                )
                 print(f"{revision[:7]} schema {version} {stage} ok")
 
 

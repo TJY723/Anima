@@ -21,8 +21,13 @@ def simulate(a, request, answer, *following):
 
 def test_the_existing_plugin_pairs_and_hands_a_choice_back_to_the_stream(pair):  # noqa: F811
     a = pair
-    fresh = a.c.post(MANAGE + "?pair=true", json={"account_ids": [a.me], "adapter_id": "demo",
-                                                 "mode": "both", "soul_id": a.soul}).raise_for_status().json()
+    fresh = (
+        a.c.post(
+            MANAGE + "?pair=true", json={"account_ids": [a.me], "adapter_id": "demo", "mode": "both", "soul_id": a.soul}
+        )
+        .raise_for_status()
+        .json()
+    )
     path = MANAGE + "/" + fresh["id"]
 
     async def conversation():

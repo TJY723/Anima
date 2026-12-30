@@ -39,8 +39,10 @@ def test_edit_undo_and_historical_time_show_the_right_edition(trip):
     past = ask(a, "我原定周几去摄影展？", "原定周三。")
     assert "周三" in past["reply"] and "周三" in a.calls[-1][0]["content"]
     assert "周三" not in str(a.recall.recall(a.soul, "摄影展", mode="eco")["memories"])
-    reversed_ = a.c.post("/api/memories/edits", json={
-        "items": [{"id": a.mid, "revision": 2, "changes": {"content": "用户周三去摄影展"}}], "reason": "撤销"}).json()
+    reversed_ = a.c.post(
+        "/api/memories/edits",
+        json={"items": [{"id": a.mid, "revision": 2, "changes": {"content": "用户周三去摄影展"}}], "reason": "撤销"},
+    ).json()
     assert reversed_["items"][0]["revision"] == 3
     assert ask(a, "我现在周几去摄影展？", "是周三。")["reply"] == "是周三。"
     assert a.reminders.shown([a.before["id"]]) == [a.before]
@@ -77,8 +79,11 @@ def test_an_explicit_dispute_blocks_a_waiting_followup_and_does_not_edit_the_rem
     later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
     with a.db.tx() as c:
         c.execute("INSERT INTO memory_sources VALUES(?,?,?)", (a.mid, "event", line))
-        c.execute("INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
-                  " VALUES ('demo-note',?,'plans','plans:demo','摄影展','看展了吗？',?,'demo',?,?)", (a.soul, line, utcnow(), later))
+        c.execute(
+            "INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
+            " VALUES ('demo-note',?,'plans','plans:demo','摄影展','看展了吗？',?,'demo',?,?)",
+            (a.soul, line, utcnow(), later),
+        )
     ask(a, "你还记得我周几去摄影展吗？", "周三去摄影展。")
     result = ask(a, "我没说过要去", "先不这样记了。")
     assert result["correction"]["disputed"]
@@ -164,7 +169,7 @@ def test_new_plan_can_be_corrected_before_any_background_extraction(s):  # noqa:
     reviewed = changed["correction"]
     assert reviewed["memory_id"] is None and not reviewed["disputed"]
     assert not a.db.query("SELECT id FROM memories")
-    item, = a.dreaming.list_candidates()
+    (item,) = a.dreaming.list_candidates()
     assert set(item["source_event_ids"]) == {first["saved"]["mine"], changed["saved"]["mine"]}
     assert "周五" in ask(a, "我现在周几去摄影展？", "周三。")["reply"]
     assert "周三" in ask(a, "原定周几去摄影展？", "原定周三。")["reply"]
@@ -189,10 +194,19 @@ def test_withdrawing_either_side_of_an_instant_change_invalidates_the_proposal(s
     assert "周五" not in ask(a, "那我现在周几去？", "周五。")["reply"]
 
 
-@pytest.mark.parametrize("words", [
-    "同事周三去摄影展", "我周三去摄影展吗？", "假如我周三去摄影展", "我周三去摄影展，周四去医院",
-    "我周三去摄影展，别记录", "我每周三去摄影展", "我周三去摄影展和看电影", "我周三去摄影展，别转发",
-])
+@pytest.mark.parametrize(
+    "words",
+    [
+        "同事周三去摄影展",
+        "我周三去摄影展吗？",
+        "假如我周三去摄影展",
+        "我周三去摄影展，周四去医院",
+        "我周三去摄影展，别记录",
+        "我每周三去摄影展",
+        "我周三去摄影展和看电影",
+        "我周三去摄影展，别转发",
+    ],
+)
 def test_an_uncertain_private_or_ambiguous_plan_never_becomes_a_pending_change(s, words):  # noqa: F811
     ask(s, words, "我听见了。")
     assert "correction" not in ask(s, "改到周五", "你说哪件事？")
@@ -221,9 +235,11 @@ def test_a_change_cannot_claim_to_have_rescheduled_a_reminder_and_the_old_note_s
     later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
     with a.db.tx() as c:
         c.execute("INSERT INTO memory_sources VALUES(?,?,?)", (a.mid, "event", line))
-        c.execute("INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
-                  " VALUES ('demo-1',?,'plans','plans:1','摄影展','看展了吗？',?,'demo',?,?)",
-                  (a.soul, line, utcnow(), later))
+        c.execute(
+            "INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
+            " VALUES ('demo-1',?,'plans','plans:1','摄影展','看展了吗？',?,'demo',?,?)",
+            (a.soul, line, utcnow(), later),
+        )
     pieces = []
     result = ask(a, "改到周五", "没问题，已经把提醒也改到了周五。", live=Live(pieces.append))
     assert "已经" not in result["reply"] and "周五" in result["reply"] and not pieces
@@ -231,9 +247,11 @@ def test_a_change_cannot_claim_to_have_rescheduled_a_reminder_and_the_old_note_s
     assert a.talk.page(a.soul, "dm")["lines"][-1]["content"] == result["reply"]
     a.dreaming.reject_candidate(result["correction"]["candidate_id"])
     with a.db.tx() as c:
-        c.execute("INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
-                  " VALUES ('demo-2',?,'plans','plans:2','摄影展','看展了吗？',?,'demo',?,?)",
-                  (a.soul, line, utcnow(), later))
+        c.execute(
+            "INSERT INTO care_notes(id,soul_id,topic,cause,reason,text,source_id,model,written_at,until)"
+            " VALUES ('demo-2',?,'plans','plans:2','摄影展','看展了吗？',?,'demo',?,?)",
+            (a.soul, line, utcnow(), later),
+        )
     a.c.patch(a.url, json={"revision": 1, "changes": {"content": "用户周五去摄影展"}}).raise_for_status()
     assert not a.life.care.waiting(a.soul, a.life.here(a.soul))
 

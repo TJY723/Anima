@@ -87,7 +87,7 @@ def test_only_ordered_options_reach_qq_and_the_owner_can_clear_them(pair):
     assert "雨后橱窗" not in qq(a, "今天天气怎样").json()["context"]
     page = a.c.get(a.items)
     assert "no-store" in page.headers["cache-control"]
-    item, = page.json()
+    (item,) = page.json()
     assert item.keys() == SPEC["list"][0].keys() and item["source"] == "webui"
     path = a.items + "/" + item["item_id"]
     detail = a.c.get(path).json()
@@ -135,12 +135,19 @@ def test_refresh_shows_only_the_part_used_by_that_answer_while_authorized(pair, 
     assert a.c.get(path).json()["selected"] == 2
     lines = a.c.get(page).raise_for_status().json()["lines"]
     assert [row.get("continuity") for row in lines] == [
-        None, result["continuity"], None, later["continuity"], None, browse["continuity"]]
+        None,
+        result["continuity"],
+        None,
+        later["continuity"],
+        None,
+        browse["continuity"],
+    ]
     assert "低机位" not in str(lines) and "俯拍" not in str(lines)
     detail = a.c.get(earlier).raise_for_status().json()
     assert {**detail, "item_id": "demo-qq-item"} == SPEC["answer_detail"]
     assert a.c.get(path, params={"answer_id": later["saved"]["answer"]}).json()["options"] == [
-        {"position": 2, "label": "俯拍"}]
+        {"position": 2, "label": "俯拍"}
+    ]
     question = a.c.get(path, params={"answer_id": browse["saved"]["answer"]}).json()
     assert question["selected"] is None and question["options"] == [{"position": 1, "label": "平视"}]
     assert a.c.get(path + "?answer_id=").status_code == 404
@@ -171,7 +178,7 @@ def test_unavailable_receipt_cache_does_not_hide_saved_conversation(pair, monkey
     result = web(a, SPEC["resume_request"]["message"], "好，试试。")
     monkeypatch.setattr(a.continuity, "receipts", lambda *_: 1 / 0)
     page = a.c.get(f"/api/souls/{a.soul}/conversation?limit=1").raise_for_status().json()
-    line, = page["lines"]
+    (line,) = page["lines"]
     assert line["content"] == result["reply"] and "continuity" not in line
 
 
@@ -225,11 +232,17 @@ def test_default_deny_unknown_ambiguous_pending_and_delegated_settings(pair):
         assert not first["can_handoff"] and first["handoff_directions"] == []
         denied = a.c.patch(a.path, json=SPEC["enable"])
         assert {"status": denied.status_code, "error": denied.json()["error"]} == SPEC["forbidden"]
-    pending = a.c.post(MANAGE + "?pair=true", json={"soul_id": a.soul, "account_ids": [a.me],
-                                                    "mode": "both", "adapter_id": "test_adapter"}).json()
+    pending = a.c.post(
+        MANAGE + "?pair=true",
+        json={"soul_id": a.soul, "account_ids": [a.me], "mode": "both", "adapter_id": "test_adapter"},
+    ).json()
     assert a.c.patch(MANAGE + "/" + pending["id"], json=SPEC["enable"]).status_code == 403
     granted(a)
-    for path, method, body in [(a.path, "PATCH", SPEC["enable"]), (a.items, "GET", None), (a.items + "/x", "DELETE", None)]:
+    for path, method, body in [
+        (a.path, "PATCH", SPEC["enable"]),
+        (a.items, "GET", None),
+        (a.items + "/x", "DELETE", None),
+    ]:
         result = a.c.request(method, path, headers=auth(a.token), json=body)
         assert result.status_code in (401, 403)
     assert all(not x["handoff"] for x in a.c.get(MANAGE).json())
@@ -257,8 +270,13 @@ def test_switching_targets_revokes_the_previous_one_in_both_directions(pair):
 
 def test_no_handoff_to_another_soul_group_friend_mcp_or_preview(pair):
     a = pair
-    body = {"soul_id": a.soul, "adapter_id": "test_adapter", "account_ids": [a.me, a.friend],
-            "mode": "both", "group_ids": ["55501"]}
+    body = {
+        "soul_id": a.soul,
+        "adapter_id": "test_adapter",
+        "account_ids": [a.me, a.friend],
+        "mode": "both",
+        "group_ids": ["55501"],
+    }
     link = a.c.post(MANAGE, json=body).json()
     a.token, a.path = link["token"], MANAGE + "/" + link["id"]
     enable(a)
@@ -281,8 +299,13 @@ def test_no_handoff_to_another_soul_group_friend_mcp_or_preview(pair):
     who = {"principal_id": a.soul, "name": "潮汐", "platform": "test"}
     assert "雨后橱窗" not in str(McpDispatcher(a)._call_tool(who, "recall_memory", {"query": "就第二个，继续"}))
     assert qq(a, "给三个配色", msg_id="own", reply=COLORS).status_code == 201
-    for params in ({"commit_turn": False}, {"commit_turn": False, "scene": "剧场"}, {"audience": "group"},
-                   {"audience": "public"}, {"sender_platform": "qq", "sender_external_id": "055567", "commit_turn": False}):
+    for params in (
+        {"commit_turn": False},
+        {"commit_turn": False, "scene": "剧场"},
+        {"audience": "group"},
+        {"audience": "public"},
+        {"sender_platform": "qq", "sender_external_id": "055567", "commit_turn": False},
+    ):
         result = web(a, "接着 QQ 的配色，选第三个", "好。", **params)
         assert "continuity" not in result and "暗红" not in a.calls[-1][0]["content"]
     assert "暗红" not in a.what_is_sent(a.soul, "接着 QQ 的配色，选第三个")["text"]
@@ -365,7 +388,7 @@ def test_asking_about_an_option_does_not_choose_it_or_overwrite_a_decision(pair)
     granted(a)
     enable(a)
     web(a)
-    item, = a.c.get(a.items).json()
+    (item,) = a.c.get(a.items).json()
     url = a.items + "/" + item["item_id"]
     assert "雨后橱窗" in qq(a, "第二个怎么样？").json()["context"]
     assert a.c.get(url).json()["selected"] is None
@@ -393,7 +416,7 @@ def test_local_choice_can_travel_only_after_commit_and_can_be_withdrawn(pair):
     enable(a)
     web(a)
     history = [{"role": "user", "content": "给三个选题"}, {"role": "assistant", "content": SPEC["proposal"]}]
-    item, = a.c.get(a.items).json()
+    (item,) = a.c.get(a.items).json()
     url = a.items + "/" + item["item_id"]
     web(a, "选第二个", "嗯。", commit_turn=False, history=history)
     assert a.c.get(url).json()["selected"] is None
@@ -450,10 +473,19 @@ def test_excluded_original_response_cannot_become_eligible_by_cleaning(pair):
     assert not a.c.get(a.items).json()
 
 
-@pytest.mark.parametrize("request_text", [
-    "这是小林发来的聊天记录，帮我挑一个", "同事给的两个私人方案", "给我三组项目内部数据", "给我一个诊断报告",
-    "全是刚才他发给我的内容，挑两个", "给我三个备选，不要带到另一端", "这是三段源代码", "给我几个工具调用结果",
-])
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "这是小林发来的聊天记录，帮我挑一个",
+        "同事给的两个私人方案",
+        "给我三组项目内部数据",
+        "给我一个诊断报告",
+        "全是刚才他发给我的内容，挑两个",
+        "给我三个备选，不要带到另一端",
+        "这是三段源代码",
+        "给我几个工具调用结果",
+    ],
+)
 def test_sensitive_or_borrowed_material_never_becomes_a_proposal(request_text):
     assert proposal(request_text, SPEC["proposal"]) is None
 
@@ -463,12 +495,13 @@ def test_rewrite_duplicate_stop_and_failed_commit_do_not_leave_orphans(pair, mon
     granted(a)
     enable(a)
     first = web(a, turn="turn-001")
-    item, = a.c.get(a.items).json()
+    (item,) = a.c.get(a.items).json()
     same = a.simulate_soul_turn(a.soul, first["said"], turn=first["turn"], commit_turn=True)
     assert same["saved"] == first["saved"] and len(a.calls) == 1
     web(a, reply=None, turn="turn-001", again=True)
     assert a.c.get(a.items).json() == [item]
     with monkeypatch.context() as patch:
+
         def fail(*args, **kwargs):
             raise RuntimeError("synthetic save error")
 
@@ -545,17 +578,31 @@ def test_exclusions_capacity_and_no_additional_model_calls(pair):
     assert len(a.calls) == 9
 
 
-@pytest.mark.parametrize("tail", [
-    "1. 苹果\n3. 橘子", "1. 苹果\n2. 橘子\n2. 番茄", "1. 苹果\n2. " + "长" * 49,
-    "1. 苹果\n2. 橘子\n3. 梨\n4. 葡萄\n5. 桃\n6. 草莓\n7. 菠萝", "1. 苹果\n2. 橘子\n示例密钥",
-    "1. 苹果\n2. 橘子\n<image>", "1. 苹果\n2. 橘子\n\x60\x60\x60", "1.0.1\n2.1.0", "1. 30元\n2. 50元",
-    "1月1日\n2月2日", "1. 2026-12-31\n2. 2027-01-01", "1. 苹果\n2. 橘子\n~~~",
-])
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "1. 苹果\n3. 橘子",
+        "1. 苹果\n2. 橘子\n2. 番茄",
+        "1. 苹果\n2. " + "长" * 49,
+        "1. 苹果\n2. 橘子\n3. 梨\n4. 葡萄\n5. 桃\n6. 草莓\n7. 菠萝",
+        "1. 苹果\n2. 橘子\n示例密钥",
+        "1. 苹果\n2. 橘子\n<image>",
+        "1. 苹果\n2. 橘子\n\x60\x60\x60",
+        "1.0.1\n2.1.0",
+        "1. 30元\n2. 50元",
+        "1月1日\n2月2日",
+        "1. 2026-12-31\n2. 2027-01-01",
+        "1. 苹果\n2. 橘子\n~~~",
+    ],
+)
 def test_never_split_or_copy_an_unsafe_list(tail):
     assert proposal("想三个选题", tail) is None
 
 
-@pytest.mark.parametrize("message", ["今天是第二个工作日", "我买了第二个杯子", "版本 2.0", "不要第二个", "选第二个并转账", "他说「选第二个」"])
+@pytest.mark.parametrize(
+    "message",
+    ["今天是第二个工作日", "我买了第二个杯子", "版本 2.0", "不要第二个", "选第二个并转账", "他说「选第二个」"],
+)
 def test_a_mention_never_looks_like_a_choice(message):
     assert follow(message) is None
 
@@ -586,7 +633,7 @@ def test_loss_of_a_source_during_streaming_never_publishes_its_answer(pair, monk
     granted(a)
     enable(a)
     qq(a, "给三个配色", reply=COLORS).raise_for_status()
-    link, = a.c.get(a.items).json()
+    (link,) = a.c.get(a.items).json()
     original = a.gateway.chat
 
     def changed(*args, **kwargs):
@@ -701,7 +748,7 @@ def test_legacy_schema_upgrade_and_pre_upgrade_copy_reopens(tmp_path, monkeypatc
         assert (root / path).read_bytes() == "附件样例".encode()
         assert not upgraded.db.query("SELECT 1 FROM settings WHERE key LIKE 'continuity.handoff.%'")
     if version < db._migrations()[-1][0]:
-        before, = (root / "recovery").glob("*/before")
+        (before,) = (root / "recovery").glob("*/before")
         with monkeypatch.context() as patch:
             patch.setattr(db, "_migrations", lambda: steps)
             with Anima.open(before, secret_store=MemorySecretStore()) as previous:

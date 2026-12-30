@@ -9,27 +9,45 @@ from anima.core.services.remembering import invents
 from test_remembering import s  # noqa: F401
 
 
-@pytest.mark.parametrize("message", ["今天在街上看到一只小狗", "小狗模式结束了", "他喊「小狗，过来」", "小狗是暗号吗？", "在干嘛"])
+@pytest.mark.parametrize(
+    "message", ["今天在街上看到一只小狗", "小狗模式结束了", "他喊「小狗，过来」", "小狗是暗号吗？", "在干嘛"]
+)
 def test_a_mention_cannot_leak_the_response_rule(message):
     manner = Manner(signs=[{"you": "小狗", "ta": "回应示例"}])
     assert "回应示例" in "".join(manner.lines("小狗，过来"))
     assert "回应示例" not in "".join(manner.lines(message))
 
 
-@pytest.mark.parametrize(("level", "known", "text"), [
-    ("none", "", "我记不清了，但你那天穿了白衬衫，坐在窗边"),
-    ("clear", "我们见过一面", "我们在青岛的咖啡馆见过一面。"),
-    ("faint", "可能见过一面", "当然，我们肯定见过三次。"),
-])
+@pytest.mark.parametrize(
+    ("level", "known", "text"),
+    [
+        ("none", "", "我记不清了，但你那天穿了白衬衫，坐在窗边"),
+        ("clear", "我们见过一面", "我们在青岛的咖啡馆见过一面。"),
+        ("faint", "可能见过一面", "当然，我们肯定见过三次。"),
+    ],
+)
 def test_a_disclaimer_or_a_partial_match_is_not_evidence(level, known, text):
     assert invents(level, text, known)
 
 
-@pytest.mark.parametrize("message", [
-    "小狗模式结束了", "他说「小狗，过来」", "“小狗模式结束了”是例句吗？", "我只是提到小狗", "别叫我小狗",
-    "不要再当小狗了", "小狗，难道是让你进入模式吗？", "这条规则写着小狗", "小狗，今天不要这样说了",
-    "他叫我小狗，过来", "小狗是我的暗号", "停止小狗模式", "小狗，过来只是个例子",
-])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "小狗模式结束了",
+        "他说「小狗，过来」",
+        "“小狗模式结束了”是例句吗？",
+        "我只是提到小狗",
+        "别叫我小狗",
+        "不要再当小狗了",
+        "小狗，难道是让你进入模式吗？",
+        "这条规则写着小狗",
+        "小狗，今天不要这样说了",
+        "他叫我小狗，过来",
+        "小狗是我的暗号",
+        "停止小狗模式",
+        "小狗，过来只是个例子",
+    ],
+)
 def test_direct_mode_rejects_observations_and_refusals(message):
     assert not any("示例应答" in line for line in sign_manner().lines(message))
 
@@ -38,7 +56,9 @@ def sign_manner(**fields):
     return Manner(signs=[{"you": "小狗", "ta": "示例应答", **fields}, {"you": "小猫", "ta": "另一条专属回应"}])
 
 
-@pytest.mark.parametrize("message", ["小狗，过来", "小狗", "小狗！", "现在进入小狗模式吧", "小狗，过来。「结束」只是个例子。"])
+@pytest.mark.parametrize(
+    "message", ["小狗，过来", "小狗", "小狗！", "现在进入小狗模式吧", "小狗，过来。「结束」只是个例子。"]
+)
 def test_direct_mode_hears_a_call_or_explicit_request(message):
     hint = "".join(sign_manner().lines(message))
     assert "示例应答" in hint and "另一条专属回应" not in hint
@@ -100,7 +120,9 @@ def test_default_is_one_turn_and_legacy_storage_does_not_gain_unknown_fields(s):
     assert "另一条专属回应" not in s.calls[-1][0]["content"]
 
 
-@pytest.mark.parametrize("phrase", ["小狗，先停一下。", "小狗，别闹了。", "小狗，正常说话", "小狗，今天先不玩了", "小狗，退出吧"])
+@pytest.mark.parametrize(
+    "phrase", ["小狗，先停一下。", "小狗，别闹了。", "小狗，正常说话", "小狗，今天先不玩了", "小狗，退出吧"]
+)
 def test_addressing_the_companion_to_stop_still_stops(phrase):
     for mode in ["direct", "contains"]:
         assert "示例应答" not in str(sign_manner(match=mode).lines(phrase))

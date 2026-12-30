@@ -31,8 +31,10 @@ WARMUP = 10
 
 
 def metrics(samples: list[float]) -> dict:
-    return {"p50": round(statistics.median(samples), 3),
-            "p95": round(sorted(samples)[math.ceil(.95 * len(samples)) - 1], 3)}
+    return {
+        "p50": round(statistics.median(samples), 3),
+        "p95": round(sorted(samples)[math.ceil(0.95 * len(samples)) - 1], 3),
+    }
 
 
 def trials(root: Path, size: int, enabled: bool) -> Iterator[dict[str, float]]:
@@ -43,8 +45,10 @@ def trials(root: Path, size: int, enabled: bool) -> Iterator[dict[str, float]]:
         prompts.append("\n".join(m["content"] for m in messages))
         if messages[-1]["content"] == WEB:
             return httpx.Response(200, json={"choices": [{"message": {"content": LIST}}]})
-        frames = [{"choices": [{"delta": {"content": REPLY}, "finish_reason": None}]},
-                  {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
+        frames = [
+            {"choices": [{"delta": {"content": REPLY}, "finish_reason": None}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ]
         body = "".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n"
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode())
 
@@ -65,7 +69,11 @@ def trials(root: Path, size: int, enabled: bool) -> Iterator[dict[str, float]]:
         tag = hmac.digest(key.encode(), b"qq\noffline\n001234", "sha256").hex()
         sender = {"adapter_id": "offline", "platform": "qq", "audience": "dm", "sender_tag": tag}
         a.simulate_soul_turn(soul, WEB, mode="eco", commit_turn=True)
-        bridge.capture(link["id"], key, CompletedTurn(**sender, message=QQ, reply=COLORS, message_id="seed", conversation_id="demo"))
+        bridge.capture(
+            link["id"],
+            key,
+            CompletedTurn(**sender, message=QQ, reply=COLORS, message_id="seed", conversation_id="demo"),
+        )
         inbound = Inquiry(**sender, message="接着网页的摄影展，选第二个")
         while True:
             before = len(prompts)
@@ -81,9 +89,13 @@ def trials(root: Path, size: int, enabled: bool) -> Iterator[dict[str, float]]:
             end = time.perf_counter()
             assert ("暗红" in prompts[-1]) == enabled and bool(turn.get("continuity")) == enabled
             assert turn["reply"] == REPLY and len(prompts) == before + 1
-            yield {"web_to_qq_ms": elapsed, "qq_to_web_ms": 1000 * (end - start),
-                   "web_first_text_ms": 1000 * ((timestamps[0] if timestamps else end) - start),
-                   "web_input_tokens_estimate": estimate_tokens(prompts[-1]), "qq_context_chars": len(context)}
+            yield {
+                "web_to_qq_ms": elapsed,
+                "qq_to_web_ms": 1000 * (end - start),
+                "web_first_text_ms": 1000 * ((timestamps[0] if timestamps else end) - start),
+                "web_input_tokens_estimate": estimate_tokens(prompts[-1]),
+                "qq_context_chars": len(context),
+            }
 
 
 def summary(rows: list[dict[str, float]]) -> dict:
@@ -108,9 +120,19 @@ def run(size: int, repeat: int) -> dict:
     keys = ("web_to_qq_ms", "qq_to_web_ms")
     delta = {k: round(on[k]["p95"] - off[k]["p95"], 3) for k in keys}
     paired = {k: metrics([after[k] - before[k] for before, after in zip(base, active, strict=True)]) for k in keys}
-    return {"python": platform.python_version(), "platform": platform.system(), "machine": platform.machine(),
-            "memories_per_arm": size, "measured_per_arm": repeat, "warmups_per_arm": WARMUP,
-            "network": "none (httpx.MockTransport)", "off": off, "on": on, "delta_p95_ms": delta, "paired_ms": paired}
+    return {
+        "python": platform.python_version(),
+        "platform": platform.system(),
+        "machine": platform.machine(),
+        "memories_per_arm": size,
+        "measured_per_arm": repeat,
+        "warmups_per_arm": WARMUP,
+        "network": "none (httpx.MockTransport)",
+        "off": off,
+        "on": on,
+        "delta_p95_ms": delta,
+        "paired_ms": paired,
+    }
 
 
 if __name__ == "__main__":

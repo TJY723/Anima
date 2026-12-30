@@ -16,15 +16,24 @@ if TYPE_CHECKING:
 
 IDLE = 15 * 60
 _QUOTES = {"“": "”", "‘": "’", "「": "」", "『": "』", "《": "》", '"': '"', "'": "'", "\x60": "\x60"}
-_STOP = re.compile(r"(?:^|[,。!、\s])(?:先|请|好了[, ]*|我们|今天|现在){0,3}(?:停(?:下|一下|止)?|退出|结束|暂停|别闹了|正常说话|说正事|不玩了|算了|恢复日常|回到日常|切回日常)(?:吧|啦|了)?(?:[。,! ]|$)"
-                   r"|(?:退出|结束|停止|暂停|关掉|关闭|取消|别再|不要再|不用再|切回|恢复)(?:.{0,12})(?:模式|扮演|称呼|叫|这样说|这样聊|正常|日常)"
-                   r"|(?:模式|扮演|称呼)(?:先|就此|到此)?(?:结束|关闭|停止|暂停|退出|取消|到此为止)|(?:别|不要|不用|不许)(?:再|继续)?(?:当|叫|喊|说|演|这样|开启|进入|用)")
-_WORK = re.compile(r"写代码|代码|程序报错|修复|排查|调试|写报告|改论文|工作任务|说正事|工作模式|认真点|严肃点|开会|接口设计|\b(?:bug|debug|sql|python)\b", re.I)
-_DISCUSS = re.compile(r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|怎么写|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)")
+_STOP = re.compile(
+    r"(?:^|[,。!、\s])(?:先|请|好了[, ]*|我们|今天|现在){0,3}(?:停(?:下|一下|止)?|退出|结束|暂停|别闹了|正常说话|说正事|不玩了|算了|恢复日常|回到日常|切回日常)(?:吧|啦|了)?(?:[。,! ]|$)"
+    r"|(?:退出|结束|停止|暂停|关掉|关闭|取消|别再|不要再|不用再|切回|恢复)(?:.{0,12})(?:模式|扮演|称呼|叫|这样说|这样聊|正常|日常)"
+    r"|(?:模式|扮演|称呼)(?:先|就此|到此)?(?:结束|关闭|停止|暂停|退出|取消|到此为止)|(?:别|不要|不用|不许)(?:再|继续)?(?:当|叫|喊|说|演|这样|开启|进入|用)"
+)
+_WORK = re.compile(
+    r"写代码|代码|程序报错|修复|排查|调试|写报告|改论文|工作任务|说正事|工作模式|认真点|严肃点|开会|接口设计|\b(?:bug|debug|sql|python)\b",
+    re.I,
+)
+_DISCUSS = re.compile(
+    r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|怎么写|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)"
+)
 _DENY = re.compile(r"别|不要|不用|不许|不再|不想|并非|不是|禁止|拒绝|不准|不当")
 _VOCATIVE = re.compile(r"^(?:喂|嘿|嗨|诶|哎|那个|亲爱的)?[ ,!~]*$")
 _CALL = re.compile(r"^(?:[啊呀哇呢啦哦噢嘛~]*[ ,。!?、~:…]|[啊呀哇呢啦哦噢嘛~]*$|过来|来一下|在吗|听我说|陪我|抱抱)")
-_ENTER = re.compile(r"^(?:请|你|就|现在|从现在起|从现在开始|今天|我想让你|你来|给我|切换到|先|我们|[ ,])*(?:当|做|扮演|变成|切换到|切到|开启|打开|进入|启动|用)(?:一下|我的|一个|一只)?\s*$")
+_ENTER = re.compile(
+    r"^(?:请|你|就|现在|从现在起|从现在开始|今天|我想让你|你来|给我|切换到|先|我们|[ ,])*(?:当|做|扮演|变成|切换到|切到|开启|打开|进入|启动|用)(?:一下|我的|一个|一只)?\s*$"
+)
 _TAIL = re.compile(r"^(?:的)?(?:模式|身份|语气|方式)?(?:跟我聊天|陪我|说话|回答|回应)?(?:吧|啦|哦|呀)?[ 。!,~]*$")
 
 
@@ -63,7 +72,9 @@ def match_sign(signs: list[Sign], message: str, *, serious: bool = False, active
             return sign
         if sign.match == "exact":
             continue
-        if _DISCUSS.search(before + after.split("。", 1)[0]) or re.search(r"^(?:模式)?(?:是什么|是指|是|不是|怎么|吗[?。]?$)", after):
+        if _DISCUSS.search(before + after.split("。", 1)[0]) or re.search(
+            r"^(?:模式)?(?:是什么|是指|是|不是|怎么|吗[?。]?$)", after
+        ):
             continue
         if _VOCATIVE.fullmatch(before) and _CALL.match(after) or _ENTER.fullmatch(before) and _TAIL.fullmatch(after):
             return sign
@@ -101,8 +112,9 @@ class Interactions:
             self._pending.pop(soul, None)
 
     def _valid(self, state: Session) -> bool:
-        return self.now() < state.until and all(self.db.query_one("SELECT 1 FROM raw_events WHERE id=?", (key,))
-                                               for key in set(state.first + state.latest))
+        return self.now() < state.until and all(
+            self.db.query_one("SELECT 1 FROM raw_events WHERE id=?", (key,)) for key in set(state.first + state.latest)
+        )
 
     def sweep(self) -> None:
         with self.db.tx():
@@ -121,8 +133,14 @@ class Interactions:
             sign = match_sign(signs, message, serious=serious, active=current.sign if current else None)
             if current and sign is None:
                 text = _outside(message)
-                if (len(message) <= 2048 and not serious and not _WORK.search(text) and not _STOP.search(text)
-                        and not _DENY.search(text) and (not text or _DISCUSS.search(text))):
+                if (
+                    len(message) <= 2048
+                    and not serious
+                    and not _WORK.search(text)
+                    and not _STOP.search(text)
+                    and not _DENY.search(text)
+                    and (not text or _DISCUSS.search(text))
+                ):
                     return Decision(None, current)  # No prompt and no change to the previous deadline.
                 self._live.pop(soul)
                 current = None

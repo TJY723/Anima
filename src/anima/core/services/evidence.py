@@ -188,7 +188,8 @@ def _names(question: str, facts: list[str]) -> set[str]:
             for match in _NAME.finditer(fact) if match[1] == pet[1]}
 
 
-def collect(db: Database, owner: str, rec: dict, history: list[dict], question) -> Evidence:
+def collect(db: Database, owner: str, rec: dict, history: list[dict], question, *,
+            history_ids: dict[tuple[str, str], str] | None = None) -> Evidence:
     """Only complete, transmitted text. No persona, demo lines, previous guesses or question premises."""
     from anima.core.services.remembering import _day
 
@@ -229,7 +230,9 @@ def collect(db: Database, owner: str, rec: dict, history: list[dict], question) 
         evidence.facts.append(("伙伴原话：" if role == "assistant" else "") + text)
 
     for row in history:
-        consider(row["role"], row["content"])
+        event_id = (history_ids or {}).get((row["role"], row["content"]), "")
+        if event_id or history_ids is None:
+            consider(row["role"], row["content"], event_id)
     sent = sections.get("history", {})
     for group in rec["history"]:
         if group["event_id"] not in sent.get("refs", ()):

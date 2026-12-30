@@ -391,6 +391,12 @@ class Anima:
         if commit_turn:
             self.talk.check_retry(soul_id, audience, turn, clean_msg)
         nearby, last = self.talk.before(soul_id, audience, len(history or []), turn)
+        # An unverified list in this tab can still veto guessing from another device. It supplies no
+        # prompt text, evidence or choices. The conversation itself uses only confirmed lines.
+        local_context = history
+        history_ids = None
+        if commit_turn and history:
+            history, history_ids = self.talk.confirmed_history(soul_id, audience, self.owner_id, turn, history)
         role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
         real_chat = (commit_turn and audience == "dm" and not scene and not pictures and manner is None
                      and sender_external_id is None and sender_platform is None and use_llm and role_used)
@@ -434,7 +440,7 @@ class Anima:
         evidence = Evidence()
         check_result = "unchecked"
         if level and (question := asks(clean_msg)):
-            evidence = collect(self.db, self.owner_id, rec, thread_sent, question)
+            evidence = collect(self.db, self.owner_id, rec, thread_sent, question, history_ids=history_ids)
             if evidence.ambiguous:
                 level = "vague"
             elif level == "none" and evidence.facts:
@@ -466,7 +472,7 @@ class Anima:
             to_owner = sender_external_id is None or self.people.resolve(sender_platform or "", sender_external_id) == self.owner_id
             prompt_context = compiled
             if grant and not level and not remind.hint and not drawing:
-                choice = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=history))
+                choice = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=local_context))
                 if choice:
                     # Do not send the snippet back in the diagnostic payload or record it in the egress log.
                     tokens = estimate_tokens(choice.text)
@@ -569,7 +575,7 @@ class Anima:
                     if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                         reply, check_result = fallback(level, clean_msg, "")
                     if generated_by == "llm" and choice and choice.item_id:
-                        latest = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=history))
+                        latest = optional(lambda: self.continuity.resolve(grant, "webui", clean_msg, history=local_context))
                         if latest != choice:
                             choice, reply, shareable_reply = None, "你想接着聊哪一个？", False
                     if generated_by == "llm" and change and not already:
@@ -609,7 +615,7 @@ class Anima:
                         received = optional(lambda: self.continuity.used(grant, "webui", choice, (saved["mine"], saved["answer"])))
                     elif not choice and not remind.hint and not drawing and shareable_reply and not spoken["rewritten"]:
                         optional(lambda: self.continuity.remember(grant, "webui", clean_msg, reply,
-                                                                 (saved["mine"], saved["answer"]), rec=rec, history=history))
+                                                                 (saved["mine"], saved["answer"]), rec=rec, history=local_context))
             elif pictures and use_llm:
                 self.pictures.sweep(only=pictures)  # Seen, and not to be kept.
 

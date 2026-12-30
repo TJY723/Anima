@@ -353,6 +353,18 @@ def test_asking_about_an_option_does_not_choose_it_or_overwrite_a_decision(pair)
     assert "街角旧书店" in qq(a, "继续刚才的话题").json()["context"]
 
 
+def test_unverified_local_choices_veto_a_guess_but_never_enter_the_prompt(pair):
+    a = pair
+    granted(a)
+    enable(a)
+    qq(a, SPEC["qq_request"], reply=SPEC["qq_reply"]).raise_for_status()
+    stale = [{"role": "user", "content": "给我几个配色"}, {"role": "assistant", "content": COLORS}]
+    assert "continuity" not in web(a, "第二个", "你指哪一组？", history=stale)
+    assert "米白" not in str(a.calls[-1]) and "俯拍" not in str(a.calls[-1])
+    assert web(a, "接着 QQ 的构图，选第二个", "好。", history=stale)["continuity"]["source"] == "qq"
+    assert "米白" not in str(a.calls[-1]) and "俯拍" in str(a.calls[-1])
+
+
 def test_local_choice_can_travel_only_after_commit_and_can_be_withdrawn(pair):
     a = pair
     granted(a, "recall")

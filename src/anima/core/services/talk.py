@@ -147,6 +147,41 @@ class Talk:
         rest = [r for r in rows if r not in own]
         return frozenset(r["id"] for r in own + rest[:count]), rest[0]["occurred_at"] if rest else None
 
+    def confirmed_history(self, soul: str, audience: str, owner: str, turn: str,
+                          history: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[tuple[str, str], str]]:
+        """Legacy clients send plain lines, even from a tab that has not yet seen a withdrawal.
+
+        Match a chronological subsequence of recent saved events. Never replace a missing line with
+        another line from storage, or pass its orphaned response on its own. Only IDs stay local.
+        """
+        rows = self.db.query(
+            "SELECT e.id,e.role,e.content,e.sender_principal_id FROM raw_events e"
+            " JOIN sessions s ON s.id=e.session_id WHERE s.platform=? AND s.external_session_id=?"
+            " AND s.soul_id=? AND e.role IN ('user','assistant') AND e.import_batch_id IS NULL"
+            " AND coalesce(e.external_event_id,'') NOT IN (?,?)"
+            " ORDER BY e.occurred_at DESC,e.seq DESC,e.rowid DESC LIMIT 48",
+            (PLATFORM, session_key(soul, audience), soul, line_key(soul, turn, "me"), line_key(soul, turn, "ta")))
+        matches = {}
+        offset = 0
+        for index in range(len(history) - 1, -1, -1):
+            line = history[index]
+            sender = owner if line["role"] == "user" else soul
+            for i in range(offset, len(rows)):
+                row = rows[i]
+                if row["role"] == line["role"] and row["sender_principal_id"] == sender and row["content"] == line["content"]:
+                    matches[index] = row["id"]
+                    offset = i + 1
+                    break
+        confirmed, ids = [], {}
+        missing = False
+        for index, line in enumerate(history):
+            if line["role"] == "user":
+                missing = index not in matches
+            if not missing and index in matches:
+                confirmed.append(line)
+                ids[line["role"], line["content"]] = matches[index]
+        return confirmed, ids
+
     def check_retry(self, soul: str, audience: str, turn: str, message: str) -> None:
         rows = self.db.query(
             "SELECT e.role,e.content,s.external_session_id FROM raw_events e JOIN sessions s ON s.id=e.session_id"

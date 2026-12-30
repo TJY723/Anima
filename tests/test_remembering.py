@@ -412,3 +412,38 @@ def test_another_persons_pet_name_is_not_the_owners_and_two_names_are_ambiguous(
 @pytest.mark.parametrize("plan", ["用户计划去青岛", "用户明天要去青岛", "朋友小雨去过青岛。"])
 def test_an_intention_or_a_friends_experience_is_not_a_trip_the_owner_took(plan):
     assert invents("clear", "你去过青岛。", plan)
+
+
+@pytest.mark.parametrize("loss", ["none", "before", "during", "other_soul", "group"])
+def test_saved_browser_history_is_bound_to_its_own_live_source(s, monkeypatch, loss):
+    """A stale second window cannot use a withdrawn line or the last open companion's conversation."""
+    text = "我家的猫叫年糕"
+    question = "还记得我的猫叫什么吗？"
+    s.answers += ["听着就软。", "叫年糕。"]
+    first = s.simulate_soul_turn(s.soul, text, commit_turn=True)
+    history = [{"role": "user", "content": text}, {"role": "assistant", "content": first["reply"]}]
+    source = first["saved"]["mine"]
+    target = s.soul
+    if loss == "other_soul":
+        target = s.characters.create("贝壳", persona={"personality": "安静"}, share_global=False)
+    if loss == "before":
+        s.talk.withdraw(s.soul, [source])
+    if loss == "during":
+        original = s.gateway.chat
+
+        def remove(*args, **kwargs):
+            answer = original(*args, **kwargs)
+            s.talk.withdraw(s.soul, [source])
+            return answer
+
+        monkeypatch.setattr(s.gateway, "chat", remove)
+    result = s.simulate_soul_turn(target, question, commit_turn=True, history=history, review_memory=False,
+                                  audience="group" if loss == "group" else "dm")
+    sent = str(s.calls[-1])
+    if loss == "none":
+        assert text in sent and result["reply"] == "叫年糕。" and result["asked"] == "clear"
+    else:
+        if loss != "during":
+            assert text not in sent and "听着就软" not in sent
+        assert "年糕" not in result["reply"] and result["evidence_check"]["checked_final"]
+        assert s.talk.answered(target, result["turn"]) == result["reply"]

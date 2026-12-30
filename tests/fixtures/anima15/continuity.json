@@ -1,0 +1,19 @@
+{
+  "legacy_link": {"token_id":"demo-link","room":false,"deliver":false,"mode":"both"},
+  "legacy_patch": {"room":true},
+  "disabled": {"can_handoff":true,"handoff":false,"handoff_revision":0},
+  "enable": {"handoff":true,"expected_handoff_revision":0},
+  "enabled": {"handoff":true,"handoff_revision":1},
+  "directions": {"both":["web_to_qq","qq_to_web"],"recall":["web_to_qq"],"capture":["qq_to_web"]},
+  "conflict": {"status":409,"error":"Conflict","message":"连接设置已更新，请刷新后再试。"},
+  "forbidden": {"status":403,"error":"PermissionDenied"},
+  "expired": {"status":404,"error":"NotFound"},
+  "missing_revision": {"status":422},
+  "clear": {"status":204},
+  "plugin": {"max_context":3000,"capture":{"inserted":2,"duplicates":0},"retry":{"inserted":0,"duplicates":2}},
+  "choices": ["渡轮上的人","雨后橱窗","街角旧书店"],
+  "proposal": "1. 渡轮上的人\n2）雨后橱窗\n三、街角旧书店\n先做哪一组？",
+  "list": [{"item_id":"demo-item","title":"摄影展选题","source":"webui","expires_at":"2026-12-20T12:00:00Z","revision":1}],
+  "detail": {"item_id":"demo-item","title":"摄影展选题","source":"webui","expires_at":"2026-12-20T12:00:00Z","revision":1,"options":[{"position":1,"label":"渡轮上的人"},{"position":2,"label":"雨后橱窗"},{"position":3,"label":"街角旧书店"}],"selected":2},
+  "final_frame": {"continuity":{"used":true,"source":"qq","item_id":"demo-item","expires_at":"2026-12-20T12:00:00Z"},"evidence_check":{"level":"clear","result":"supported","checked_final":true}}
+}

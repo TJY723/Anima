@@ -813,6 +813,7 @@ class Anima:
             events=[EventIn("assistant", text, utcnow(), external_event_id=line_key(soul_id, key, "ta"),
                             sender_principal_id=soul_id)],
             title=title_for(name, "dm"), channel_key="playground:dm", channel_label="Anima 对话")
+        self.life.care.mark_imagined(soul_id, key, line_key(soul_id, key, "ta"))
 
     def log_realtime_events(
         self,

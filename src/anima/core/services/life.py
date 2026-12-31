@@ -1,6 +1,6 @@
 """A companion's own life: an imagined day, a diary of what was really said, and a first word now and then.
 
-Each of the three has its own switch and all are off at first. Turning one on approves exactly the model
+The day, diary, messages and interest sharing each start off. Turning one on approves exactly the model
 shown on that screen; another model needs another yes.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -62,12 +63,22 @@ class LifeIn(BaseModel):
     day: bool
     journal: bool
     care: bool
+    share: bool | None = None
+    care_paused: bool | None = None
+    revision: int | None = Field(default=None, ge=0)
     weekly: int = Field(default=2, ge=1, le=7)
     quiet_from: int = Field(default=22, ge=0, le=23)
     quiet_to: int = Field(default=8, ge=0, le=23)
     topics: list[Topic] = Field(default_factory=lambda: list(TOPICS), max_length=len(TOPICS))
     asks: list[Ask] | None = Field(default=None, max_length=8)  # Left out by older pages, which must not clear them.
     model: str = Field(default="", max_length=40)
+
+    @field_validator("asks")
+    @classmethod
+    def unique(cls, value: list[Ask] | None) -> list[Ask] | None:
+        if value and len({a.id for a in value}) != len(value):
+            raise ValueError("每件事需要不同的编号，请刷新后再试")
+        return value
 
 
 class LifeService:
@@ -80,18 +91,29 @@ class LifeService:
         self.pen = Pen(db, gateway, writer, owner_id)
         self.day = Daily(db, self.pen)
         self.journal = Journal(db, self.pen)
-        self.care = Care(db, self.pen, dates, outside)
+        self.care = Care(db, self.pen, dates, outside, self.day, self._saved)
         self._active = threading.Lock()
         self._retry: dict[str, datetime] = {}
 
     # ------------------------------------------------------------------ settings
 
+    def _save_options(self, soul: str, revision: int, share: bool, paused: bool) -> None:
+        # These settings stay out of topics_json, which remains readable by 1.5.
+        with self.db.tx() as c:
+            c.execute("INSERT INTO settings(key,value_json,updated_at) VALUES (?,?,?) ON CONFLICT(key)"
+                      " DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
+                      ("life.options." + soul, json.dumps({"revision": revision + 1, "share": share, "care_paused": paused}), utcnow()))
+
     def _saved(self, soul: str) -> dict[str, Any]:
-        row = self.db.query_one("SELECT * FROM soul_life WHERE soul_id=?", (soul,))
+        row = self.db.query_one("SELECT l.*,o.value_json AS options FROM soul_life l"
+                                " LEFT JOIN settings o ON o.key='life.options.'||l.soul_id WHERE l.soul_id=?", (soul,))
         if not row:
-            return {"day": False, "journal": False, "care": False, "weekly": 2, "quiet_from": 22, "quiet_to": 8,
+            return {"day": False, "journal": False, "care": False, "share": False, "care_paused": False, "revision": 0,
+                    "weekly": 2, "quiet_from": 22, "quiet_to": 8,
                     "topics": list(TOPICS), "asks": [], "tz": None, "target": None, "since": None, "notice": ""}
+        flags = json.loads(row["options"] or "{}")
         return {"day": bool(row["day_on"]), "journal": bool(row["journal_on"]), "care": bool(row["care_on"]),
+                "share": flags.get("share") is True, "care_paused": flags.get("care_paused") is True, "revision": flags.get("revision", 0),
                 **{k: row[k] for k in ("weekly", "quiet_from", "quiet_to", "tz", "since", "notice")},
                 "topics": json.loads(row["topics_json"]), "asks": json.loads(row["asks_json"]), "target": json.loads(row["target_json"] or "null")}
 
@@ -110,7 +132,8 @@ class LifeService:
             notice = "你暂停了 TA 从聊天里学习，日记和主动关心也跟着停下"
         else:
             notice = saved["notice"] if on else ""
-        return {**{k: saved[k] for k in ("day", "journal", "care", "weekly", "quiet_from", "quiet_to", "topics", "asks")},
+        return {**{k: saved[k] for k in ("day", "journal", "care", "share", "care_paused", "revision",
+                                         "weekly", "quiet_from", "quiet_to", "topics", "asks")},
                 "model": target and {"key": self.pen.key(target), "provider_name": target["provider_name"],
                                      "model": target["model"]},
                 "stale": bool(stale), "notice": notice, "tries": TRIES}
@@ -119,11 +142,21 @@ class LifeService:
         with self.db.tx() as c:
             self.pen.author(soul)
             saved = self._saved(soul)
-            on = body.day or body.journal or body.care
-            target = self.pen.approved(body.model) if on else None
+            if body.revision is not None and body.revision != saved["revision"]:
+                raise Conflict("另一端刚改过生活设置，已重新读取，请核对后再保存")
+            share = saved["share"] if body.share is None else body.share
+            paused = saved["care_paused"] if body.care_paused is None else body.care_paused
             asks = saved["asks"] if body.asks is None else [a.model_dump() for a in body.asks]
-            if body.care and not body.topics and not asks:
-                raise PolicyViolation("至少留一类可以提起的事，或者直接关掉主动关心")
+            on = body.day or body.journal or body.care
+            # Revoking a switch or pausing must still work after the model was removed or changed.
+            reduce = (not body.model and saved["target"] and not (share and not saved["share"])
+                      and not (saved["care_paused"] and not paused)
+                      and all(not getattr(body, k) or saved[k] for k in ("day", "journal", "care"))
+                      and all(getattr(body, k) == saved[k] for k in ("weekly", "quiet_from", "quiet_to", "topics"))
+                      and asks == saved["asks"])
+            target = (saved["target"] if reduce else self.pen.approved(body.model)) if on else None
+            if body.care and not body.topics and not asks and not share and saved["topics"] and not saved["asks"] and not saved["share"]:
+                raise PolicyViolation("至少留一类可以提起的事，或者直接关掉主动开口")
             since = saved["since"] if saved["journal"] else None
             if body.journal and not since:
                 # Days before this moment are only written about when the owner picks them.
@@ -137,8 +170,11 @@ class LifeService:
                 (soul, body.day, body.journal, body.care, body.weekly, body.quiet_from, body.quiet_to,
                  json.dumps([t for t in TOPICS if t in body.topics]), json.dumps(asks, ensure_ascii=False), tz,
                  json.dumps(target, ensure_ascii=False) if target else None, since, utcnow()))
-            if not body.care:
+            self._save_options(soul, saved["revision"], share, paused)
+            if not body.care or paused or saved["target"] != target:
                 self.care.silence(soul)
+            else:
+                self.care.waiting(soul, Here(tz))  # Invalidate a removed topic or appointment immediately.
         self._retry.pop(soul, None)
         return self.read(soul)
 
@@ -182,7 +218,11 @@ class LifeService:
         saved, here = self._saved(soul), Here(tz)
         if not saved["day"] or not saved["target"]:
             raise PolicyViolation("请先打开「TA 的一天」")
-        self._now(soul, lambda author: self._write_day(author, here, saved["target"]))
+        if saved["target"] != self.pen.target():
+            raise Conflict("对话模型换过了，请重新确认生活设置")
+        self._now(soul, lambda author: self._write_day(
+            author, here, saved["target"], lambda: self._saved(soul)["revision"] == saved["revision"]
+            and self.pen.target() == saved["target"] and Here(tz).today == here.today))
         return self.day.read(soul, here)
 
     def write_entry(self, soul: str, body: WriteIn, tz: int) -> dict[str, Any]:
@@ -198,14 +238,20 @@ class LifeService:
         with self.db.tx() as c:
             row = c.execute("SELECT topic,cause FROM care_notes WHERE id=? AND soul_id=?", (note, soul)).fetchone()
             self.care.close(soul, note, "dismissed")
-            if never and row and row["cause"].startswith("ask:"):
-                asks = [a for a in self._saved(soul)["asks"] if a["id"] != row["cause"].split(":")[1]]
-                c.execute("UPDATE soul_life SET asks_json=? WHERE soul_id=?", (json.dumps(asks, ensure_ascii=False), soul))
-            elif never and row:
-                left = [t for t in self._saved(soul)["topics"] if t != ("weather" if row["cause"].startswith("sky:") else row["topic"])]
-                # Nothing left to bring up is the same as switching it off.
-                c.execute("UPDATE soul_life SET topics_json=?,care_on=? WHERE soul_id=?",
-                          (json.dumps(left or list(TOPICS)), int(bool(left)), soul))
+            if not never or not row:
+                return
+            saved = self._saved(soul)
+            topics, asks, share = saved["topics"], saved["asks"], saved["share"]
+            if row["cause"].startswith("ask:"):
+                asks = [a for a in asks if a["id"] != row["cause"].split(":")[1]]
+            elif row["cause"].startswith("interest:"):
+                share = False
+            else:
+                topic = "weather" if row["cause"].startswith("sky:") else row["topic"]
+                topics = [t for t in topics if t != topic]
+            c.execute("UPDATE soul_life SET topics_json=?,asks_json=?,care_on=?,updated_at=? WHERE soul_id=?",
+                      (json.dumps(topics), json.dumps(asks, ensure_ascii=False), int(bool(topics or asks or share)), utcnow(), soul))
+            self._save_options(soul, saved["revision"], share, saved["care_paused"])
 
     # ------------------------------------------------------------------ writing by itself
 
@@ -217,9 +263,9 @@ class LifeService:
                 "UPDATE soul_life SET tries=CASE WHEN tried_on=? THEN tries+1 ELSE 1 END,tried_on=?"
                 " WHERE soul_id=? AND (tried_on!=? OR tries<?)", (today, today, soul, today, TRIES)).rowcount > 0
 
-    def _write_day(self, author: Author, here: Here, target: dict[str, str]) -> None:
+    def _write_day(self, author: Author, here: Here, target: dict[str, str], current: Callable[[], bool]) -> None:
         self.day.write(author, here, target, self._mood(author.id, here), self.outside.for_day(author.id, here),
-                       self.outside.suits(author.id, here))
+                       self.outside.suits(author.id, here), current=current)
 
     def _mood(self, soul: str, here: Here) -> str:
         state = feelings(self.db, self.owner, soul, now=here.now)
@@ -255,11 +301,13 @@ class LifeService:
 
         def go_on() -> bool:
             current = self._saved(soul)
-            return not (cancel and cancel.is_set()) and self.gateway.background_allowed() and \
-                all(current[k] == saved[k] for k in ("day", "journal", "care", "target"))
+            return (not (cancel and cancel.is_set()) and self.gateway.background_allowed()
+                    and current["revision"] == saved["revision"] and current["tz"] == saved["tz"]
+                    and Here(current["tz"]).today == here.today and self.pen.target() == target
+                    and self.pen.author(soul) == author)
 
-        if saved["day"] and self.day.missing(soul, here) and self._allowed(soul, here):
-            self._write_day(author, here, target)
+        if saved["day"] and self.day.missing(soul, here) and go_on() and self._allowed(soul, here):
+            self._write_day(author, here, target, go_on)
         if author.paused:
             return
         if saved["journal"] and saved["since"] and go_on():
@@ -267,8 +315,10 @@ class LifeService:
             idle = not last or here.now - moment(last["occurred_at"]) > TALKING / 4
             found = self.journal.due(soul, date.fromisoformat(saved["since"]), here, idle=idle)
             if found and self._allowed(soul, here):
-                self.journal.write(author, *found, here, target)
-        if saved["care"] and go_on():
+                self.journal.write(author, *found, here, target, current=go_on)
+        if saved["care"] and not saved["care_paused"] and go_on():
+            # The day or diary may have taken minutes. Start with a fresh local clock.
+            here = Here(saved["tz"])
             reason = self.care.due(soul, saved, here)
             if reason and self._allowed(soul, here):
-                self.care.write(author, reason, here, target)
+                self.care.write(author, reason, here, target, current=go_on)

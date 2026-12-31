@@ -325,6 +325,7 @@ class AstrBotLinks:
             if link["adapter_id"] != body.adapter_id:
                 return {"note": None}
             soul = link["soul_id"]
+            self._require(soul, link["mode"])
             home = next((tag for tag, x in actors.items() if x["principal_id"] == self.a.owner_id and tag in body.homes), None)
             # Asked for, so neither the night nor another plugin that talks first holds it back.
             if home and (call := self.a.reminders.hand_out(soul, self._place(link), token_id, any_place=bool(link["deliver"]))):
@@ -357,11 +358,19 @@ class AstrBotLinks:
                             (body.note_id, token_id)).fetchone()
             if not row or link["adapter_id"] != body.adapter_id:
                 raise NotFound("没有等待送达的这句话")
-            if not body.arrived:
-                return {"ok": True}  # It keeps waiting on the first page and is not handed out again.
+            soul = link["soul_id"]
+            self._require(soul, link["mode"])
+            allowed = link["deliver"] and any(x["principal_id"] == self.a.owner_id for x in actors.values())
+            current = self.a.life.care.waiting(soul, self.a.life.here(soul)) if allowed and body.arrived else None
+            if not current or current["id"] != body.note_id or current["text"] != row["text"]:
+                # Retain the delivery id to prevent a replay, including after a failed write.
+                c.execute("UPDATE care_deliveries SET text='' WHERE note_id=?", (body.note_id,))
+                return {"ok": True}
+            if not c.execute("UPDATE care_notes SET state='answered' WHERE id=? AND soul_id=? AND state='waiting'",
+                             (body.note_id, soul)).rowcount:
+                return {"ok": True}
             now = utcnow()
             c.execute("UPDATE care_deliveries SET arrived_at=? WHERE note_id=?", (now, body.note_id))
-            c.execute("UPDATE care_notes SET state='answered' WHERE id=? AND state='waiting'", (body.note_id,))
             self._log_first(link, actors, body.note_id, row["text"], now)
             return {"ok": True}
 
@@ -372,6 +381,7 @@ class AstrBotLinks:
             self.a.log_realtime_events(
                 platform=link["platform"], external_session_id=sid, character_id=soul, audience="dm", title="AstrBot · 私聊",
                 events=[EventIn("assistant", text, now, external_event_id=_key(sid, note), sender_principal_id=soul)])
+            self.a.life.care.mark_imagined(soul, note, _key(sid, note))
 
     # ------------------------------------------------------------------ a sticker behind the answer
 

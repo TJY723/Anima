@@ -9,6 +9,7 @@ from __future__ import annotations
 import calendar
 import hashlib
 import re
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any, Literal
 
@@ -143,7 +144,8 @@ class Journal:
 
     # ------------------------------------------------------------------ writing
 
-    def write(self, author: Author, kind: Literal["day", "review"], day: date, here: Here, target: dict[str, str]) -> str:
+    def write(self, author: Author, kind: Literal["day", "review"], day: date, here: Here, target: dict[str, str],
+              *, current: Callable[[], bool] | None = None) -> str:
         first, last = self._month(day) if kind == "review" else (day, day)
         if first > here.today:
             raise PolicyViolation("这一天还没有到")
@@ -166,6 +168,8 @@ class Journal:
         cited = {sources[n - 1] for n in draft.sources if 1 <= n <= len(sources)}
         eid = new_id("journal")
         with self.db.tx() as c:
+            if self.pen.author(author.id).paused or self.pen.target() != target or (current and not current()):
+                raise Conflict("写日记时设置有变化，这次没有保留")
             again = self._material(author.id, kind, first, last, here)
             if not again or hashlib.sha256(again[0].encode()).digest() != hashlib.sha256(material.encode()).digest():
                 raise Conflict("写的时候这一天的对话有变化，请再写一次")

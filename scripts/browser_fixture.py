@@ -1,5 +1,6 @@
 """Serve a built WebUI on loopback for a browser test using a synthetic Anima instance."""
 
+import asyncio
 import json
 import secrets
 import socket
@@ -22,6 +23,13 @@ def offline(request):
     raise AssertionError("Browser fixtures do not use external services")
 
 
+def _serve(server: uvicorn.Server, sock: socket.socket) -> None:
+    # Match the desktop host. A reset from a closing frame can interrupt
+    # Proactor's socket shutdown before it detaches from the server on Windows.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(server.serve(sockets=[sock]))
+
+
 def run_browser(
     a: Anima, site: Path, case: str, data: dict, *, preview: bool = True, timeout: int = 180, remote: bool = False,
 ) -> None:
@@ -39,7 +47,7 @@ def run_browser(
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread = threading.Thread(target=_serve, args=(server, sock), daemon=True)
         thread.start()
         try:
             for _ in range(250):

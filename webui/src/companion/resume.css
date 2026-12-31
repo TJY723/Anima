@@ -1,0 +1,10 @@
+/* What the page starts with: the one thing to go on from. The mood stands under it, a size smaller. */
+.resume { display: grid; gap: 6px; min-height: 124px; align-content: start; }
+.resume h2 { font: 400 clamp(24px, 2.2vw, 28px)/1.5 var(--font-serif); text-wrap: balance; }
+.resume blockquote { font: 400 clamp(18px, 1.6vw, 21px)/1.7 var(--font-serif); text-wrap: pretty; overflow-wrap: anywhere; }
+.resume > p { font-size: 14px; color: var(--muted-foreground); }
+.resume > div:not([role=alert]) { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.plain-greeting > :is(.resume, .first-word) { margin-bottom: 20px; }
+.soul-now-text > :is(.resume, .first-word) { margin-bottom: 30px; padding-bottom: 26px; border-bottom: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent); }
+.now-stage .soul-now-text > :is(.resume, .first-word) ~ .soul-reading h2 { margin: 2px 0 8px; font-size: 32px; }
+.now-stage .soul-now-text > :is(.resume, .first-word) ~ .soul-reading p { font-size: 16px; line-height: 1.8; }

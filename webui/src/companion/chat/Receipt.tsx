@@ -12,6 +12,8 @@ import { LEVEL } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
 import { MemoryWords } from "../RawWords";
+import { checkWords } from "../../lib/handoff";
+import { Along, Fix } from "./Ground";
 
 export const PLACES: Record<Audience, { label: string; line: string }> = {
   dm: { label: "私聊", line: "你和 TA 单独说话，可以提起只有你们知道的事。" },
@@ -39,20 +41,22 @@ function Pick<T extends string>({ label, value, of, change, busy }: {
 /* The question opens at the very end of a long drawer. */
 const asked = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
-/* Everything technical about one exchange, in ordinary words first and in full underneath. */
-export function Receipt({ soul, turns, chosen, choose, close, audience, setAudience, mode, setMode, targets, busy, withdraw }: {
+/* What one answer rested on, in ordinary words first and in full underneath. */
+export function Receipt({ soul, turns, chosen, choose, close, audience, setAudience, mode, setMode, targets, busy, withdraw, again, change }: {
   soul: SoulProfile; turns: Turn[]; chosen?: string; choose: (key: string) => void; close: () => void;
   audience: Audience; setAudience: (a: Audience) => void; mode: RecallMode; setMode: (m: RecallMode) => void;
   targets: ReturnType<typeof modelDestinations>; busy: boolean; withdraw: (turn: Turn) => Promise<string | undefined>;
+  again?: { key: string; go: () => void }; change: (each: (turn: Turn) => Turn) => void;
 }) {
   const { setPeek } = useApp();
   const [words, setWords] = useState("");
+  const [fixing, fix] = useState("");
   const [asking, ask] = useState("");
   const [problem, setProblem] = useState("");
   const [taking, take] = useState(false);
   const at = Math.max(0, chosen ? turns.findIndex(t => t.key === chosen) : turns.length - 1);
   const turn = turns[at];
-  const step = (by: number) => { setProblem(""); ask(""); choose(turns[at + by].key); };
+  const step = (by: number) => { setProblem(""); ask(""); fix(""); choose(turns[at + by].key); };
   const r = turn?.result;
   const items = turn ? recalledIn(turn) : [];
   const missed = r ? leftOut(r) : [];
@@ -60,12 +64,16 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
   const chats = r?.history.filter(h => has("history").has(h.event_id)) ?? [];
   const papers = r?.knowledge.filter(k => has("knowledge").has(k.id)) ?? [];
   const call = turn?.receipt;
+  const checked = checkWords(r?.evidence_check);
+  // Every answer that rested on it says so from now on. What was said stays as it was said.
+  const mended = (id: string, content: string) => change(t => t.receipt?.memories.some(m => m.id === id)
+    ? { ...t, receipt: { ...t.receipt, memories: t.receipt.memories.map(m => m.id === id ? { ...m, content, corrected: true } : m) } } : t);
   const remarks = r?.meta.notes.filter(n => !/沉睡的记忆|私密内容|只展示记忆检查/.test(n)) ?? [];
   return <Sheet open onOpenChange={open => { if (!open) close(); }}>
     <SheetContent className="receipt w-full gap-0 overflow-y-auto p-0 sm:max-w-[460px]" onOpenAutoFocus={e => e.preventDefault()}>
       <header>
-        <SheetTitle>记忆回执</SheetTitle>
-        <SheetDescription>{among(soul.name).trimStart()}回这句话时，想起了什么，又略过了什么。</SheetDescription>
+        <SheetTitle>这句话的依据</SheetTitle>
+        <SheetDescription>{among(soul.name).trimStart()}回这句话时真正用到的东西。哪条不对，就在这里改。</SheetDescription>
       </header>
       {turn ? <>
         <section className="receipt-turn">
@@ -78,26 +86,36 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
             <button type="button" className="quiet-icon" disabled={at >= turns.length - 1} onClick={() => step(1)} aria-label="下一轮"><ChevronRight/></button>
           </nav>
         </section>
+        {turn.continuity && <Along key={turn.key} soul={soul.id} from={turn.continuity} answer={turn.answer}
+          cleared={() => { const gone = turn.continuity!.item_id; change(t => t.continuity?.item_id === gone ? { ...t, continuity: undefined } : t); }}/>}
         <section>
-          <h3>想起了 {items.length || "0"} 件事</h3>
+          <h3>{items.length ? "想起了 " + items.length + " 件事" : "长期记忆"}</h3>
           {items.length > 0 && <ul className="receipt-list">{items.map(m => <li key={m.id}>
             <button type="button" className="receipt-memory" onClick={() => setPeek(m.id)}>{asYou(m.content)}</button>
+            {m.corrected && fixing !== m.id && <p className="mended">这条后来改过。TA 说这句话时，记的还是原来的。</p>}
             <p>{LEVEL[m.level]}<button type="button" className="text-link" aria-expanded={words === m.id} onClick={() => setWords(words === m.id ? "" : m.id)}>
-              {words === m.id ? "收起原话" : "看原话"}</button></p>
+              {words === m.id ? "收起原话" : "看原话"}</button>
+              {fixing !== m.id && <button type="button" className="text-link" onClick={() => fix(m.id)}>改正</button>}</p>
+            {fixing === m.id && <Fix key={m.id} soul={soul} id={m.id} close={() => fix("")} saved={now => mended(m.id, now.content)}
+              again={again?.key === turn.key ? again.go : undefined}/>}
             {words === m.id && <MemoryWords id={m.id}/>}
           </li>)}</ul>}
-          {!items.length && <p>{call?.gone ? "当时想起的 " + call.gone + " 件事，后来都删掉了。" : turn.saved && !r && !call ? "这一轮没有留下回执。" : "这句话没有牵出以前的事。"}</p>}
+          {!items.length && <p>{call?.gone ? "当时想起的 " + call.gone + " 件事，后来都删掉了。" : turn.saved && !r && !call ? "这一轮没有留下依据。" : "这句话没有牵出以前的事。"}</p>}
           {items.length > 0 && !!call?.gone && <p>还有 {call.gone} 件，后来删掉了。</p>}
           {(chats.length > 0 || papers.length > 0) && <details className="more"><summary>还参考了{[chats.length && " " + chats.length + " 段以前的聊天", papers.length && " " + papers.length + " 段资料"].filter(Boolean).join("和")}</summary>
             {chats.map(h => <blockquote key={h.event_id}><small>{platformLabel(h.source_platform)}，{fmtTime(h.occurred_at)}</small>{h.snippet}</blockquote>)}
             {papers.map(k => <blockquote key={k.id}><small>{k.document_title}</small>{k.content}</blockquote>)}
           </details>}
         </section>
+        {checked && <section>
+          <h3>说之前核对过吗</h3>
+          <p>{checked}</p>
+        </section>}
         {r && <section>
           <h3>没有带上的</h3>
           {missed.length ? <ul className="receipt-missed">{missed.map(l => <li key={l}>{l}</li>)}</ul> : <p>没有需要略过的。</p>}
         </section>}
-      </> : <section><p>还没有说过话。说一句之后，这里会写明 TA 想起了什么。</p></section>}
+      </> : <section><p>还没有说过话。说一句之后，这里会写明 TA 凭什么这么说。</p></section>}
       <section>
         <Pick label="场合" value={audience} of={PLACES} change={setAudience} busy={busy}/>
         <Pick label="怎么想" value={mode} of={WAYS} change={setMode} busy={busy}/>

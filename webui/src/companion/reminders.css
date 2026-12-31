@@ -4,10 +4,10 @@
 .remind-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .remind-when input { width: auto; flex: 1 1 130px; }
 .remind-when select { height: 36px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); }
-.remind-when small { flex: 1 0 100%; font-size: 12.5px; color: var(--muted-foreground); }
+.remind-when small { flex: 1 0 100%; font-size: 13px; color: var(--muted-foreground); }
 
 .remind-kept { display: grid; gap: 4px; width: fit-content; max-width: 100%; }
-.remind-kept li { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13.5px; }
+.remind-kept li { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
 .remind-kept svg { flex: none; width: 15px; height: 15px; stroke-width: 1.6; color: var(--muted-foreground); }
 .remind-kept span { min-width: 0; overflow-wrap: anywhere; }
 .remind-kept strong { margin-right: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -15,12 +15,12 @@
 .remind-kept .text-link + .text-link { margin-left: -8px; }
 
 .ringing { position: fixed; top: 18px; right: 18px; z-index: 45; display: grid; gap: 10px; width: min(360px, calc(100vw - 28px)); }
-.ringing article { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 2px 14px; padding: 16px 16px 12px; border: 1px solid var(--input); border-radius: 14px; background: var(--card); box-shadow: 0 10px 34px rgb(0 0 0 / .13); animation: ringing-in .3s cubic-bezier(.2, .8, .3, 1) both; }
+.ringing article { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 2px 14px; padding: 16px 16px 12px; border: 1px solid var(--input); border-radius: 12px; background: var(--card); box-shadow: 0 10px 34px rgb(0 0 0 / .13); animation: ringing-in .3s cubic-bezier(.2, .8, .3, 1) both; }
 .ringing article > :first-child { grid-row: 1 / 3; }
 .ringing header { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted-foreground); }
-.ringing p { font: 400 17px/1.65 var(--font-serif); white-space: pre-line; overflow-wrap: anywhere; }
+.ringing p { font: 400 18px/1.65 var(--font-serif); white-space: pre-line; overflow-wrap: anywhere; }
 .ringing footer { grid-column: 2; display: flex; gap: 6px; margin-top: 8px; }
-.ringing > small { justify-self: end; padding: 2px 10px; border-radius: 8px; background: var(--card); font-size: 12.5px; color: var(--muted-foreground); }
+.ringing > small { justify-self: end; padding: 2px 10px; border-radius: 8px; background: var(--card); font-size: 13px; color: var(--muted-foreground); }
 @keyframes ringing-in { from { opacity: 0; transform: translateY(-8px); } }
 @media (max-width: 760px) { .ringing { top: 10px; right: 14px; } }
 @media (prefers-reduced-motion: reduce) { .ringing article { animation: none; } }

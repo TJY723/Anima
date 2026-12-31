@@ -192,7 +192,7 @@ export function DeepSeekHarness({ active = true, compact = false, bare = false, 
       onClick={() => setOpen(!open)}>
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Plug size={21}/></span>
       <span className="min-w-0 flex-1 break-words">
-        <strong className="block text-[15px] font-semibold tracking-tight">DeepSeek Harness <span className="hidden font-medium text-muted-foreground sm:inline">· DSH</span></strong>
+        <strong className="block text-[16px] font-semibold tracking-tight">DeepSeek Harness <span className="hidden font-medium text-muted-foreground sm:inline">· DSH</span></strong>
         <span className={help}>{connected.length ? connected.length + " 个工作区已配对" : "可保留现有人设，或把熟悉的角色带进工作区。"}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-primary">

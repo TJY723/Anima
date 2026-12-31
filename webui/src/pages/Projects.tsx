@@ -15,6 +15,7 @@ import { useApp } from "../store";
 import { StageLine } from "./StageLine";
 import { StageEditor, type PathDraft } from "./StageEditor";
 
+import { AppTile } from "../components/AppTile";
 import { byDeadline, fromTasks, hand, handoffText, projectPath, relay, type Plan, type Project, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 import "./work.css";
@@ -80,7 +81,7 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="inline-flex text-sm">
             {[false, true].map(flag => <button key={String(flag)} aria-pressed={flag === archived} onClick={() => go(projectPath(selected?.id, flag))}
-              className={cn("flex items-center gap-1.5 rounded-lg px-2.5 py-2", flag === archived ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground")}>
+              className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2", flag === archived ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground")}>
               {flag && <Archive className="size-3.5" />}{flag ? "已归档" : "进行中"}
               <span className="text-xs tabular-nums">{flag ? tasks.length - pending.length : pending.length}</span>
             </button>)}
@@ -278,10 +279,10 @@ function CreateProject({ done }: { done: (project: Project) => Promise<void> }) 
 function Meter({ value, time = false }: { value: number; time?: boolean }) {
   return <div className="min-w-0">
     <div className="mb-2 flex justify-between text-sm text-muted-foreground">
-      <span>{time ? "时间已过" : "任务完成"}</span><strong className={cn("text-base tabular-nums", time ? "text-[var(--lilac)]" : "text-primary")}>{value}%</strong>
+      <span>{time ? "时间已过" : "任务完成"}</span><strong className={cn("text-base tabular-nums", time ? "text-muted-foreground" : "text-foreground")}>{value}%</strong>
     </div>
-    <div className="h-2 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label={time ? "时间已过" : "任务完成"} aria-valuenow={value}>
-      <div className={cn("h-full rounded-full", time ? "bg-[var(--soul-warm)]" : "bg-primary")} style={{ width: value + "%" }} />
+    <div className="h-1.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label={time ? "时间已过" : "任务完成"} aria-valuenow={value}>
+      <div className={cn("h-full rounded-full", time ? "bg-[var(--faint)]" : "bg-foreground")} style={{ width: value + "%" }} />
     </div>
   </div>;
 }
@@ -453,7 +454,7 @@ function Relay({ task }: { task: Task }) {
   }, [task.id, task.project_id, task.revision]);
   if (legs.length < 2) return null;
   return <ol className="relay" aria-label="接力经过">{legs.map(leg => <li key={leg.revision}>
-    <strong>{hand(leg)}</strong><span>{leg.progress}%</span><small>{fmtTime(leg.updated_at)}</small></li>)}</ol>;
+    <strong>{leg.via && <AppTile id={leg.via} name={leg.via}/>}{hand(leg)}</strong><span>{leg.progress}%</span><small>{fmtTime(leg.updated_at)}</small></li>)}</ol>;
 }
 
 function HistoryView({ task }: { task: Task }) {

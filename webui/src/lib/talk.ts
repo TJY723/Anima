@@ -3,13 +3,15 @@ import type { Level } from "./time";
 import type { Shot } from "./pictures";
 import type { Sent } from "./stickers";
 import type { Reminder } from "./reminders";
+import type { Continued, Correction } from "./handoff";
 
 /* One exchange on the companion's own page: what was said, what came back, and what it rested on. */
-export type Recalled = { id: string; content: string; level: Level };
+/* ``corrected``: the memory was changed after this answer, or a change to it is waiting. */
+export type Recalled = { id: string; content: string; level: Level; corrected?: boolean };
 export type Receipt = { provider: string; model: string; tokens_in: number | null; tokens_out: number | null;
-  duration_ms: number | null; memories: Recalled[]; gone: number; asked?: "none" | null };
+  duration_ms: number | null; memories: Recalled[]; gone: number; asked?: string | null };
 export type SavedLine = { id: string; role: "user" | "assistant"; content: string; occurred_at: string;
-  turn: string | null; receipt: Receipt | null; pictures?: Shot[]; sticker?: Sent | null; reminders?: Reminder[] };
+  turn: string | null; receipt: Receipt | null; pictures?: Shot[]; sticker?: Sent | null; reminders?: Reminder[]; continuity?: Continued };
 /* A picture picked in this window that has not been put into the vault yet. */
 export type Held = { key: string; blob: Blob };
 export type SavedPage = { session_id: string | null; lines: SavedLine[]; more: boolean };
@@ -26,6 +28,11 @@ export type Turn = {
   held?: Held[]; unseen?: string[];
   /* The first words of the answer are here. */
   speaking?: boolean;
+  /* The other place this answer went on from. */
+  continuity?: Continued;
+  correction?: Correction;
+  /* The connection broke while waiting. The page is asking whether the answer was kept. */
+  checking?: boolean;
   /* "busy" while the companion draws, otherwise why it could not. */
   drawing?: string;
 };
@@ -38,9 +45,10 @@ export function turnsOf(lines: SavedLine[]): Turn[] {
       turns.push({ key: line.turn ?? line.id, at: line.occurred_at, said: line.content, state: "done", saved: true, mine: line.id, shots: line.pictures });
     } else if (last && !last.reply && (line.turn ? last.key === line.turn : true)) {
       last.reply = line.content; last.answer = line.id; last.receipt = line.receipt; last.drawn = line.pictures; last.sticker = line.sticker; last.reminders = line.reminders;
+      if (line.continuity) last.continuity = line.continuity;
     } else {
       turns.push({ key: line.turn ? line.turn + ":ta" : line.id, at: line.occurred_at, reply: line.content, state: "done", saved: true,
-        answer: line.id, receipt: line.receipt, drawn: line.pictures, sticker: line.sticker, reminders: line.reminders });
+        answer: line.id, receipt: line.receipt, drawn: line.pictures, sticker: line.sticker, reminders: line.reminders, ...(line.continuity && { continuity: line.continuity }) });
     }
   }
   return turns;
@@ -58,7 +66,7 @@ export function mergeTurns(fresh: Turn[], here: Turn[]): Turn[] {
     const old = known.get(t.key);
     known.delete(t.key);
     if (old?.state === "waiting") return old;
-    return old ? { ...t, result: old.result, mood: old.mood, was: old.was, drawing: old.drawing, receipt: t.receipt ?? old.receipt } : t;
+    return old ? { ...t, result: old.result, mood: old.mood, was: old.was, drawing: old.drawing, correction: old.correction, receipt: t.receipt ?? old.receipt } : t;
   });
   const start = fresh[0]?.at;
   const only = [...known.values()].filter(t => !t.saved || t.state === "waiting" || t.state === "failed" || !start || t.at < start);
@@ -97,17 +105,15 @@ export const unknownIn = (turn: Pick<Turn, "result" | "receipt">) => (turn.resul
 
 /* Only what stood in the text the model received, or would have received. */
 export function recalledIn(turn: Pick<Turn, "result" | "receipt">): Recalled[] {
-  if (!turn.result) return turn.receipt?.memories ?? [];
+  // The receipt is what was bound to these very words. A look ahead has none.
+  if (turn.receipt) return turn.receipt.memories;
+  if (!turn.result) return [];
   const sent = new Set(turn.result.compiled_context.sections.flatMap(s => s.refs ?? []));
   return turn.result.memories.filter(m => sent.has(m.id)).map(m => ({ id: m.id, content: m.content, level: m.level ?? "daily" }));
 }
 
-const firstLine = (text: string, room: number) => {
-  const line = text.trim().split("\n")[0].replace(/[。；，]$/, ""), letters = [...line];
-  return letters.length > room ? letters.slice(0, room).join("") + "…" : line;
-};
-export const recalledWords = (items: Recalled[]) =>
-  !items.length ? "" : "想起了「" + firstLine(items[0].content, 20) + "」" + (items.length > 1 ? "等 " + items.length + " 件事" : "");
+/* Short enough to read past. The words themselves are one touch away. */
+export const groundWords = (n: number) => "依据 " + n;
 
 /* What was found and still not brought up, with the reason. */
 export function leftOut(r: SimulateResult): string[] {

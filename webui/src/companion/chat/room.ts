@@ -1,8 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Held, Turn } from "../../lib/talk";
 
-export type Room = { turns: Turn[]; read: boolean; more: boolean; draft: string; saving: boolean; note: string; scene: string; tray: Held[] };
-const empty: Room = { turns: [], read: false, more: false, draft: "", saving: true, note: "", scene: "", tray: [] };
+export type Room = { turns: Turn[]; read: boolean; more: boolean; draft: string; saving: boolean; note: string; scene: string; tray: Held[];
+  /* Whoever came here to go on talking can type at once. */
+  focus: boolean };
+const empty: Room = { turns: [], read: false, more: false, draft: "", saving: true, note: "", scene: "", tray: [], focus: false };
 type Cell = { room: Room; listeners: Set<() => void> };
 
 // Leaving the page must not lose an answer that is still on its way, nor words that are kept nowhere else.

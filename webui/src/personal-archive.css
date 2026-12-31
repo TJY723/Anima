@@ -44,7 +44,7 @@
 .archive-list > button[data-slot] { width: 100%; margin: 4px 0; }
 .archive-item {
   display: block; position: relative; width: 100%; text-align: left; padding: 14px 16px;
-  border-radius: 10px; margin-bottom: 6px; line-height: 1.6;
+  border-radius: 8px; margin-bottom: 6px; line-height: 1.6;
 }
 .archive-item:hover { background: var(--wash); }
 .archive-item[aria-current=true] { background: var(--selection); }
@@ -58,10 +58,10 @@
 .archive-shelf { padding: 0 17px 8px; font-size: 13px; color: var(--muted-foreground); }
 .level-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .level-pick small { font-size: 13px; color: var(--muted-foreground); }
-.archive-keeping { display: grid; justify-items: start; gap: 6px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13.5px; }
+.archive-keeping { display: grid; justify-items: start; gap: 6px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 14px; }
 .archive-keeping > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; color: var(--muted-foreground); }
 .archive-reader .archive-keeping button:not([data-slot]) { min-height: 32px; color: var(--primary); }
-.archive-keeping .raw { width: 100%; font-size: 14.5px; }
+.archive-keeping .raw { width: 100%; font-size: 14px; }
 .archive-stamp time { margin-left: auto; color: var(--muted-foreground); }
 .archive-bar {
   justify-content: space-between; padding: 12px 5%; font-size: 13px;
@@ -75,13 +75,13 @@
 .archive-reader .archive-bar button.archive-back { display: none; }
 .archive-reader > article { padding: 25px clamp(24px,4vw,56px) 40px; }
 .archive-reader > article:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
-.archive-reader h2 { font: 500 clamp(22px,2.1vw,28px)/1.55 var(--reading); margin: 6px 0 20px; }
+.archive-reader h2 { font: 500 clamp(24px,2.1vw,28px)/1.55 var(--reading); margin: 6px 0 20px; }
 .archive-reader h3 { font-size: 14px; margin-top: 24px; }
-.archive-meta, .archive-origin { color: var(--muted-foreground); font-size: 13px; flex-wrap: wrap; gap: 7px 15px; }
+.archive-meta, .archive-origin { color: var(--muted-foreground); font-size: 13px; flex-wrap: wrap; gap: 8px 15px; }
 .archive-meta { margin-bottom: 17px; }
 .archive-meta span:first-child { color: var(--lilac); }
 .archive-meta button { margin-left: auto; color: var(--primary); min-height: 34px; }
-.archive-prose { white-space: pre-wrap; overflow-wrap: anywhere; font: 400 16.5px/1.9 var(--reading); }
+.archive-prose { white-space: pre-wrap; overflow-wrap: anywhere; font: 400 16px/1.9 var(--reading); }
 .archive-prose mark { color: inherit; background: var(--selection); border-bottom: 2px solid var(--lilac); }
 .archive-reader blockquote { margin: 14px 0; border-left: 1px solid var(--soul-warm); padding: 2px 18px; font: 400 16px/1.9 var(--reading); }
 .archive-reader article > button:not([data-slot]), .archive-origin button { min-height: 38px; font-size: 14px; color: var(--primary); }
@@ -107,9 +107,9 @@
   .personal-archive[data-reading=true] .archive-pages { height: max(350px, calc(100dvh / var(--zoom) - 150px)); }
   .archive-reader .archive-bar button.archive-back { display: flex; flex: none; gap: 2px; }
   .archive-bar { padding: 8px 11px; gap: 6px; font-size: 12px; }
-  .archive-bar div { gap: 3px; }
+  .archive-bar div { gap: 4px; }
   .archive-reader > article { padding: 18px; }
-  .archive-meta { gap: 6px 11px; }
+  .archive-meta { gap: 6px 12px; }
 }
 @media (max-width: 350px) {
   .personal-archive[data-reading=false] .archive-pages { height: max(345px, calc(100dvh / var(--zoom) - 341px)); }
@@ -127,8 +127,8 @@
 .archive-links button:hover { background: var(--selection); }
 .archive-links button span:nth-child(2), .archive-links time { font-size: 13px; color: var(--muted-foreground); }
 .archive-links button svg { margin-left: auto; }
-.aside-impression h2 { margin: 8px 0; font-size: 19px; font-weight: 500; line-height: 1.7; }
-.aside-impression .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--primary); }
+.aside-impression h2 { margin: 8px 0; font-size: 18px; font-weight: 500; line-height: 1.7; }
+.aside-impression .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--primary); }
 .aside-impression .eyebrow span, .aside-impression p { font-size: 14px; color: var(--muted-foreground); }
 .impression em { font-style: normal; color: var(--primary); }
 .impression-actions { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; }

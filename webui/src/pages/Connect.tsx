@@ -36,6 +36,7 @@ import { travellerOf, whoGoes } from "../lib/companions";
 import { appWords, type BoardApp } from "../lib/board";
 import { PLACES, deliveryWords, type Connection } from "../lib/connections";
 import { daysAgo, stampOf } from "../lib/time";
+import { AppTile } from "../components/AppTile";
 import "./connections.css";
 import { AGENT_CATEGORY, fmtRel } from "../labels";
 
@@ -285,7 +286,7 @@ export default function Connect() {
     <p className="place-way">{v.id === "astrbot" ? "这是通用接法，只适合你自己一个人用。要在 QQ 或微信里聊，请用上面的 QQ、微信。" : v.description}</p>
     <div className="flex flex-wrap items-center gap-2">
     {v.transport === "import_export" ? (
-      <Button size="sm" variant="outline" className="h-8 w-full text-[13.5px]" onClick={() => go("import")}>
+      <Button size="sm" variant="outline" className="h-8 w-full text-[14px]" onClick={() => go("import")}>
         <FileUp className="size-3.5" />导入酒馆记录 / 角色卡
       </Button>
     ) : v.archived && v.agent_id ? (
@@ -295,7 +296,7 @@ export default function Connect() {
       </Button>
     ) : v.infused && changing !== v.id ? (
       <>
-        <span className="w-full text-[12.5px] font-medium text-primary">
+        <span className="w-full text-[13px] font-medium text-primary">
           {/* The row above already says when it was last used. */}
           {!board?.apps.find(a => a.id === v.id)?.last_at && <span className="flex items-center gap-1"><Check className="size-3.5" />{connectionState(live?.clients[v.id])}</span>}
           <span className="mt-0.5 block font-normal text-muted-foreground">
@@ -317,15 +318,15 @@ export default function Connect() {
       </>
     ) : v.can_infuse && v.connection !== "custom" ? (
       v.id !== "astrbot" && !chars.length && identity[v.id] === undefined ?
-      <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
+      <div className="grid w-full gap-2.5 text-[13px] text-muted-foreground">
         <p className="leading-relaxed">先有一个伙伴，再带 TA 去 {v.name}。换到哪个应用，TA 都是同一个。</p>
         <Button size="sm" onClick={() => go("new-soul")}><Plus className="size-3.5"/>新建伙伴</Button>
         <button type="button" className="text-link" onClick={() => setIdentity({ ...identity, [v.id]: "" })}>先不带伙伴，只用记忆</button>
       </div>
-      : <div className="grid w-full gap-2.5 text-[12.5px] text-muted-foreground">
+      : <div className="grid w-full gap-2.5 text-[13px] text-muted-foreground">
         {v.id !== "astrbot" && chars.length > 0 && <label className="grid gap-1.5">带谁过去
           <select aria-label={"带谁去 " + v.name} value={identityOf(v)}
-            className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[13.5px] text-foreground"
+            className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[14px] text-foreground"
             onChange={e => setIdentity({ ...identity, [v.id]: e.target.value })}>
             {chars.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             <option value="">不带伙伴，只用记忆</option>
@@ -363,7 +364,7 @@ export default function Connect() {
       </button>
     )}
     </div>
-    {v.config_path && <p className="break-all text-[12.5px] text-faint">{v.config_path}</p>}
+    {v.config_path && <p className="break-all text-[13px] text-faint">{v.config_path}</p>}
   </div>; };
   const setSend = async (card: Connection, on: boolean) => {
     if (!await act.run(() => api.patch("/astrbot/links/" + card.delivery!.token_id, { deliver: on }))) return;
@@ -385,7 +386,7 @@ export default function Connect() {
   const others = vessels.filter(v => !apps.some(a => a.id === v.id));
   const row = (a: BoardApp) => { const on = open === a.id; return <li key={a.id} id={"app-" + a.id} data-state={a.state}>
     <button type="button" aria-expanded={on} onClick={() => show(on ? "" : a.id)}>
-      <strong>{a.name}</strong><span>{appWords(a, stampWords)}</span>
+      <AppTile id={a.id} name={a.name} off={a.state === "off"}/><strong>{a.name}</strong><span>{appWords(a, stampWords)}</span>
       <small>{a.soul && (a.soul.name === a.name ? "没带伙伴，只用记忆" : a.soul.name + "在那边")}</small>
       <em>{on ? "收起" : a.state === "off" ? "接上" : a.state === "fix" ? "重新接" : a.state === "wait" ? "继续" : "管理"}</em></button>
     {a.id !== "deepseek" && visited.includes(a.id) && <div className="place-body" hidden={!on}>{placeBody(a.id)}</div>}
@@ -407,7 +408,7 @@ export default function Connect() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="font-medium text-foreground">新令牌已签发（仅展示这一次，请及时保存）</div>
-              <div className="mt-1 break-all text-[13.5px] text-foreground">{issued.token}</div>
+              <div className="mt-1 break-all text-[14px] text-foreground">{issued.token}</div>
             </div>
             <div className="flex gap-1.5">
               <Button size="sm" variant="outline" className="h-7" onClick={() => void copy(issued.token!, "令牌")}>
@@ -426,7 +427,7 @@ export default function Connect() {
         {using.length > 0 && <section className="places"><h2>在用的</h2><ul>{using.map(row)}</ul></section>}
         {idle.length > 0 && <section className="places"><h2>还能接的</h2><ul>{idle.map(row)}</ul></section>}
       </>}
-      <section className="ways"><h2>别的接法</h2>
+      <section className="ways"><h2>别的接法</h2><div className="way-list">
         {way("web", "带一份记忆去网页版 AI", "ChatGPT、Claude、DeepSeek、Gemini 的网页版", <>
             <p className="text-sm leading-relaxed text-muted-foreground">
               把挑选好的记忆复制到 ChatGPT、Claude 或 Gemini。发送前你能看到全部内容，Anima 不会改动那边的账号。
@@ -462,7 +463,7 @@ export default function Connect() {
               }}
               className="rounded-2xl border p-5"
             >
-              <div className="text-[15.5px] font-semibold">手动添加应用或插件</div>
+              <div className="text-[16px] font-semibold">手动添加应用或插件</div>
               <p className="mt-0.5 text-[13px] text-muted-foreground">
                 适合服务器或自己写的脚本。添加后在下方签发令牌。
               </p>
@@ -512,7 +513,7 @@ export default function Connect() {
           )}
 
           <div>
-            <H2 className="mt-0" right={<span className="text-[12.5px] text-faint">改动权限会影响这个应用的全部令牌</span>}>
+            <H2 className="mt-0" right={<span className="text-[13px] text-faint">改动权限会影响这个应用的全部令牌</span>}>
               已授权的应用
             </H2>
             {agents.length === 0 ? (
@@ -531,7 +532,7 @@ export default function Connect() {
                             <SoulAvatar name={a.name} size={36} />
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <span className="truncate text-[15.5px] font-medium">{a.name}</span>
+                                <span className="truncate text-[16px] font-medium">{a.name}</span>
                                 <span className="text-[13px] text-muted-foreground">{AGENT_CATEGORY[a.category] ?? a.category}</span>
                               </div>
                               <div className="mt-0.5 text-[12px] text-muted-foreground">
@@ -571,7 +572,7 @@ export default function Connect() {
                           ))}
                         </details>
                       )}
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[13.5px]">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[14px]">
                         <label className="flex items-center gap-2 text-muted-foreground">
                           <Switch checked={a.share_global} onCheckedChange={(v) => void toggleGlobal(a, v)} />
                           可读「关于我」
@@ -620,8 +621,8 @@ export default function Connect() {
               className="flex w-full items-center justify-between px-5 py-4 text-left"
             >
               <div>
-                <div className="text-[15px] font-medium">手动配置（MCP / REST）</div>
-                <div className="mt-0.5 text-[12.5px] text-muted-foreground">
+                <div className="text-[16px] font-medium">手动配置（MCP / REST）</div>
+                <div className="mt-0.5 text-[13px] text-muted-foreground">
                   给支持 MCP 的应用、服务器或自己的脚本使用。
                 </div>
               </div>
@@ -636,7 +637,7 @@ export default function Connect() {
                     <Input
                       value={selectedSlug}
                       onChange={(e) => setSelectedSlug(e.target.value)}
-                      className="h-8 w-[180px] text-[13.5px]"
+                      className="h-8 w-[180px] text-[14px]"
                       placeholder="claude-code"
                     />
                     {mode === "server" && (
@@ -645,7 +646,7 @@ export default function Connect() {
                         <Input
                           value={serverUrl}
                           onChange={(e) => setServerUrl(e.target.value)}
-                          className="h-8 w-[260px] text-[13.5px]"
+                          className="h-8 w-[260px] text-[14px]"
                           placeholder="https://anima.yourdomain.com"
                         />
                       </>
@@ -721,7 +722,7 @@ export default function Connect() {
             )}
           </div>
         </div>)}
-      </section>
+      </div></section>
     </Page>
   );
 }

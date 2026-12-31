@@ -17,7 +17,7 @@ import type { HomeState } from "./useHome";
 import "./life.css";
 
 /* What a companion wanted to say first. It always shows why, and it can be turned down for good. */
-function FirstWord({ soul, note, refresh }: { soul: SoulProfile; note: Note; refresh: () => Promise<void> }) {
+export function FirstWord({ soul, note, refresh, arrive }: { soul: SoulProfile; note: Note; refresh: () => Promise<void>; arrive: () => void }) {
   const { go, reload } = useApp();
   const act = useAction();
   const [raw, showRaw] = useState(false);
@@ -27,13 +27,14 @@ function FirstWord({ soul, note, refresh }: { soul: SoulProfile; note: Note; ref
   const path = "/souls/" + soul.id + "/care/" + note.id;
   async function answer() {
     if (!await act.run(() => api.post(path + "/answer"))) return;
+    arrive();
     // The chat reads its lines when it opens, and this one is now among them.
     go("workbench/" + soul.id + "/playground");
     void reload();
   }
   async function put(never: boolean) {
     if (!await act.run(() => api.post(path + "/dismiss" + (never ? "?never=true" : "")))) return;
-    if (never) toast("以后不再主动提这类事，可以在「性格」里改回来");
+    if (never) toast("以后不再主动提这类事，可以在「个性」里改回来");
     await Promise.all([refresh(), reload()]);
   }
   return <section className="first-word" aria-label={soul.name + "想跟你说"}>
@@ -42,9 +43,9 @@ function FirstWord({ soul, note, refresh }: { soul: SoulProfile; note: Note; ref
       {note.origin && <button type="button" aria-expanded={raw} onClick={() => showRaw(!raw)}>{raw ? "收起原话" : "看原话"}</button>}</p>
     {raw && note.origin && <RawWords origin={note.origin}/>}
     <div>
-      <Button size="sm" disabled={act.busy} onClick={() => void answer()}>回 TA</Button>
-      <Button size="sm" variant="outline" disabled={act.busy} onClick={() => void put(false)}>知道了</Button>
-      <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => void put(true)}>这类事别再提</Button>
+      <Button disabled={act.busy} onClick={() => void answer()}>回一句</Button>
+      <Button variant="outline" disabled={act.busy} onClick={() => void put(false)}>知道了</Button>
+      <Button variant="ghost" disabled={act.busy} onClick={() => void put(true)}>这类事别再提</Button>
       <Listen speech={speech} line={{ key: note.id, text: note.text }} tell={tell}/>
     </div>
     <ErrorNote error={act.error || quiet || null}/>
@@ -96,8 +97,4 @@ export function OwnTime({ soul, at: { home, refresh } }: { soul: SoulProfile; at
       try { localStorage.setItem(HINT, "off"); } catch { /* Closed for this visit only. */ }
       close(true);
     }}><X/></button></section>;
-}
-
-export function Knock({ soul, at: { home, refresh } }: { soul: SoulProfile; at: HomeState }) {
-  return home?.note ? <FirstWord key={home.note.id} soul={soul} note={home.note} refresh={refresh}/> : null;
 }

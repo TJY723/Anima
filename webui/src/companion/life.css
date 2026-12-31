@@ -1,9 +1,7 @@
 /* The companion's own time: a line of hours, the pages of a diary, and a word that waits. */
-.first-word { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; padding: 18px 0 16px; border-bottom: 1px solid var(--border); }
-.first-word > :is(.raw, [role=alert]) { grid-column: 1 / -1; }
+.first-word { display: grid; gap: 6px; }
 .first-word blockquote { font: 400 clamp(18px, 1.6vw, 21px)/1.7 var(--font-serif); color: var(--foreground); text-wrap: pretty; overflow-wrap: anywhere; }
-.first-word > .time-from { grid-column: 1; margin-top: 2px; }
-.first-word > div:not(.raw, [role=alert]) { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.first-word > div:not(.raw, [role=alert]) { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 
 /* Each stretch of the day has the colour of the light outside: dawn, day, dusk, night. It starts with the hours around now. */
 .own-day { position: relative; margin: 0; padding: 26px 0 28px; border-top: 1px solid var(--border); }
@@ -22,8 +20,8 @@
 .own-day li[data-when=next]::after { opacity: .26; }
 .own-day li::before { content: ""; position: absolute; top: 9px; left: -5px; z-index: 1; width: 9px; height: 9px; border-radius: 2px; rotate: 45deg; background: var(--card); box-shadow: inset 0 0 0 2px var(--hour), 0 0 0 4px var(--card); }
 .own-day li time { padding-top: 3px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.own-day li p { font: 400 15.5px/1.7 var(--font-serif); overflow-wrap: anywhere; }
-.own-day li small { grid-column: 2; font-size: 12.5px; color: var(--muted-foreground); }
+.own-day li p { font: 400 16px/1.7 var(--font-serif); overflow-wrap: anywhere; }
+.own-day li small { grid-column: 2; font-size: 13px; color: var(--muted-foreground); }
 .own-day [data-when=past] p { color: var(--muted-foreground); }
 .own-day [data-when=next] :is(p, time) { color: var(--muted-foreground); }
 .own-day [data-when=now]::before { top: 7px; left: -7px; width: 14px; height: 14px; background: var(--hour); box-shadow: 0 0 0 5px color-mix(in srgb, var(--hour) 26%, var(--card)); }
@@ -37,14 +35,14 @@
 
 .time-item[data-mark=diary] h4 { font-size: 18px; }
 .diary-body { max-width: 38em; }
-.time-item div.diary-body > p:not(.time-from) { margin-top: 4px; font: 400 16.5px/1.88 var(--font-serif); color: var(--foreground); }
+.time-item div.diary-body > p:not(.time-from) { margin-top: 4px; font: 400 16px/1.88 var(--font-serif); color: var(--foreground); }
 .time-item div.diary-body > p + p:not(.time-from) { margin-top: 10px; }
 .diary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-top: 18px; }
 .diary-bar p { color: var(--muted-foreground); }
 .diary-bar .text-link { margin-left: 8px; }
 .diary-edit { display: grid; gap: 10px; }
-.diary-edit input { font: 500 17px var(--font-serif); background: var(--card); }
-.diary-edit textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font: 400 16.5px/1.88 var(--font-serif); resize: vertical; }
+.diary-edit input { font: 500 18px var(--font-serif); background: var(--card); }
+.diary-edit textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font: 400 16px/1.88 var(--font-serif); resize: vertical; }
 .diary-edit textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .diary-edit footer, .diary-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .grounds { margin-top: 6px; padding-left: 16px; border-left: 1px solid var(--input); }
@@ -61,7 +59,7 @@
 .diary-days small { font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
 
 .care-rules { padding: 2px 0 12px; }
-.care-rules h3 { margin: 12px 0 7px; font-size: 13.5px; font-weight: 500; }
+.care-rules h3 { margin: 12px 0 7px; font-size: 14px; font-weight: 500; }
 .care-rules .chips button:not([aria-pressed=true]) { background: var(--card); }
 .quiet-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .quiet-hours select { height: 36px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font-size: 14px; }
@@ -76,7 +74,7 @@
 .first-steps { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .first-steps header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
 .first-steps h2 { font-size: 16px; font-weight: 500; letter-spacing: .02em; }
-.first-dots { display: flex; gap: 7px; }
+.first-dots { display: flex; gap: 8px; }
 .first-steps .first-dots i { width: 8px; height: 8px; rotate: 45deg; border-radius: 1.5px; box-shadow: inset 0 0 0 1.5px var(--input); }
 .first-steps .first-dots [data-done] { background: var(--primary); box-shadow: none; }
 .first-steps header p { flex: 1; min-width: 0; font-size: 14px; }
@@ -108,32 +106,32 @@
   .diary-bar button { width: 100%; }
 }
 
-.first-word .listen { min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--muted-foreground); }
+.first-word .listen { min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 14px; color: var(--muted-foreground); }
 .first-word .listen svg { width: 15px; height: 15px; }
 .first-word .listen:hover { background: var(--hover); color: var(--foreground); }
 .first-word .listen[data-phase] { color: var(--primary); }
 
 .care-asks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-.care-asks li small { display: block; font-size: 12.5px; color: var(--muted-foreground); }
+.care-asks li small { display: block; font-size: 13px; color: var(--muted-foreground); }
 .care-asks form { display: grid; gap: 10px; }
 .care-asks > .text-link { margin-top: 6px; }
 .care-asks .days button { min-width: 36px; }
 .ask-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ask-end small { flex: 1; font-size: 12.5px; color: var(--muted-foreground); }
+.ask-end small { flex: 1; font-size: 13px; color: var(--muted-foreground); }
 .ask-end select { height: 36px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font-size: 14px; }
 .own-words { margin: 10px 0 14px; }
 .choices + .text-link { margin: 6px 0 4px; }
 
 /* The day outside. */
-.sky { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 9px; margin: 0 0 14px; font-size: 14px; color: var(--muted-foreground); }
+.sky { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; margin: 0 0 14px; font-size: 14px; color: var(--muted-foreground); }
 .sky svg { width: 16px; height: 16px; margin-top: 3px; }
 .sky span, .sky small { grid-column: 2; overflow-wrap: anywhere; }
 .sky b { margin-left: 8px; font-weight: 400; color: var(--foreground); }
-.sky small { font-size: 12.5px; }
+.sky small { font-size: 13px; }
 .sky a { margin-left: 8px; color: var(--faint); }
 .sky a:hover { text-decoration: underline; }
 .outside { padding-bottom: 6px; border-top: 1px solid var(--border); }
-.outside h3 { margin: 10px 0 7px; font-size: 13.5px; font-weight: 500; }
+.outside h3 { margin: 10px 0 7px; font-size: 14px; font-weight: 500; }
 .outside .chips button:not([aria-pressed=true]) { background: var(--card); }
 .outside .part-hint { margin: 8px 0 0; }
 .outside .part-hint .text-link { margin-left: 8px; }

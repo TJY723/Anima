@@ -1,5 +1,5 @@
 /* Projects: the task card, its next step and the stage track. */
-.task-panel { display: grid; gap: 20px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 10px; }
+.task-panel { display: grid; gap: 20px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 8px; }
 .task-head {
   display: flex;
   justify-content: space-between;
@@ -56,7 +56,7 @@
   border-radius: 6px;
 }
 .quiet-empty { display: grid; justify-items: start; gap: 12px; color: var(--muted-foreground); font-size: 14px; }
-.quiet-empty h3 { font-size: 17px; font-weight: 500; color: var(--foreground); }
+.quiet-empty h3 { font-size: 18px; font-weight: 500; color: var(--foreground); }
 .stage-container {
   container-type: inline-size;
   width: 100%;
@@ -166,7 +166,7 @@
     font-size: 12px;
   }
   .stage-track time, .stage-mark {
-    font-size: 11px;
+    font-size: 12px;
   }
   .stage-name {
     padding-inline: 1px;
@@ -223,14 +223,14 @@
 }
 @media (max-width: 860px) {
   .task-panel { padding: 16px; gap: 18px; }
-  .task-head h3, .task-date strong { font-size: 17px; }
-  .next-action { flex-direction: column; align-items: stretch; gap: 9px; }
+  .task-head h3, .task-date strong { font-size: 18px; }
+  .next-action { flex-direction: column; align-items: stretch; gap: 8px; }
 }
 
 /* Who had it in hand, one after the other. */
 .relay { display: flex; flex-wrap: wrap; gap: 14px 0; margin: 2px 0 18px; }
-.relay li { position: relative; display: grid; min-width: 0; padding-right: 46px; font-size: 13.5px; }
+.relay li { position: relative; display: grid; min-width: 0; padding-right: 46px; font-size: 14px; }
 .relay li:not(:last-child)::after { content: ""; position: absolute; top: 10px; right: 12px; width: 22px; height: 1px; background: var(--input); }
-.relay strong { font-weight: 500; overflow-wrap: anywhere; }
+.relay strong { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 500; overflow-wrap: anywhere; }
 .relay span { font-variant-numeric: tabular-nums; }
 .relay small { font-size: 12px; color: var(--faint); }

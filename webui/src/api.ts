@@ -7,6 +7,7 @@ import { forgetSession, ownerHeaders } from "./access";
 import type { Appearance } from "./lib/look";
 import type { Receipt } from "./lib/talk";
 import type { Level } from "./lib/time";
+import type { Checked, Continued, Correction } from "./lib/handoff";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -438,6 +439,10 @@ export interface SimulateResult {
   turn: string;
   saved: { session_id: string | null; mine: string | null; answer: string | null } | null;
   receipt: Receipt | null;
+  /* Newer servers only. */
+  continuity?: Continued;
+  evidence_check?: Checked;
+  correction?: Correction;
   decision: {
     runtime_mode: "eco" | "deep";
     auto_escalated: boolean;

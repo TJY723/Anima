@@ -1,7 +1,7 @@
 /* The daily copy, in the settings. */
 .autosave { display: grid; gap: 10px; min-width: 0; }
 .autosave > .switch-line { padding-block: 6px 12px; border-bottom: 1px solid var(--border); }
-.autosave > .switch-line > span { font-size: 15.5px; font-weight: 500; }
+.autosave > .switch-line > span { font-size: 16px; font-weight: 500; }
 .autosave .lines small { margin-top: 1px; }
 .autosave .lines > li > .quiet-icon { margin-right: -6px; }
 .autosave .part-hint { margin: 0; }

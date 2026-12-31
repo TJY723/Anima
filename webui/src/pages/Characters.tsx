@@ -67,7 +67,7 @@ function PersonaEditor({ c }: { c: Character }) {
               <label htmlFor={`pf-${f.key}`} className={cn(mono, "pt-1.5 text-muted-foreground", changed && "text-primary")}>{f.label}{changed && " ·"}</label>
               <div>
                 <textarea id={`pf-${f.key}`} value={form[f.key]} rows={1} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} placeholder="（空）"
-                  className="w-full resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-faint hover:bg-hover focus:bg-hover" />
+                  className="w-full resize-none rounded-md bg-transparent px-1.5 py-0.5 text-[16px] leading-relaxed outline-none [field-sizing:content] placeholder:text-faint hover:bg-hover focus:bg-hover" />
                 {f.hint && <p className="px-1.5 text-[12px] text-faint">{f.hint}</p>}
               </div>
               <button onClick={() => void toggleLock(f.key)} disabled={act.busy} title={locked.has(f.key) ? "已锁定：自动整理不能修改这一项。点击解锁" : "点击锁定：自动整理将不能修改这一项"}
@@ -83,7 +83,7 @@ function PersonaEditor({ c }: { c: Character }) {
       {dirty > 0 && (
         <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center gap-2 rounded-2xl border bg-popover p-2 shadow-[0_8px_30px_rgba(15,15,15,.14)]">
           <span className="px-2 text-[13px] text-primary">改了 {dirty} 项</span>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="修改原因（可选，记入版本历史）" aria-label="修改原因" className="h-8 min-w-[160px] flex-1 rounded-md border bg-transparent px-2.5 text-[13.5px] outline-none focus:border-primary/50" />
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="修改原因（可选，记入版本历史）" aria-label="修改原因" className="h-8 min-w-[160px] flex-1 rounded-md border bg-transparent px-2.5 text-[14px] outline-none focus:border-primary/50" />
           <Button variant="ghost" size="sm" disabled={act.busy} onClick={() => setForm(initial())}>还原</Button>
           <Button size="sm" disabled={act.busy} onClick={() => void save()}>保存为 v{c.persona_version + 1}</Button>
         </div>
@@ -105,7 +105,7 @@ function History({ c }: { c: Character }) {
       <ul className="flex flex-col">
         {hist.map((h) => (
           <li key={h.version} className={cn("border-b py-2.5 last:border-0", view?.version === h.version && "bg-hover/50")}>
-            <button onClick={() => void open(h.version)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-left text-[13.5px]">
+            <button onClick={() => void open(h.version)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-left text-[14px]">
               <span className="font-mono text-[12px] text-foreground">v{h.version}</span>
               <span className="text-muted-foreground">{fmtTime(h.created_at)} · {AUTHOR[h.author] ?? h.author}{h.reason ? ` · ${h.reason}` : ""}</span>
               <span className="ml-auto text-[12px] text-faint">{h.version === c.persona_version ? "当前" : "查看"}</span>
@@ -117,7 +117,7 @@ function History({ c }: { c: Character }) {
       {view && (
         <div className="mt-3 rounded-2xl border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex-1 text-[15px]">v{view.version} 的人格</h3>
+            <h3 className="flex-1 text-[16px]">v{view.version} 的人格</h3>
             {view.version !== c.persona_version && (!confirm
               ? <Button size="sm" variant="outline" onClick={() => setConfirm(true)}><RotateCcw />回滚到 v{view.version}</Button>
               : <span className="flex items-center gap-2 text-[13px]">以 v{view.version} 的内容创建 v{c.persona_version + 1}？<Button size="sm" disabled={act.busy} onClick={() => void rollback(view.version)}>确定</Button><Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>取消</Button></span>)}
@@ -152,11 +152,11 @@ function Access({ c }: { c: Character }) {
           return (
             <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 border-b py-3 last:border-0">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[14.5px]"><span className="truncate">{n.title}</span><NsTag kind={n.kind} />{own(n.id) && <span className="text-[12px] text-faint">它自己的</span>}</div>
-                <div className="mt-0.5 text-[12.5px] text-faint">{n.memory_count} 条记忆 · {NS_KIND[n.kind] ?? n.kind}空间</div>
+                <div className="flex flex-wrap items-center gap-2 text-[14px]"><span className="truncate">{n.title}</span><NsTag kind={n.kind} />{own(n.id) && <span className="text-[12px] text-faint">它自己的</span>}</div>
+                <div className="mt-0.5 text-[13px] text-faint">{n.memory_count} 条记忆 · {NS_KIND[n.kind] ?? n.kind}空间</div>
               </div>
-              <label className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">读取<Switch aria-label={`允许${c.name}读取“${n.title}”`} checked={!!g?.can_read} disabled={act.busy} onCheckedChange={(v) => void set(n.id, v, v && !!g?.can_write)} /></label>
-              <label className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">写入<Switch aria-label={`允许${c.name}写入“${n.title}”`} checked={!!g?.can_write} disabled={act.busy} onCheckedChange={(v) => void set(n.id, v || !!g?.can_read, v)} /></label>
+              <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground">读取<Switch aria-label={`允许${c.name}读取“${n.title}”`} checked={!!g?.can_read} disabled={act.busy} onCheckedChange={(v) => void set(n.id, v, v && !!g?.can_write)} /></label>
+              <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground">写入<Switch aria-label={`允许${c.name}写入“${n.title}”`} checked={!!g?.can_write} disabled={act.busy} onCheckedChange={(v) => void set(n.id, v || !!g?.can_read, v)} /></label>
             </li>
           );
         })}

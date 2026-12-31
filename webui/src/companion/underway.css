@@ -1,14 +1,22 @@
-.underway { margin: 0 0 40px; }
-.underway header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.underway h2 { font-size: 13.5px; font-weight: 400; color: var(--faint); }
-.underway-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; align-items: baseline; border-radius: 4px; }
-.underway-task strong { font-family: var(--font-serif); font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
+/* A grey tray with white sheets in it. The corner of the tray is the corner of a sheet plus the gap between them. */
+.desk { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); gap: 16px; margin: 0 0 56px; }
+.desk > :only-child { grid-column: 1 / -1; }
+.tray-box { --gap: 4px; --sheet: 10px; display: flex; flex-direction: column; min-width: 0; padding: var(--gap); border-radius: calc(var(--sheet) + var(--gap)); background: var(--tray); }
+.tray-box > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 12px; }
+.tray-box > header h2 { font: 500 14px/1.6 var(--font-sans); }
+.tray-box > header .text-link { color: var(--muted-foreground); }
+.sheet { flex: 1; min-width: 0; padding: 20px; border-radius: var(--sheet); background: var(--card); box-shadow: 0 0 0 1px var(--border), var(--lift); }
+
+.underway-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 32px; align-content: start; }
+.underway-task > div { min-width: 0; }
+.underway-task strong { display: block; font: 500 20px/1.5 var(--font-serif); overflow-wrap: anywhere; }
 .underway-task:hover strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
-.underway-task em { justify-self: end; font-size: 15px; font-style: normal; font-variant-numeric: tabular-nums; }
-.underway-task span { overflow: hidden; font-size: 14px; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.underway-task small { justify-self: end; font-size: 13px; color: var(--faint); }
-.underway-task i { grid-column: 1 / -1; height: 2px; margin-top: 10px; background: var(--border); }
-.underway-task b { display: block; height: 100%; background: var(--foreground); }
-@media (max-width: 560px) {
-  .underway-task span, .underway-task small { grid-column: 1 / -1; justify-self: start; }
-}
+.underway-task span { display: -webkit-box; margin-top: 4px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.7; color: var(--muted-foreground); }
+.underway-task small { display: flex; align-items: center; gap: 8px; margin-top: 20px; font-size: 13px; color: var(--muted-foreground); }
+.underway-task em { justify-self: end; font: 500 32px/1.2 var(--font-sans); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.underway-task em > i { margin-left: 2px; font: 400 16px var(--font-sans); color: var(--muted-foreground); }
+/* A hundred dots, one for each hundredth. */
+.dots { display: block; width: 152px; margin-top: 12px; color: var(--foreground); }
+.dots [data-rest] { fill: var(--dot-off); }
+@media (max-width: 1040px) { .desk { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .desk { margin-bottom: 40px; } .sheet { padding: 16px; } .underway-task { gap: 4px 20px; } .dots { width: 112px; } }

@@ -11,7 +11,8 @@ import { StatusBoard } from "../companion/Board";
 import { BondCard } from "../companion/Bond";
 import { MoodFix } from "../companion/MoodFix";
 import { Engraved, Facts } from "../companion/Rail";
-import { Knock, OwnTime } from "../companion/OwnTime";
+import { OwnTime } from "../companion/OwnTime";
+import { Resume } from "../companion/Resume";
 import { Remember } from "../companion/Remember";
 import { Underway } from "../companion/Underway";
 import { TimeAxis } from "../companion/TimeAxis";
@@ -115,13 +116,13 @@ function useManner(id?: string) {
   return manner;
 }
 
-/* The two things people come here for, and where things stand: time, the next day, the last place. */
+/* What else can be done here, and where things stand: time, the next day, the last place. */
 export function Greeting({ soul, at, children }: { soul: SoulProfile; at: HomeState; children?: ReactNode }) {
   const { go } = useApp();
   return <>
     <div className="soul-links">
-      <Button onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
-      <Button variant="outline" onClick={() => go("memories/owners/" + soul.id)}><Library/>TA 记得什么</Button>
+      <Button variant="outline" onClick={() => at.keep(true)}><Feather/>记一件重要的事</Button>
+      <Button variant="ghost" onClick={() => go("memories/owners/" + soul.id)}><Library/>TA 记得什么</Button>
       {children}
     </div>
     <Facts home={at.home}/>
@@ -170,11 +171,13 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
   ];
   return <div className="now" style={colors as CSSProperties}>
     <section className="now-stage" data-mood={live && !f.inferred ? f.mood : undefined}>
+      {!f.enabled && profile && <Resume soul={profile} at={home}/>}
       {!f.enabled ? <div className="now-off"><h2>心情已关闭</h2><p>可以在「设置 → 使用方式」里打开。</p></div> :
       <div className="soul-now" data-tone={tone} data-form={aura.form} data-motion={!aura.moving ? "static" : still ? "paused" : "live"}>
         <SoulFlame aura={aura} gesture={gesture} tone={tone} still={still} kick={f.mood}/>
         {profile?.appearance?.portrait && <Portrait id={profile.id} version={profile.appearance.portrait} name={profile.name}/>}
         <div className="soul-now-text">
+          {profile && <Resume soul={profile} at={home}/>}
           <p className="soul-kicker">
             现在的心情{intensity && " · " + intensity}{live && f.inferred && " · 推测"}{f.locked && " · 已锁定"}{data.paused && " · 学习已暂停"}
           </p>
@@ -205,11 +208,9 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
         </button>}
       </div>}
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
-      {profile && <Knock soul={profile} at={home}/>}
     </section>
-    {prefs.space === "companion" && <Underway/>}
+    {profile && <div className="desk">{prefs.space === "companion" && <Underway/>}<StatusBoard soul={profile}/></div>}
     {profile && f.enabled && parts?.affect && <BondCard soul={profile} journal={journal}/>}
-    {profile && <StatusBoard soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>
       <OwnTime soul={profile} at={home}/>
       <Block tile="rose" title="相处方式" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>

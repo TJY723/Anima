@@ -11,6 +11,7 @@ import { fmtTime } from "../labels";
 import { botAccounts, botBase, botGroups, botModes, botPlatforms, botReceipt, composeBase,
   type BotLink, type BotMode, type BotPlatform, type ChatPerson } from "../lib/astrbot";
 import { useApp } from "../store";
+import { Handoff } from "./Handoff";
 
 const linksPath = "/astrbot/links";
 const selectStyle = "mt-1 h-9 min-w-0 w-full rounded-lg border border-input bg-card px-2 text-sm text-foreground";
@@ -381,6 +382,7 @@ export function AstrBotPanel({ legacy, platform }: { legacy: boolean; platform: 
                 <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={!!link.room} disabled={act.busy}
                   onChange={e => void openRoom(link, e.target.checked)}/>也能在 AstrBot 里打开 TA 的房间
               </label>}
+              {link.state === "paired" && <Handoff link={link} all={links} update={list => setLinks(list.filter(l => l.platform === platform))} reread={() => refresh(false)}/>}
             </div>
             <Button size="sm" variant="outline" aria-label={"撤销 " + link.adapter_id} disabled={act.busy} onClick={() => void revoke(link)}>
               <Unplug/>撤销

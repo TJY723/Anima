@@ -21,7 +21,7 @@ const place = {
   projects: { key: "projects", label: "项目", icon: <FolderOpen />, pages: ["projects"], words: ["我的项目", "任务", "进度", "交接", "接着做"] },
   knowledge: { key: "knowledge", label: "资料库", icon: <BookOpenText />, pages: ["knowledge"], words: ["知识库", "文档"] },
   people: { key: "people", label: "认识的人", icon: <ContactRound />, pages: ["people"], words: ["人物", "友人", "朋友", "称呼", "账号", "分量"] },
-  vessels: { key: "vessels", label: "连接应用", icon: <Waypoints />, pages: ["vessels"], words: ["令牌", "MCP", "胶囊"] },
+  vessels: { key: "vessels", label: "连接应用", icon: <Waypoints />, pages: ["vessels"], words: ["令牌", "MCP", "胶囊", "连接 QQ", "QQ", "微信", "续聊"] },
 } satisfies Record<string, Place>;
 type PlaceKey = keyof typeof place;
 
@@ -30,8 +30,8 @@ type Side = { lead: "souls" | "places"; main: Place[]; more: Place[]; phone: Pla
 const side = (lead: Side["lead"], main: PlaceKey[], more: PlaceKey[], phone: PlaceKey[]): Side =>
   ({ lead, main: main.map(k => place[k]), more: more.map(k => place[k]), phone: phone.map(k => place[k]) });
 export const SIDES: Record<Space, Side> = {
-  companion: side("souls", ["projects", "together", "world", "shared", "about", "memories", "vessels"], ["people", "knowledge"], ["shared", "world", "about"]),
-  work: side("places", ["projects", "knowledge", "memories", "vessels"], ["about", "together", "world", "people"], ["projects", "knowledge", "memories"]),
+  companion: side("souls", ["projects", "together", "world", "shared", "about", "memories", "vessels"], ["people", "knowledge"], ["shared"]),
+  work: side("places", ["projects", "knowledge", "memories", "vessels"], ["about", "together", "world", "people"], ["projects", "knowledge", "vessels"]),
 };
 
 /* Reading and browsing come first. The tools that work on memories stand apart from them. */
@@ -44,6 +44,16 @@ export const LIBRARY_TOOLS: FrameTab[] = [
   { key: "dream", label: "自动整理", icon: <MoonStar />, to: "dream" },
   { key: "import", label: "导入", icon: <FileUp />, to: "import" },
 ];
+
+/* A companion's own pages, under the names people look for. */
+export const own = (soul: SoulProfile): Place[] => {
+  const { simple } = profileParts(soul.modules);
+  return [
+    { key: "workbench/" + soul.id + "/playground", label: "和" + soul.name + "聊天", icon: <MessageCircle />, pages: [], words: ["聊天", "在这里聊", "继续聊", "不想记", "不保存"] },
+    ...(simple ? [] : [{ key: "workbench/" + soul.id + "/voice", label: soul.name + "怎么说话", icon: <AudioLines />, pages: [], words: ["暗号", "口头禅", "说话", "语气", "声音", "表情包"] },
+      { key: "workbench/" + soul.id + "/personality", label: soul.name + "的性格", icon: <Compass />, pages: [], words: ["性格", "个性", "原则", "目标"] }]),
+  ];
+};
 
 /* Everything that can be reached by name from Ctrl K. */
 export const EVERYWHERE: Place[] = [
@@ -62,22 +72,26 @@ export const EVERYWHERE: Place[] = [
   { key: "setup", label: "新手引导", icon: <Sparkles />, pages: [] },
 ];
 
-/* One companion, six pages. A memory-only assistant has no mood or personality to show. */
+/* What a companion is like: who TA is, and how TA talks. Both keep the addresses they always had. */
+export const natureTabs = (id: string) => [
+  { key: "personality", label: "性格", to: "workbench/" + id + "/personality" },
+  { key: "voice", label: "说话", to: "workbench/" + id + "/voice" },
+] as const;
+
+/* One companion, five pages. A memory-only assistant has no mood or personality to show. */
 export function companionTabs(soul: SoulProfile): FrameTab[] {
   const { simple } = profileParts(soul.modules);
   return [
     { key: "now", label: simple ? "概览" : "此刻", icon: <Activity />, to: "me/" + soul.id },
+    { key: "chat", label: "聊天", icon: <MessageCircle />, to: "workbench/" + soul.id + "/playground" },
     { key: "archive", label: "回忆", icon: <BookHeart />, to: "shared/" + soul.id },
-    ...(simple ? [] : [{ key: "personality", label: "性格", icon: <Compass />, to: "workbench/" + soul.id + "/personality" },
-      { key: "voice", label: "说话", icon: <AudioLines />, to: "workbench/" + soul.id + "/voice" }]),
+    ...(simple ? [] : [{ key: "personality", label: "个性", icon: <Compass />, to: "workbench/" + soul.id + "/personality" }]),
     { key: "settings", label: "设置", icon: <SlidersHorizontal />, to: "workbench/" + soul.id + "/settings" },
-    // People mostly talk elsewhere. This is where a companion can be heard without leaving.
-    { key: "chat", label: "在这里聊", icon: <MessageCircle />, to: "workbench/" + soul.id + "/playground" },
   ];
 }
 
 export function companionTab(route: Route) {
   if (route.page === "overview") return "now";
   if (route.page === "shared") return "archive";
-  if (route.page === "companion") return route.tab === "card" ? "personality" : route.tab;
+  if (route.page === "companion") return route.tab === "card" || route.tab === "voice" ? "personality" : route.tab;
 }

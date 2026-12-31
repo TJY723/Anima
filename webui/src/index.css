@@ -14,9 +14,11 @@
 
 :root {
   --radius: 8px;
-  --room: #ffffff;
+  --room: #f7f7f8;
+  --tray: #f5f5f6;
+  --dot-off: rgb(23 24 26 / 13%);
   --well: #ffffff;
-  --here: #f3f3f4;
+  --here: #ebebed;
   --background: #ffffff;
   --foreground: #17181a;
   --card: #ffffff;
@@ -64,9 +66,11 @@
 
 .dark {
   color-scheme: dark;
-  --room: #0b0b0c;
+  --room: #111113;
+  --tray: #151517;
+  --dot-off: rgb(255 255 255 / 15%);
   --well: #0b0b0c;
-  --here: #1b1b1e;
+  --here: #212125;
   --background: #0b0b0c;
   --foreground: #ececee;
   --card: #121214;

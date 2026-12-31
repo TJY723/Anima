@@ -40,7 +40,7 @@ export default function Import() {
       <ol className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
         {STEPS.map((s, i) => (
           <li key={s} className={cn("flex items-center gap-2", i === step ? "text-foreground" : "text-faint")}>
-            <span className={cn("grid size-5 place-items-center rounded-full border font-mono text-[11px]", i < step && "border-transparent bg-primary text-primary-foreground", i === step && "border-foreground")}>{i < step ? <Check className="size-3" /> : i + 1}</span>{s}
+            <span className={cn("grid size-5 place-items-center rounded-full border font-mono text-[12px]", i < step && "border-transparent bg-primary text-primary-foreground", i === step && "border-foreground")}>{i < step ? <Check className="size-3" /> : i + 1}</span>{s}
             {i < STEPS.length - 1 && <span className="mx-1 h-px w-6 bg-border" />}
           </li>
         ))}
@@ -52,7 +52,7 @@ export default function Import() {
           <input type="file" className="sr-only" accept=".json,.jsonl,.txt,.zip,.md,.png" onChange={(e) => void pick(e.target.files?.[0])} />
           <FileUp className="size-6 text-muted-foreground" />
           <span className="text-[16px]">{act.busy ? "上传中……" : "选择或拖入一个文件"}</span>
-          <span className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
+          <span className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
             {Object.entries(FORMAT).map(([k, v]) => <span key={k}>{v}：{FORMAT_HINT[k]}</span>)}
             <span>酒馆角色卡：PNG 或 JSON，会变成一个伙伴</span>
           </span>
@@ -81,8 +81,8 @@ export default function Import() {
       <H2 right={<span className="text-[13px] text-muted-foreground">撤销会移除这批原文，由它整理出的记忆移到回收站</span>}>导入记录</H2>
       {!batches ? <Loading /> : batches.length === 0 ? <p className="py-2 text-muted-foreground">还没有导入过。</p> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] border-collapse text-[13.5px]">
-            <thead><tr className="border-b text-left text-[12.5px] text-muted-foreground [&>th]:h-9 [&>th]:px-2 [&>th]:font-medium"><th>文件</th><th>格式</th><th>归属伙伴</th><th>新增</th><th>重复</th><th>现存</th><th>时间</th><th /></tr></thead>
+          <table className="w-full min-w-[720px] border-collapse text-[14px]">
+            <thead><tr className="border-b text-left text-[13px] text-muted-foreground [&>th]:h-9 [&>th]:px-2 [&>th]:font-medium"><th>文件</th><th>格式</th><th>归属伙伴</th><th>新增</th><th>重复</th><th>现存</th><th>时间</th><th /></tr></thead>
             <tbody>{batches.map((b) => <BatchRow key={b.id} b={b} who={nameOf(b.stats.character_id)} onReverted={() => { void loadBatches(); void reload(); }} />)}</tbody>
           </table>
         </div>
@@ -118,7 +118,7 @@ function BatchRow({ b, who, onReverted }: { b: Batch; who?: string; onReverted: 
         {b.reverted_at ? <Tag>已撤销</Tag> : !confirm ? (
           <Button size="sm" variant="ghost" className="h-7 text-destructive hover:text-destructive" onClick={() => setConfirm(true)}><RotateCcw />撤销</Button>
         ) : (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px]">撤销 {b.live_events} 条消息和相关自动记忆？
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]">撤销 {b.live_events} 条消息和相关自动记忆？
             <Button size="sm" variant="destructive" className="h-7" disabled={act.busy} onClick={() => void revert()}>确定</Button>
             <Button size="sm" variant="ghost" className="h-7" onClick={() => setConfirm(false)}>取消</Button></span>
         )}
@@ -205,7 +205,7 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
   return (
     <div className="import-review rounded-2xl border bg-card p-3 [overflow-wrap:anywhere] sm:p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="min-w-0 text-[15px]">{upload.filename}</span><span className={cn(mono, "text-faint")}>{fmtSize(upload.size)}</span>
+        <span className="min-w-0 text-[16px]">{upload.filename}</span><span className={cn(mono, "text-faint")}>{fmtSize(upload.size)}</span>
         <span className="ml-auto flex items-center gap-2 text-[13px] text-muted-foreground">格式
           <Select disabled={act.busy} value={format || p?.format || ""} onValueChange={(v) => { setFormat(v); setRoles({}); }}>
             <SelectTrigger size="sm" aria-label="格式" className={sel}><SelectValue placeholder="自动识别" /></SelectTrigger>
@@ -221,9 +221,9 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
       </>}
       {p && (<>
         <div className={cn(mono, "mt-3 flex flex-wrap gap-x-5 text-[12px] text-muted-foreground")}>
-          <span><b className="text-[15px] font-normal text-foreground">{p.conversation_count}</b> 段对话</span>
-          <span><b className="text-[15px] font-normal text-foreground">{p.message_count}</b> 条消息</span>
-          <span><b className="text-[15px] font-normal text-foreground">{p.already_imported}</b> 条已导入过</span>
+          <span><b className="text-[16px] font-normal text-foreground">{p.conversation_count}</b> 段对话</span>
+          <span><b className="text-[16px] font-normal text-foreground">{p.message_count}</b> 条消息</span>
+          <span><b className="text-[16px] font-normal text-foreground">{p.already_imported}</b> 条已导入过</span>
         </div>
         {p.warnings.map((w) => <Callout key={w} tone="yellow" className="mt-3">{w}</Callout>)}
 
@@ -231,7 +231,7 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
         <ul className="flex flex-col">
           {p.speakers.map((s) => (
             <li key={s.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b py-2.5 last:border-0">
-              <div className="min-w-0"><div className="text-[14.5px]">{s.name} <span className={cn(mono, "text-faint")}>{s.count} 条</span></div><div className="truncate text-[12.5px] text-muted-foreground">{s.sample}</div></div>
+              <div className="min-w-0"><div className="text-[14px]">{s.name} <span className={cn(mono, "text-faint")}>{s.count} 条</span></div><div className="truncate text-[13px] text-muted-foreground">{s.sample}</div></div>
               <Select disabled={act.busy} value={roleOf(s.name, s.suggested)} onValueChange={(v) => setRoles({ ...roles, [s.name]: v })}>
                 <SelectTrigger size="sm" aria-label={`${s.name} 导入为`} className={sel}><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(ROLE).filter(([k]) => k !== "merge" || p.format === "text").map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
@@ -239,7 +239,7 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
             </li>
           ))}
         </ul>
-        {p.format === "text" && <p className="mt-2 text-[12.5px] text-faint">纯文本按“说话人：内容”拆分。如果某个“说话人”其实是正文里的冒号（例如“注意：…”），选“并入上一条”。</p>}
+        {p.format === "text" && <p className="mt-2 text-[13px] text-faint">纯文本按“说话人：内容”拆分。如果某个“说话人”其实是正文里的冒号（例如“注意：…”），选“并入上一条”。</p>}
 
         {overview.dreaming?.configured && overview.dreaming.policy.auto_extract && !overview.dreaming.policy.paused &&
           <Callout tone="yellow" className="mt-3">导入后将自动把对话交给已配置的整理模型。若要仅保存原文，请先在设置中暂停自动整理。</Callout>}
@@ -249,7 +249,7 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
             <SelectTrigger size="sm" aria-label="归属伙伴" className={sel}><SelectValue /></SelectTrigger>
             <SelectContent>{chars.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}<SelectItem value="none">不归属伙伴</SelectItem></SelectContent>
           </Select>
-          <span className="text-[12.5px] text-muted-foreground">“角色”一方说的话会记在这个伙伴名下。</span>
+          <span className="text-[13px] text-muted-foreground">“角色”一方说的话会记在这个伙伴名下。</span>
         </div>
         {canLearn && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border bg-secondary/40 p-3 text-sm">
           <input className="mt-1 size-4 shrink-0 accent-primary" type="checkbox" disabled={act.busy} checked={learn} onChange={e => setLearn(e.target.checked)}/>
@@ -267,7 +267,7 @@ export function Wizard({ upload, onCancel, onDone, onBusyChange }: {
               return (
                 <div key={i} className={cn("max-w-[85%]", role === "user" && "self-end text-right", role === "skip" && "opacity-40")}>
                   <div className="text-[12px] text-faint">{m.speaker} · {ROLE[role]}{m.occurred_at ? " · " + fmtTime(m.occurred_at) : ""}</div>
-                  <div className={cn("mt-0.5 inline-block whitespace-pre-wrap rounded-lg px-3 py-1.5 text-left text-[14.5px]", role === "user" ? "bg-[var(--tag-blue)]" : "bg-muted")}>{m.content}</div>
+                  <div className={cn("mt-0.5 inline-block whitespace-pre-wrap rounded-lg px-3 py-1.5 text-left text-[14px]", role === "user" ? "bg-[var(--tag-blue)]" : "bg-muted")}>{m.content}</div>
                 </div>
               );
             })}

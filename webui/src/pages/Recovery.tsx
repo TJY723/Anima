@@ -98,7 +98,7 @@ export default function Recovery() {
     {state?.state === "failed" && <Callout tone="red">上次恢复未完成，原来的数据已保留。请核对备份和磁盘空间，再尝试恢复。</Callout>}
     {overview.remote_mode && <p className="text-xs text-muted-foreground">远程模式可下载备份。请按服务器指南在新的空数据卷中运行 restore-anima，核对后再切换。</p>}
     <AutoBackup locked={act.busy || !state || pending} restore={overview.remote_mode ? undefined : copy => void preview(copy)}/>
-    <h3 className="mt-3 text-[15.5px] font-medium">自己保存一份</h3>
+    <h3 className="mt-3 text-[16px] font-medium">自己保存一份</h3>
     <p className="-mt-2 text-[13px] leading-6 text-muted-foreground">换电脑，或者想另外收好一份时用。</p>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" type="button" variant="outline" disabled={act.busy} onClick={() => void download()}><Download />下载整库备份</Button>

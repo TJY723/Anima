@@ -9,8 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type SoulProfile } from "../api";
 import { Block, ErrorNote, Loading, useAction } from "../bits";
 import {
-  ACTIONS, EMOJI, HEATS, INITIATIVES, LENGTHS, LIMITS, MARKS, RATES, TONES, ready, same, spokenLine, toggled,
-  type Draft, type Heard, type Manner, type MannerPage, type Spoken,
+  ACTIONS, EMOJI, HEATS, INITIATIVES, LENGTHS, LIMITS, MARKS, RATES, SIGN_MODES, TONES, ready, same, signsFor, spokenLine, toggled,
+  type Draft, type Heard, type Manner, type MannerPage, type SignMode, type Spoken,
 } from "../lib/manner";
 import { useGlide } from "../feel";
 import { zone } from "../lib/time";
@@ -97,7 +97,7 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
       const examples = ready(m.examples), signs = ready(m.signs);
       if (!examples) throw new Error("示例对话里有一句还没写完");
       if (!signs) throw new Error("有一个暗号还没写完");
-      await api.put(path, { revision: page.revision, manner: { ...m, examples, signs }, address: now.address });
+      await api.put(path, { revision: page.revision, manner: { ...m, examples, signs: signsFor(signs, page.sign_modes) }, address: now.address });
       if (toneChanged) {
         // Saving may have moved older phrases out of the relationship, so read it again first.
         const fresh = await api.get<Relationship>(bond);
@@ -179,6 +179,11 @@ export function Speaking({ soul }: { soul: SoulProfile }) {
             <label><span>你说</span><Input maxLength={40} value={sign.you} placeholder="下雨了" onChange={e => edit({ you: e.target.value })}/></label>
             <label><span>就是</span><Input maxLength={120} value={sign.ta} placeholder="我想你了，别问，直接来陪我说会话" onChange={e => edit({ ta: e.target.value })}/></label>
             <button type="button" className="quiet-icon" aria-label={"删除第 " + (i + 1) + " 个暗号"} onClick={() => set({ signs: m.signs.filter((_, n) => n !== i) })}><Trash2/></button>
+            {!!page.sign_modes?.length && <div className="sign-more">
+              <select aria-label={"第 " + (i + 1) + " 个暗号什么时候算数"} value={sign.match ?? "direct"} onChange={e => edit({ match: e.target.value as SignMode })}>
+                {SIGN_MODES.filter(([key]) => page.sign_modes!.includes(key)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select>
+              <label><input type="checkbox" checked={!!sign.until_exit} onChange={e => edit({ until_exit: e.target.checked })}/>说了以后一直算数，到你说「结束」{page.sign_idle_seconds ? "，或 " + Math.round(page.sign_idle_seconds / 60) + " 分钟没再说话" : ""}</label>
+            </div>}
           </div>;
         })}
         {!m.signs.length && <button type="button" className="text-link" onClick={() => set({ signs: [{ you: "", ta: "" }] })}><Plus/>定下第一个暗号</button>}

@@ -179,7 +179,7 @@ function RelationshipPanel({ path, person, soul, data: source, busy, error, save
             <h4 className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">{label}
               {manual && <Tag color="blue">已手动固定</Tag>}
             </h4>
-            <p className="mt-1.5 whitespace-pre-line break-words text-[15px] leading-7 [overflow-wrap:anywhere]">
+            <p className="mt-1.5 whitespace-pre-line break-words text-[16px] leading-7 [overflow-wrap:anywhere]">
               {value || (manual ? "已设为空，不传给对话。" : key === "impression"
                 ? "先多聊几次。反复出现的偏好和共同话题会记在这里。"
                 : "还在了解彼此，暂时按角色原有的方式相处。")}

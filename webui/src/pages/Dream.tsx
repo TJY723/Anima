@@ -131,7 +131,7 @@ export default function Dream() {
           <H2
             right={
               candidates.length > 1 ? (
-                <span className="inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 text-[14px] text-muted-foreground">
                   <Button size="sm" variant="ghost" aria-label="上一条" disabled={safeIdx === 0} onClick={() => setIdx((v) => Math.max(0, v - 1))}>
                     <ChevronLeft />
                   </Button>
@@ -141,7 +141,7 @@ export default function Dream() {
                   </Button>
                 </span>
               ) : (
-                <span className="text-[12.5px] text-faint">有冲突或不确定的内容，不会自动改动你的记忆</span>
+                <span className="text-[13px] text-faint">有冲突或不确定的内容，不会自动改动你的记忆</span>
               )
             }
           >
@@ -229,8 +229,8 @@ function CandidateCard({
   };
 
   return (
-    <div className="rounded-[18px] border p-5">
-      <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+    <div className="rounded-2xl border p-5">
+      <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
         <Tag color={cand.conflict_memory ? "red" : "yellow"}>
           {cand.conflict_memory ? "与已有记忆冲突" : EPISTEMIC[cand.epistemic] ?? cand.epistemic}
         </Tag>
@@ -371,7 +371,7 @@ function ChangeSetCard({
     <div className={cn("py-4", cs.reverted_at && "opacity-65")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[14.5px]">
+          <div className="flex flex-wrap items-center gap-2 text-[14px]">
             <span>{cs.summary}</span>
             {cs.reverted_at && <Tag>已撤回</Tag>}
           </div>
@@ -384,7 +384,7 @@ function ChangeSetCard({
 
         <div className="flex items-center gap-2">
           {items.length > 0 && (
-            <Button size="sm" variant="ghost" className="h-7 text-[12.5px]" onClick={() => setOpen(!open)}>
+            <Button size="sm" variant="ghost" className="h-7 text-[13px]" onClick={() => setOpen(!open)}>
               明细（{items.length}）<ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
             </Button>
           )}
@@ -394,7 +394,7 @@ function ChangeSetCard({
             </Button>
           )}
           {confirm && (
-            <span className="inline-flex items-center gap-1.5 text-[12.5px]">
+            <span className="inline-flex items-center gap-1.5 text-[13px]">
               撤回这批整理？
               <Button size="sm" variant="destructive" className="h-7" disabled={act.busy} onClick={() => void revert()}>
                 确定

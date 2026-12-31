@@ -1,7 +1,9 @@
 /* How a companion talks. The server owns the rules; this file holds the words of the page and what counts as a change. */
 export type Example = { you: string; ta: string };
 /* What only the two of them understand. */
-export type Sign = { you: string; ta: string };
+export type Sign = { you: string; ta: string; match?: SignMode; until_exit?: boolean };
+/* When it counts as said. Without a choice it only counts when said to the companion. */
+export type SignMode = "direct" | "contains" | "exact";
 export type Mark = "no_period" | "ellipsis" | "tilde" | "particles" | "split" | "plain_words";
 export type Manner = {
   length: "auto" | "short" | "medium" | "long"; heat: "auto" | "steady" | "natural" | "lively"; self_name: string;
@@ -20,6 +22,7 @@ export type Speakers = { speakers: Speaker[]; tics: MannerPage["tics"]; families
 export type MannerPage = {
   manner: Manner; address: string; revision: number; tics: { key: string; label: string; example: string }[];
   card: { examples: Example[]; prompt: string }; models: ModelNote[];
+  sign_modes?: SignMode[]; sign_idle_seconds?: number;
 };
 export type Count = { text: string; count: number };
 export type Heard = { replies: number; tics: { key: string; count: number }[]; often: Count[]; phrases: Count[] };
@@ -38,6 +41,7 @@ export const ACTIONS: Choices<Manner["actions"]> = [["auto", "随 TA"], ["none",
 export const RATES: Choices<Manner["phrase_rate"]> = [["rare", "难得一次"], ["some", "偶尔"], ["often", "经常"]];
 export const MARKS: Choices<Mark> = [["no_period", "句末不加句号"], ["split", "分成几段短句"], ["plain_words", "只说大白话"],
   ["ellipsis", "爱用省略号"], ["tilde", "句尾带～"], ["particles", "爱用语气词"]];
+export const SIGN_MODES: Choices<SignMode> = [["direct", "对 TA 说的时候"], ["contains", "句子里提到就算"], ["exact", "只说这一句才算"]];
 export const MENDS: [Manner["mend"], string, string][] = [
   ["off", "只提醒", "在要求里写明，不改 TA 的回复，也不核对 TA 说的往事"],
   ["local", "顺手清理", "去掉加粗、列表符号和客服套话，不多花用量"],
@@ -70,6 +74,9 @@ export function ready<T extends { you: string; ta: string }>(pairs: T[]): T[] | 
   const full = pairs.filter(p => p.you.trim() && p.ta.trim());
   return full.length < pairs.filter(p => p.you.trim() || p.ta.trim()).length ? null : full;
 }
+/* An older server would turn the whole page away for a field it does not know. */
+export const signsFor = (signs: Sign[], modes?: SignMode[]): Sign[] => signs.map(({ you, ta, match, until_exit }) =>
+  modes?.length ? { you, ta, ...(match && modes.includes(match) && { match }), ...(until_exit !== undefined && { until_exit }) } : { you, ta });
 export const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 export const toggled = <T,>(list: T[], item: T) => list.includes(item) ? list.filter(x => x !== item) : [...list, item];
 

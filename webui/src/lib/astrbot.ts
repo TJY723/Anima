@@ -1,8 +1,12 @@
+import type { Direction } from "./handoff";
+
 export type BotMode = "recall" | "capture" | "both";
 export type BotPlatform = "qq" | "wechat";
 export type BotLink = {
   token_id: string; soul_id: string; soul_name: string; adapter_id: string; platform: BotPlatform;
   account_ids: string[]; persona: boolean; group_ids: string[]; mode: BotMode; state: "pending" | "paired" | "expired";
+  /* Missing when the server does not know about picking up a topic. */
+  can_handoff?: boolean; handoff?: boolean; handoff_revision?: number; handoff_directions?: Direction[];
   deliver?: boolean; can_deliver?: boolean; room?: boolean; can_room?: boolean; created_at: string; last_used_at: string | null; last_recall_at: string | null; last_capture_at: string | null;
 };
 export type ChatPerson = {

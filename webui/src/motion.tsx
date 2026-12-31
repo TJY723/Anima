@@ -9,7 +9,7 @@ const SPRING = { type: "spring", stiffness: 520, damping: 40 } as const;
 export function Segmented<T extends string>({ id, items, value, onChange, size = "md", className }: {
   id: string; items: { k: T; l: ReactNode; icon?: ReactNode; title?: string }[]; value: T; onChange: (k: T) => void; size?: "sm" | "md" | "lg"; className?: string;
 }) {
-  const pad = size === "lg" ? "h-10 px-4 text-[14.5px]" : size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-8 px-3 text-[13.5px]";
+  const pad = size === "lg" ? "h-10 px-4 text-[14px]" : size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-8 px-3 text-[14px]";
   return (
     <div role="tablist" className={cn("inline-flex max-w-full overflow-x-auto no-sb gap-0.5", className)}>
       {items.map((it) => {

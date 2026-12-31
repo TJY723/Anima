@@ -4,14 +4,16 @@ import { ArrowUp, Brush, ChevronDown, Clapperboard, Copy, PencilLine, ReceiptTex
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { api, type Audience, type ModelsConfig, type SimulateResult, type SoulProfile } from "../../api";
+import { api, ApiError, type Audience, type ModelsConfig, type SimulateResult, type SoulProfile } from "../../api";
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, unknownIn, type Held, type SavedPage, type Turn } from "../../lib/talk";
+import { among, greetingAt, groundWords, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, savedLines, turnsOf, unknownIn, type Held, type SavedPage, type Turn } from "../../lib/talk";
 import { zone } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
+import { placeOf } from "../../lib/handoff";
+import { Reconsider } from "./Ground";
 import { moodNow, Presence, useFeelings } from "./Presence";
 import { PLACES, Receipt } from "./Receipt";
 import { joined } from "../../lib/speech";
@@ -77,6 +79,12 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const voice = targets[0];
   const look = glance || !!config && !voice;
   const { scene } = room;
+  useEffect(() => {
+    if (!room.focus || !room.read) return;
+    change({ focus: false });
+    const el = field.current;
+    el?.focus({ preventScroll: true }); el?.setSelectionRange(el.value.length, el.value.length);
+  }, [room.focus, room.read, change]);
   const saving = alone && room.saving && !look && !scene;
   const [setting, set] = useState<string>();
   const busy = turns.some(t => t.state === "waiting");
@@ -93,12 +101,14 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     api.get<ModelsConfig>("/models/config").then(c => { if (active) setConfig(c); }).catch(e => { if (active) setProblem((e as Error).message); });
     return () => { active = false; };
   }, []);
+  const [missed, setMissed] = useState(false);
+  const [tries, retry] = useState(0);
   useEffect(() => {
     if (!alone) { change({ read: true }); return; }
     let active = true;
     api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => {
-      if (active) change(r => ({ read: true, turns: mergeTurns(turnsOf(page.lines), r.turns), more: r.read ? r.more : page.more }));
-    }).catch(e => { if (active) { change({ read: true }); setProblem((e as Error).message); } });
+      if (active) { setMissed(false); change(r => ({ read: true, turns: mergeTurns(turnsOf(page.lines), r.turns), more: r.read && !missed ? r.more : page.more })); }
+    }).catch(() => { if (active) { change({ read: true }); setMissed(true); } });
     // A reminder that is due is said in this conversation, also while it is open.
     const rang = (e: Event) => {
       if (!(e as CustomEvent<string[]>).detail.includes(soul.id)) return;
@@ -108,7 +118,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     };
     addEventListener(RANG, rang);
     return () => { active = false; removeEventListener(RANG, rang); };
-  }, [alone, url, change, soul.id]);
+  }, [alone, url, change, soul.id, tries]);
 
   /* Stay at the newest words, unless someone scrolled up to read older ones. */
   const scroller = () => box.current?.closest("main");
@@ -150,6 +160,24 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       });
     } catch (e) { setProblem((e as Error).message); }
   }, [url, change, now]);
+
+  /* The line went dead. The server may well have finished, so it is asked before anything is sent a second time. */
+  async function settle(turn: Turn, run: ReturnType<typeof begin>) {
+    edit(turn.key, { checking: true, speaking: undefined });
+    let answered = false;
+    for (const wait of [800, 2500, 6000, 12000]) {
+      await new Promise(next => window.setTimeout(next, wait));
+      if (run.dropped) return true;
+      const page = await api.get<SavedPage>(url + "/conversation", { limit: 40 }).catch(() => undefined);
+      if (run.dropped) return true;
+      if (!page) continue;
+      answered = true;
+      const kept = turnsOf(page.lines).find(t => t.key === turn.key);
+      if (kept?.reply) { edit(turn.key, { ...kept, checking: undefined, held: undefined, unseen: undefined }); void reload(); void ask(); dispatchEvent(new Event(CHANGED)); return true; }
+    }
+    edit(turn.key, { state: "failed", checking: undefined, problem: answered ? "核对过了，这句还没有回复。再试一次不会重复记下" : "连不上 Anima，还不知道这句有没有回复。确认它在运行后再试一次，不会重复记下" });
+    return true;
+  }
 
   async function send(words: string, again?: Turn) {
     const said = words.trim(), picked = again ? again.held : tray;
@@ -194,7 +222,8 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       if (run.dropped) return;
       if (look) { put({ state: "look", result: r }); return; }
       const kept = { result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined,
-        said: r.said, unseen: undefined, reminders: r.reminders, ...(unseen.length && { shots: r.pictures }) };
+        said: r.said, unseen: undefined, reminders: r.reminders,
+        continuity: r.continuity?.used ? r.continuity : undefined, correction: r.correction ?? undefined, ...(unseen.length && { shots: r.pictures }) };
       // Whoever watches the clock should know about it, also when words took some away or moved them.
       if (turn.saved && alone) dispatchEvent(new Event(CHANGED));
       if (r.generated_by !== "llm") { put({ ...kept, state: "failed", problem: problemOf(r) }); return; }
@@ -210,6 +239,8 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       const next = await ask();
       if (next?.enabled && !next.inferred && before && next.mood !== before) put({ mood: { from: before, to: next.mood } });
     } catch (e) {
+      if (run.dropped) return;
+      if (turn.saved && alone && e instanceof ApiError && e.status === 0) { await settle(turn, run); return; }
       put({ state: "failed", speaking: undefined, problem: plainly((e as Error).message) });
       void art.load().catch(() => undefined);
     } finally { end(turn.key, run); }
@@ -267,7 +298,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     if (busy || !turn.said) return;
     setProblem(""); hush(); follow.current = true; fresh.current.add(turn.key);
     const run = begin(turn.key, turn);
-    edit(turn.key, { state: "waiting", reply: undefined, drawn: undefined, drawing: undefined, sticker: undefined });
+    edit(turn.key, { state: "waiting", reply: undefined, drawn: undefined, drawing: undefined, sticker: undefined, continuity: undefined });
     try {
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: turn.said, audience, mode, use_llm: true, commit_turn: turn.saved, again: true, turn: turn.key, tz: zone(),
@@ -279,7 +310,8 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       edit(turn.key, { speaking: true });
       await finish(run, r.reply);
       if (run.dropped) return;
-      edit(turn.key, { state: "done", speaking: undefined, reply: r.reply, result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined });
+      edit(turn.key, { state: "done", speaking: undefined, reply: r.reply, result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined,
+        continuity: r.continuity?.used ? r.continuity : undefined });
       if (r.draw) void paint(turn.key);
       if (r.sticker) void react(turn.key);
     } catch (e) {
@@ -343,7 +375,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const blank = room.read && !turns.length;
   const unread = turns.filter(t => t.state !== "waiting");
   return <div className="chat" ref={box}>
-    {slot && createPortal(<button type="button" className="receipt-open" aria-haspopup="dialog" onClick={() => open(true)}><ReceiptText/><span>记忆回执</span></button>, slot)}
+    {slot && createPortal(<button type="button" className="receipt-open" aria-haspopup="dialog" onClick={() => open(true)}><ReceiptText/><span>依据</span></button>, slot)}
     {!alone && <div className="chat-place" role="status">
       <p>正在看 TA 在{PLACES[audience].label}会怎么说。只用{audience === "group" ? "可以分享" : "公开"}的回忆，说过的话不保存。</p>
       <button type="button" className="text-link" onClick={() => setAudience("dm")}>回到私聊</button>
@@ -362,7 +394,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         return <article key={t.key} data-state={t.state} data-new={fresh.current.has(t.key) || undefined}>
           {pause && <time dateTime={t.at}>{pause}</time>}
           {alone && t.state !== "look" && (t.saved ? before && !before.saved && before.state !== "look" : !before || before.saved || before.state === "look") &&
-            <p className="chat-mark">{t.saved ? "从这里起，继续记进回忆" : "这一段不会记下来"}</p>}
+            <p className="chat-mark">{t.saved ? "从这里起会保存" : "这一段不保存"}</p>}
           {!!t.shots?.length && <Shots soul={soul.id} shots={t.shots} by="me"/>}
           {ownWords(t.said, t.shots) && <Words who="me" text={ownWords(t.said, t.shots)}/>}
           {t.state === "waiting" && tellingOf(t.key) ? <TellingWords of={tellingOf(t.key)!}/> : t.reply && <Words who="ta" text={t.reply}/>}
@@ -380,10 +412,12 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             <button type="button" className="text-link" disabled={busy || look} onClick={() => void send(t.said ?? "", t)}>再试一次</button>
             <button type="button" className="text-link" disabled={busy} onClick={() => drop(t)}>不说这句了</button>
           </div>}
-          {(items.length > 0 || missing || t.mood || t.reply && t !== last && speech.can) && <footer>
+          {t.correction && t.state === "done" && <Reconsider key={t.correction.candidate_id} soul={soul} change={t.correction} settled={() => edit(t.key, { correction: undefined })}/>}
+          {(items.length > 0 || t.continuity || missing || t.mood || t.reply && t !== last && speech.can) && <footer>
             {t.reply && t !== last && <Listen speech={speech} label={false} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>}
-            {items.length > 0 && <button type="button" onClick={() => open(t.key)}>{asYou(recalledWords(items))}</button>}
-            {missing && <button type="button" onClick={() => keep(true)}>TA 的记忆里没有这件事，记下来</button>}
+            {t.continuity && t.state === "done" && <button type="button" onClick={() => open(t.key)}>接着{t.continuity.source === "qq" ? " QQ " : placeOf(t.continuity.source)}的话题</button>}
+            {items.length > 0 && <button type="button" aria-label={groundWords(items.length) + "，看看这句话凭什么这么说"} onClick={() => open(t.key)}>{groundWords(items.length)}</button>}
+            {missing && <button type="button" onClick={() => keep(true)}>没找到这件事，补一句？</button>}
             {t.mood && <button type="button" onClick={() => go("me/" + soul.id)}>心情从{moodLabel(t.mood.from)}变成了{moodLabel(t.mood.to)}</button>}
           </footer>}
           {t === last && t.state === "done" && t.reply && !busy && t.drawing !== "busy" && <div className="turn-tools">
@@ -397,13 +431,14 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       })}
       {(busy || turns.length > 0 && feelings) && <div className="presence" role="status" data-busy={busy || undefined}>
         <Presence soul={soul} feelings={feelings} thinking={busy || speech.speaking?.phase === "playing"} kick={turns.filter(t => t.reply).length}/>
-        <span>{busy ? look ? "正在想…" : soul.name + (turns.some(t => t.speaking) ? "在说…" : "在想…") : speech.speaking?.phase === "playing" ? soul.name + "在说话" : feelings && moodNow(feelings)}</span>
+        <span>{busy ? turns.some(t => t.checking) ? "正在核对发送结果…" : look ? "正在想…" : soul.name + (turns.some(t => t.speaking) ? "在说…" : "在想…") : speech.speaking?.phase === "playing" ? soul.name + "在说话" : feelings && moodNow(feelings)}</span>
       </div>}
     </div>
     <form className="chat-dock" onSubmit={e => { e.preventDefault(); void send(draft); }}
       onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop={e => { const files = imagesIn(e.dataTransfer.files); if (e.dataTransfer.files.length) e.preventDefault(); if (!look && !busy) void pick(files); }}>
       {blind && !art.page?.eyes && <p role="alert" className="chat-note">TA 还看不见图片，要先接上一个会看图的模型。<button type="button" className="text-link" onClick={() => go("settings")}>去接上</button></p>}
+      {missed && alone && <p role="alert" className="chat-note">以前的聊天没有读出来，话都还在。<button type="button" className="text-link" onClick={() => retry(n => n + 1)}>再试一次</button></p>}
       {(problem || room.note) && <p role="alert" className="chat-note">{problem || room.note}</p>}
       {config && !voice && <p className="chat-note">还没有给 TA 接上对话模型，现在只能看看 TA 会想起什么。<button type="button" className="text-link" onClick={() => go("settings")}>去接上</button></p>}
       {setting !== undefined ? <div className="scene-edit">
@@ -432,12 +467,12 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       </div>}
       {tray.length > 0 && art.page?.eyes && <p className="chat-note tray-note">图片会发给{among(art.page.eyes.name)}（{art.page.eyes.model}）看一眼，写成一句描述。照片里的地点和时间已经去掉。</p>}
       <div className="chat-terms">
-        {look ? <span>只在本机想一想，不发送，也不保存</span> : !alone ? <span>不保存</span> : <DropdownMenu>
-          <DropdownMenuTrigger asChild><button type="button">{scene ? "想象里的话不会记下来" : room.saving ? "会记进回忆" : "这些话不会记下来"}<ChevronDown/></button></DropdownMenuTrigger>
+        {look ? <span>只在本机想一想，这段不保存</span> : !alone ? <span>这段不保存</span> : <DropdownMenu>
+          <DropdownMenuTrigger asChild><button type="button">{scene ? "想象里的话不保存" : room.saving ? "会保存" : "这段不保存"}<ChevronDown/></button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="chat-menu">
             <DropdownMenuRadioGroup value={room.saving ? "yes" : "no"} onValueChange={v => change({ saving: v === "yes" })}>
-              <DropdownMenuRadioItem value="yes"><span>记进回忆<small>原话存在这台电脑上，TA 会慢慢了解你。开着自动整理时，整理模型也会读到。</small></span></DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="no"><span>先别记<small>接下来的话只留在这个窗口，刷新后就没有了。</small></span></DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="yes"><span>会保存<small>原话存在这台电脑上，TA 会慢慢了解你。开着自动整理时，整理模型也会读到。</small></span></DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="no"><span>这段不保存<small>接下来的话只留在这个窗口，刷新后就没有了，也接不到 QQ。对话模型还是会读到它。</small></span></DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator/>
             <DropdownMenuItem onSelect={() => window.setTimeout(() => set(scene))}><span>{scene ? "换一个场景" : "想象一个场景"}<small>一起演一段，TA 知道是假的，说的话都不会记下来。</small></span></DropdownMenuItem>
@@ -458,6 +493,8 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     </form>
     {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => {}}/>}
     {receipt && <Receipt soul={soul} turns={unread} chosen={receipt === true ? undefined : receipt} choose={open} close={() => open(undefined)}
-      audience={audience} setAudience={a => { setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}/>}
+      audience={audience} setAudience={a => { setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}
+      again={last?.said && last.state === "done" && last.reply && voice && !look && !busy ? { key: last.key, go: () => { open(undefined); void retell(last); } } : undefined}
+      change={next => change(r => ({ turns: r.turns.map(next) }))}/>}
   </div>;
 }

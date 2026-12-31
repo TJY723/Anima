@@ -237,7 +237,7 @@ export default function Knowledge() {
                     );
                   })}
                   {chars.length === 0 && agents.length === 0 && (
-                    <span className="text-[12.5px] text-faint">还没有伙伴。</span>
+                    <span className="text-[13px] text-faint">还没有伙伴。</span>
                   )}
                 </div>
               </section>
@@ -281,7 +281,7 @@ export default function Knowledge() {
                         <button onClick={() => void inspectDoc(d.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                           <FileText className="size-4 shrink-0 text-muted-foreground" />
                           <div className="min-w-0">
-                            <div className="truncate text-[15px] text-foreground">{d.title}</div>
+                            <div className="truncate text-[16px] text-foreground">{d.title}</div>
                             <div className={"mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground"}>
                               <span>{d.chunk_count} 段</span>
                               <span>{fmtSize(d.size)}</span>
@@ -303,7 +303,7 @@ export default function Knowledge() {
                         <div className="mt-3 space-y-2 border-t pt-3">
                           {openDoc.chunks.map((chk) => (
                             <div key={chk.id} className="rounded-xl bg-muted/40 px-3.5 py-2.5 text-[13px]">
-                              <div className={"mb-1 text-[12.5px] text-muted-foreground"}>
+                              <div className={"mb-1 text-[13px] text-muted-foreground"}>
                                 第 {chk.ordinal + 1} 段
                               </div>
                               <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{chk.content}</p>

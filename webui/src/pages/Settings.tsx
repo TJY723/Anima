@@ -360,7 +360,7 @@ function ProviderRow({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <strong className="font-semibold">{p.name}</strong>
-          <p className="truncate text-[13.5px] text-muted-foreground">
+          <p className="truncate text-[14px] text-muted-foreground">
             {p.credential_error ? "密钥不可用" : p.has_api_key ? "密钥 " + p.key_hint : p.kind === "ollama" ? "本机，无需密钥" : "未填密钥"} · {p.base_url}
           </p>
           {p.credential_error && <p className="mt-1 text-sm text-destructive">{p.credential_error}</p>}
@@ -473,7 +473,7 @@ function RoleRow({
               </datalist>
             )}
             {!hideTemp && (
-              <label className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+              <label className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
                 <span title="数字越大，回答越出人意料，也越容易跑题。整理记忆建议 0.2">发挥</span>
                 <Input
                   type="number"

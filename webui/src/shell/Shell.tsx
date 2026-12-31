@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Check, CircleArrowUp, Ellipsis, Feather, LockKeyhole, MessagesSquare, Moon, Plus, Search, Settings2, Sun } from "lucide-react";
+import { ChevronDown, Check, CircleArrowUp, Ellipsis, Feather, LockKeyhole, MessageCircle, MessagesSquare, Moon, Plus, Search, Settings2, Sun } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { lockSession } from "../access";
@@ -34,7 +34,7 @@ const moodOf = (soul: SoulProfile) => soul.waiting ? "有话想说" : soul.modul
 function Brand() {
   const { go, currentSoul, overview } = useApp();
   return <button className="brand" aria-label="回到首页" onClick={() => go(currentSoul ? "me/" + currentSoul.id : "me")}>
-    <Mark/>Anima{overview.preview_mode && <small className="trial-mark" title="独立保存，与日常记忆库分开">试用</small>}
+    <Mark size={24}/>Anima{overview.preview_mode && <small className="trial-mark" title="独立保存，与日常记忆库分开">试用</small>}
   </button>;
 }
 
@@ -65,7 +65,7 @@ function Menu({ done }: { done?: () => void }) {
     <div key="souls" className="side-souls scroll-thin">
       {souls.map(s => <button key={s.id} title={s.name} aria-current={inside && s.id === currentSoul?.id ? "page" : undefined}
         onClick={() => { done?.(); change(s); }}>
-        <SoulAvatar id={s.id} name={s.name}/><strong>{s.name}</strong><small data-waiting={s.waiting || undefined}>{moodOf(s)}</small>
+        <SoulAvatar id={s.id} name={s.name} size={24}/><strong>{s.name}</strong><small data-waiting={s.waiting || undefined}>{moodOf(s)}</small>
       </button>)}
       {!souls.length && <button onClick={() => visit("new-soul")}><Plus/><strong>新建第一个伙伴</strong></button>}
     </div>
@@ -127,9 +127,13 @@ function PhoneNav() {
   const [open, show] = useState(false);
   const places = SIDES[prefs.space].phone;
   const elsewhere = places.some(p => p.pages.includes(route.page));
+  const chatting = route.page === "companion" && route.tab === "chat";
   const items: { key: string; label: string; icon: ReactNode; on: boolean; to: string }[] = [
-    { key: "me", label: "伙伴", icon: <Mark size={20}/>, on: !!companionTab(route) && !elsewhere, to: "me" + (currentSoul ? "/" + currentSoul.id : "") },
-    ...places.map(p => ({ key: p.key, label: p.key === "shared" ? "回忆" : p.label, icon: p.icon, on: p.pages.includes(route.page), to: pathOf(p, currentSoul) })),
+    ...(prefs.space === "companion" ? [
+      { key: "me", label: "伙伴", icon: <Mark size={20}/>, on: !!companionTab(route) && !elsewhere && !chatting, to: "me" + (currentSoul ? "/" + currentSoul.id : "") },
+      ...(currentSoul ? [{ key: "chat", label: "聊天", icon: <MessageCircle/>, on: chatting, to: "workbench/" + currentSoul.id + "/playground" }] : []),
+    ] : []),
+    ...places.map(p => ({ key: p.key, label: ({ shared: "回忆", knowledge: "资料", vessels: "连接" } as Record<string, string>)[p.key] ?? p.label, icon: p.icon, on: p.pages.includes(route.page), to: pathOf(p, currentSoul) })),
   ];
   const known = items.some(i => i.on);
   return <>

@@ -8,6 +8,7 @@ import { useApp } from "../store";
 import { CompanionFrame, NoCompanion } from "./CompanionFrame";
 import { Greeting, SharedTime } from "../pages/SoulHome";
 import { FirstSteps } from "./FirstSteps";
+import { Resume } from "./Resume";
 import NextProject from "./NextProject";
 import { Underway } from "./Underway";
 import { LibraryAlarm, StatusBoard } from "./Board";
@@ -34,7 +35,7 @@ function LegacyNotice() {
 /* An assistant that only keeps notes has no mood to show, so its page starts with what you can do. */
 function Plain({ soul }: { soul: SoulProfile }) {
   const at = useHome(soul.id), { prefs } = useApp();
-  return <><div className="plain-greeting"><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/>{prefs.space === "companion" && <Underway/>}<StatusBoard soul={soul}/><SharedTime soul={soul} at={at}/></>;
+  return <><div className="plain-greeting"><Resume soul={soul} at={at}/><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/><div className="desk">{prefs.space === "companion" && <Underway/>}<StatusBoard soul={soul}/></div><SharedTime soul={soul} at={at}/></>;
 }
 
 export default function Now() {

@@ -17,7 +17,7 @@ export function CompanionFrame({ soul, children }: { soul: SoulProfile; children
   const intro = (parts.identity && soul.self_narrative.trim()) ||
     (description !== soul.persona?.personality ? description : "");
   return <Frame title={soul.name} note={<small>{moduleSpecs.presets.find(p => p.id === soul.preset)?.label ?? "自定义"}</small>}
-    desc={intro && <span title={intro}>{intro}</span>} lead={<a className="frame-face" href={"#/workbench/" + soul.id + "/look"} aria-label={"换" + soul.name + "的样子"} title="换个样子"><SoulAvatar id={soul.id} name={soul.name} size={58}/></a>}
+    desc={intro && <span title={intro}>{intro}</span>} lead={<a className="frame-face" href={"#/workbench/" + soul.id + "/look"} aria-label={"换" + soul.name + "的样子"} title="换个样子"><SoulAvatar id={soul.id} name={soul.name} size={48}/></a>}
     tabs={companionTabs(soul)} active={companionTab(route) ?? "now"}>{children}</Frame>;
 }
 

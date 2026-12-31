@@ -1,5 +1,5 @@
 /* Everyone's words stand on the page like in a private chat. A small face in front says whose they are. */
-.together .chat-log { gap: 22px; }
+.together .chat-log { gap: 24px; }
 .together article[data-by=me] { margin-top: 8px; }
 .together article[data-by=ta] + article[data-by=ta] { margin-top: -8px; }
 /* Two words at the end of the tabs need their own room. */
@@ -22,7 +22,7 @@
 /* The flames sit together above the field. Whoever speaks burns higher, a chosen one is underlined. */
 .hearth { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 66px; padding-bottom: 6px; }
 .hearth > div { display: flex; gap: 2px; margin-left: -8px; }
-.hearth > p { font-size: 13.5px; color: var(--muted-foreground); text-align: right; }
+.hearth > p { font-size: 14px; color: var(--muted-foreground); text-align: right; }
 .seat { position: relative; display: grid; grid-template-rows: 42px auto; justify-items: center; align-items: end; gap: 2px; width: 66px; padding: 2px 4px 5px; border-radius: 12px; font-size: 13px; color: var(--muted-foreground); transition: background .15s, color .15s, opacity .3s; }
 .seat > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat .presence-flame { width: 40px; transition: width .4s cubic-bezier(.22, 1, .36, 1); }
@@ -44,7 +44,7 @@
 .guests { display: grid; gap: 16px; }
 .guests > [data-slot=button] { justify-self: start; }
 .guest-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
-.guest-list button { position: relative; display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 18px 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); transition: border-color .15s, box-shadow .15s, transform .2s; }
+.guest-list button { position: relative; display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 18px 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); transition: border-color .15s, box-shadow .15s, transform .2s; }
 .guest-list button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--lift); }
 .guest-list button[aria-pressed=true] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .guest-list button:disabled { opacity: .45; }
@@ -63,6 +63,6 @@
   .seat { width: 58px; }
   .hearth[data-large] .seat { grid-template-rows: 84px auto; width: 88px; }
   .hearth[data-large] .presence-flame { width: 84px; }
-  .together .chat-terms { font-size: 12.5px; }
+  .together .chat-terms { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { .seat .presence-flame, .guest-list button { transition: none; } .guest-list button:hover:not(:disabled) { transform: none; } }

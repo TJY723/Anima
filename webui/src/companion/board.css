@@ -1,22 +1,18 @@
-.now-stage:has(+ .board) { margin-bottom: 8px; }
-.now-stage:has(.first-steps, .first-word) + .board { border-top: 0; padding-top: 4px; }
 /* Status in words first. The dot only repeats what the words say. */
-.board { min-height: 58px; margin: 0 0 44px; padding: 14px 0; border-block: 1px solid var(--border); }
-.board h2 { float: left; margin-right: 34px; font-size: 13.5px; font-weight: 400; line-height: 28px; color: var(--faint); }
-.board h2 a { display: inline-flex; align-items: center; gap: 2px; }
-.board h2 a:hover { color: var(--foreground); }
-.board h2 svg { width: 13px; height: 13px; }
-.board ul { display: flex; flex-wrap: wrap; gap: 0 30px; }
-.board li > a { display: inline-flex; align-items: baseline; gap: 9px; font-size: 14px; line-height: 28px; }
-.board li > a:not([data-state=more])::before { content: ""; flex: none; width: 7px; height: 7px; translate: 0 -1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
-.board li > [data-state=on]::before { background: #5f9c84; box-shadow: none !important; }
-.board li > [data-state=now]::before { background: #35a878; box-shadow: 0 0 0 4px color-mix(in oklab, #35a878 22%, transparent) !important; }
-.board li > :is([data-state=fix], [data-state=wait])::before { background: var(--destructive); box-shadow: none !important; }
-.board li strong { font-weight: 500; white-space: nowrap; }
-.board li span { font-size: 13px; color: var(--muted-foreground); }
+.board { min-height: 200px; }
+.board .sheet { padding: 8px 16px; }
+.board li + li { border-top: 1px solid var(--border); }
+.board li > a { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; }
+.board li > a > svg { flex: none; width: 16px; height: 16px; margin: 4px; stroke-width: 1.5; color: var(--muted-foreground); }
+.board li strong { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.board li span { font-size: 13px; text-align: right; color: var(--muted-foreground); }
+.board li > a:not([data-state=more])::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: -4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.board li > [data-state=on]::after { background: #5f9c84; box-shadow: none !important; }
+.board li > [data-state=now]::after { background: #35a878; box-shadow: 0 0 0 3px color-mix(in oklab, #35a878 22%, transparent) !important; }
+.board li > :is([data-state=fix], [data-state=wait])::after { background: var(--destructive); box-shadow: none !important; }
 .board li > :is([data-state=fix], [data-state=wait]) span { color: var(--destructive); }
-.board li > a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.board-model { padding-left: 30px; border-left: 1px solid var(--border); }
-.board > p { clear: both; margin-top: 4px; font-size: 13.5px; line-height: 1.75; color: var(--muted-foreground); }
-.board .text-link { min-height: 0; margin-left: 4px; }
-@media (max-width: 860px) { .board h2 { float: none; } .board { margin-bottom: 32px; } .board-model { padding-left: 0; border: 0; } }
+.board li > a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.board .sheet > p { padding: 12px 0; }
+.board ul ~ p { border-top: 1px solid var(--border); }
+.board .sheet > p { font-size: 13px; line-height: 1.7; color: var(--muted-foreground); }
+.board .sheet .text-link { min-height: 0; margin-left: 4px; }

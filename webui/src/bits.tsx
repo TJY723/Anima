@@ -82,7 +82,7 @@ export function Block({ id, title, hint, action, children, tile, className = "" 
 export function Callout({ icon, children, tone = "default", className }: { icon?: ReactNode; children: ReactNode; tone?: "default" | "yellow" | "blue" | "red"; className?: string }) {
   const tint = tone === "yellow" ? "bg-[var(--tag-yellow)]" : tone === "red" ? "bg-[var(--tag-red)]" : "bg-[var(--wash)]";
   return (
-    <div className={cn("flex gap-2.5 rounded-xl px-4 py-3 text-[13.5px] text-muted-foreground", tint, className)} role={tone === "red" ? "alert" : undefined}>
+    <div className={cn("flex gap-2.5 rounded-xl px-4 py-3 text-[14px] text-muted-foreground", tint, className)} role={tone === "red" ? "alert" : undefined}>
       {icon && <div className="mt-0.5 shrink-0 opacity-80">{icon}</div>}
       <div className="min-w-0 flex-1">{children}</div>
     </div>
@@ -91,16 +91,16 @@ export function Callout({ icon, children, tone = "default", className }: { icon?
 
 export function H2({ children, right, className }: { children: ReactNode; right?: ReactNode; className?: string }) {
   return <div className={cn("mb-3 mt-9 flex flex-wrap items-center justify-between gap-x-4 gap-y-1", className)}>
-    <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{children}</h2>{right}
+    <h2 className="text-[18px] font-semibold tracking-[-0.01em]">{children}</h2>{right}
   </div>;
 }
 
 export const Kbd = ({ children }: { children: ReactNode }) => (
-  <kbd className="rounded border bg-muted px-1.5 font-sans text-[11px] text-muted-foreground">{children}</kbd>
+  <kbd className="rounded border bg-muted px-1.5 font-sans text-[12px] text-muted-foreground">{children}</kbd>
 );
 
-export const mono = "font-mono text-[11px] tracking-wide";
-export const pill = "flex h-9 items-center gap-1.5 rounded-md px-4 text-[13.5px] transition-transform active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5";
+export const mono = "font-mono text-[12px] tracking-wide";
+export const pill = "flex h-9 items-center gap-1.5 rounded-md px-4 text-[14px] transition-transform active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5";
 
 export function ErrorNote({ error, className }: { error?: string | null; className?: string }) {
   if (!error) return null;
@@ -110,8 +110,8 @@ export function ErrorNote({ error, className }: { error?: string | null; classNa
 export function Empty({ title, children, className }: { title: string; children?: ReactNode; className?: string }) {
   return (
     <div className={cn("rounded-2xl bg-muted px-6 py-10 text-center", className)}>
-      <div className="text-[15px] font-medium">{title}</div>
-      {children && <div className="mt-1.5 text-[13.5px] text-muted-foreground">{children}</div>}
+      <div className="text-[16px] font-medium">{title}</div>
+      {children && <div className="mt-1.5 text-[14px] text-muted-foreground">{children}</div>}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function ImportanceEdit({ value, onChange, size = 14, disabled }: { value
             style={{ width: size, height: size, background: n <= (hover || value) ? "var(--foreground)" : "var(--border)" }} />
         ))}
       </span>
-      <span className="text-[12.5px] text-muted-foreground">{IMP_NAMES[hover || value]}</span>
+      <span className="text-[13px] text-muted-foreground">{IMP_NAMES[hover || value]}</span>
     </span>
   );
 }
@@ -121,8 +121,8 @@ function PeekBody({ id }: { id: string }) {
       )}
       <div className="text-[13px] text-muted-foreground">{fmtTime(m.occurred_at ?? m.created_at, false)} · {kindLabel(m.kind)} · v{m.current_version}</div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={saveText} rows={Math.min(18, Math.max(3, text.split("\n").length, Math.ceil(text.length / 27)))}
-        className={cn("mt-1 max-h-[56dvh] w-full resize-y bg-transparent leading-[1.75] outline-none", text.length > 100 ? "text-base" : "text-[22px] font-light")} aria-label="记忆内容（点击即可编辑）" />
-      <p className="mb-5 text-[12.5px] text-faint">{asYou(m.content) !== m.content && "这里的「用户」就是你。"}点击文字即可修改，离开输入框时保存为新版本。</p>
+        className={cn("mt-1 max-h-[56dvh] w-full resize-y bg-transparent leading-[1.75] outline-none", text.length > 100 ? "text-base" : "text-[24px] font-light")} aria-label="记忆内容（点击即可编辑）" />
+      <p className="mb-5 text-[13px] text-faint">{asYou(m.content) !== m.content && "这里的「用户」就是你。"}点击文字即可修改，离开输入框时保存为新版本。</p>
       {m.can_unmerge && <Callout className="mb-3">这条记忆由多条内容合并而来。再次编辑前可以一并恢复。
         <Button size="sm" variant="outline" className="ml-2" disabled={act.busy} onClick={() => void unmerge()}><RotateCcw />撤销合并</Button>
       </Callout>}
@@ -132,7 +132,7 @@ function PeekBody({ id }: { id: string }) {
       <div className="border-y py-3">
         <Prop icon={<Layers />} label="空间">
           <span className="flex flex-wrap items-center gap-2"><NsTag kind={m.namespace_kind ?? ""} title={spaceName(m.namespace_kind, m.namespace_title)} />
-            <span className="text-[12.5px] text-faint">{inProject ? "属于项目，换灵魂时保留。" : NS_DESC[m.namespace_kind ?? ""]}</span></span>
+            <span className="text-[13px] text-faint">{inProject ? "属于项目，换灵魂时保留。" : NS_DESC[m.namespace_kind ?? ""]}</span></span>
           {!!targets.length && <details className="mt-2 text-sm">
               <summary className="cursor-pointer text-primary">挪到别处</summary>
               <select aria-label="挪到哪里" className="mt-2 block h-9 w-full max-w-full rounded-lg border bg-card px-2" value={dest} onChange={e => setDest(e.target.value)}>
@@ -150,21 +150,21 @@ function PeekBody({ id }: { id: string }) {
         </Prop>
         <Prop icon={<Users />} label="谁能读">
           <span>你{m.readers?.filter((r) => r.principal_id).map((r) => "、" + r.principal_name).join("")}</span>
-          {!m.readers?.length && <span className="ml-2 text-[12.5px] text-faint">还没有角色被授权读这个空间</span>}
+          {!m.readers?.length && <span className="ml-2 text-[13px] text-faint">还没有角色被授权读这个空间</span>}
         </Prop>
         <Prop icon={<Hash />} label="类型"><Pick label="类型" value={m.kind in KIND ? m.kind : "fact"} options={KIND} disabled={act.busy} onChange={(v) => void patch({ kind: v }, `类型改为“${KIND[v]}”`)} /></Prop>
         <Prop icon={<ShieldCheck />} label="可信度">
-          <span className="flex flex-wrap items-center gap-2"><Pick label="可信度" value={m.epistemic} options={EPISTEMIC} disabled={act.busy} onChange={(v) => void patch({ epistemic: v }, `可信度改为“${EPISTEMIC[v]}”`)} /><span className="text-[12.5px] text-faint">{EPISTEMIC_DESC[m.epistemic]}</span></span>
+          <span className="flex flex-wrap items-center gap-2"><Pick label="可信度" value={m.epistemic} options={EPISTEMIC} disabled={act.busy} onChange={(v) => void patch({ epistemic: v }, `可信度改为“${EPISTEMIC[v]}”`)} /><span className="text-[13px] text-faint">{EPISTEMIC_DESC[m.epistemic]}</span></span>
         </Prop>
         <Prop icon={<Clock />} label="时间状态">
-          <span className="flex flex-wrap items-center gap-2"><Pick label="时间状态" value={m.temporal} options={TEMPORAL} disabled={act.busy} onChange={(v) => void patch({ temporal: v }, `时间状态改为“${TEMPORAL[v]}”`)} /><span className="text-[12.5px] text-faint">{TEMPORAL_DESC[m.temporal]}</span></span>
+          <span className="flex flex-wrap items-center gap-2"><Pick label="时间状态" value={m.temporal} options={TEMPORAL} disabled={act.busy} onChange={(v) => void patch({ temporal: v }, `时间状态改为“${TEMPORAL[v]}”`)} /><span className="text-[13px] text-faint">{TEMPORAL_DESC[m.temporal]}</span></span>
         </Prop>
         <Prop icon={<Star />} label="重要度"><ImportanceEdit value={toDots(m.importance)} disabled={act.busy} onChange={(n) => void patch({ importance: fromDots(n) }, `重要度改为 ${IMP_NAMES[n]}`)} /></Prop>
         <Prop icon={<CircleDot />} label="发生日期">
           <input type="date" defaultValue={(m.occurred_at ?? "").slice(0, 10)} disabled={act.busy}
             onChange={(e) => e.target.value && void patch({ occurred_at: e.target.value }, `发生日期改为 ${e.target.value}`)}
-            className="h-7 rounded-md border bg-background px-2 text-[13.5px]" />
-          {!m.occurred_at && <span className="ml-2 text-[12.5px] text-faint">未填写，按记录时间显示</span>}
+            className="h-7 rounded-md border bg-background px-2 text-[14px]" />
+          {!m.occurred_at && <span className="ml-2 text-[13px] text-faint">未填写，按记录时间显示</span>}
         </Prop>
         <Prop icon={<Quote />} label="说到就想起">
           {cueing ? <CuesEdit m={m} close={() => setCueing(false)} edit={{ ...edit, change: async (...what) => { const next = await edit.change(...what); if (next) await fetchOne(); return next; } }}/>
@@ -172,7 +172,7 @@ function PeekBody({ id }: { id: string }) {
         </Prop>
         <Prop icon={<Gem />} label="记在哪一层"><LevelPick memory={m} busy={act.busy} change={tier => void patch({ tier }, levelWords(tier))}/></Prop>
         <Prop icon={<Lock />} label="锁定">
-          <label className="flex items-center gap-2"><Switch aria-label="锁定" checked={!!m.locked} disabled={act.busy} onCheckedChange={(v) => void lock(v)} /><span className="text-[12.5px] text-faint">锁定后，自动整理不能修改它；你仍然可以改</span></label>
+          <label className="flex items-center gap-2"><Switch aria-label="锁定" checked={!!m.locked} disabled={act.busy} onCheckedChange={(v) => void lock(v)} /><span className="text-[13px] text-faint">锁定后，自动整理不能修改它；你仍然可以改</span></label>
         </Prop>
         <Prop icon={<Eye />} label="分享范围">
           <Pick label="分享范围" disabled={act.busy} value={m.visibility ?? "private"}
@@ -231,7 +231,7 @@ function PeekBody({ id }: { id: string }) {
                       `恢复到 v${h.version}`, `已把 v${h.version} 的内容存为 v${m.current_version + 1}`)}><RotateCcw />恢复这一版</Button>
                 )}
               </div>
-              {h.snapshot.content !== m.content && <p className="mt-1 text-[13.5px] text-muted-foreground">{asYou(h.snapshot.content)}</p>}
+              {h.snapshot.content !== m.content && <p className="mt-1 text-[14px] text-muted-foreground">{asYou(h.snapshot.content)}</p>}
             </li>
           ))}
         </ul>
@@ -304,7 +304,7 @@ export function NewMemory() {
           <div className={row}><span className={lab}>现实或设定</span>
             <div className="flex flex-wrap gap-2">
               <Pick label="现实或设定" value={realm} options={realms} onChange={(v) => setF({ ...f, realm: v })} />
-              {realm === "fiction" && <input value={f.world} onChange={(e) => setF({ ...f, world: e.target.value })} placeholder="世界名称" aria-label="虚构世界名称" className="h-7 rounded-md border bg-transparent px-2 text-[13.5px]" />}
+              {realm === "fiction" && <input value={f.world} onChange={(e) => setF({ ...f, world: e.target.value })} placeholder="世界名称" aria-label="虚构世界名称" className="h-7 rounded-md border bg-transparent px-2 text-[14px]" />}
             </div>
           </div>
           <div className={row}><span className={lab}>类型</span><Pick label="类型" value={f.kind} options={KIND} onChange={(v) => setF({ ...f, kind: v })} /></div>
@@ -312,12 +312,12 @@ export function NewMemory() {
           <div className={row}><span className={lab}>时间状态</span><Pick label="时间状态" value={f.temporal} options={TEMPORAL} onChange={(v) => setF({ ...f, temporal: v })} /></div>
           <div className={row}><span className={lab}>重要度</span><ImportanceEdit value={f.imp} onChange={(n) => setF({ ...f, imp: n })} /></div>
           <div className={row}><span className={lab}>发生日期</span>
-            <input type="date" value={f.occurred_at} onChange={(e) => setF({ ...f, occurred_at: e.target.value })} aria-label="发生日期（可不填）" className="h-8 w-fit rounded-md border bg-background px-2 text-[13.5px]" />
+            <input type="date" value={f.occurred_at} onChange={(e) => setF({ ...f, occurred_at: e.target.value })} aria-label="发生日期（可不填）" className="h-8 w-fit rounded-md border bg-background px-2 text-[14px]" />
           </div>
           <div className={row}><span className={lab}>说到就想起</span>
-            <input value={f.cues} maxLength={280} onChange={(e) => setF({ ...f, cues: e.target.value })} placeholder="触发词，用顿号隔开，可不填" aria-label="说到就想起" className="h-8 w-full rounded-md border bg-transparent px-2 text-[13.5px]" />
+            <input value={f.cues} maxLength={280} onChange={(e) => setF({ ...f, cues: e.target.value })} placeholder="触发词，用顿号隔开，可不填" aria-label="说到就想起" className="h-8 w-full rounded-md border bg-transparent px-2 text-[14px]" />
           </div>
-          <label className={cn("flex items-center gap-2 text-[13.5px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />铭刻：永远不会淡忘，聊天时最先想起{!canPin && "（未经确认的推断不能铭刻）"}</label>
+          <label className={cn("flex items-center gap-2 text-[14px]", !canPin && "opacity-50")}><Switch checked={canPin && f.pinned} disabled={!canPin} onCheckedChange={(v) => setF({ ...f, pinned: v })} />铭刻：永远不会淡忘，聊天时最先想起{!canPin && "（未经确认的推断不能铭刻）"}</label>
           <ErrorNote error={act.error} />
           <div className="mt-1 flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCreating(false)}>取消</Button>

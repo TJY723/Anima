@@ -1,13 +1,12 @@
 /* Where the two of you are: a name, five beads on a thread, and one sentence. Nothing here is a score. */
-.bond { display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); gap: 0 88px; min-height: 190px; margin: 0 0 30px; padding: 26px 0 30px; border-bottom: 1px solid var(--border); }
+.bond { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); gap: 0 16px; min-height: 190px; margin: 0 0 40px; padding: 0 0 40px; border-bottom: 1px solid var(--border); }
 .now-stage:has(+ .bond) { margin-bottom: 8px; }
-.bond + .board { margin-top: -30px; border-top: 0; }
 .bond > header { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
-.bond h2 { font-size: 13.5px; font-weight: 400; color: var(--faint); }
+.bond h2 { font: 500 14px/1.6 var(--font-sans); }
 .bond > header .text-link { display: inline-flex; align-items: center; gap: 6px; }
 .bond > header svg { width: 13px; height: 13px; }
 .bond-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; }
-.bond-name strong { font: 500 30px/1.5 var(--font-serif); letter-spacing: .08em; overflow-wrap: anywhere; }
+.bond-name strong { font: 500 28px/1.5 var(--font-serif); letter-spacing: .08em; overflow-wrap: anywhere; }
 .bond-name small { font-size: 13px; color: var(--muted-foreground); }
 .bond-path { --bead: var(--foreground); display: flex; max-width: 520px; margin: 14px 0 16px; }
 .bond-path li { position: relative; flex: 1 1 0; min-width: 0; padding-top: 19px; font-size: 13px; line-height: 1.6; color: var(--faint); }
@@ -21,13 +20,13 @@
 .bond-path li[data-state=here] { color: var(--foreground); }
 .bond-path span { display: block; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bond-how { max-width: 34em; line-height: 1.8; text-wrap: pretty; }
-.bond-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-top: 6px; font-size: 13.5px; line-height: 1.8; color: var(--muted-foreground); }
+.bond-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-top: 6px; font-size: 14px; line-height: 1.8; color: var(--muted-foreground); }
 .bond-note .text-link { min-height: 28px; }
-.bond-view { padding-top: 8px; }
-.bond-view h3 { font-size: 13.5px; font-weight: 400; color: var(--faint); }
-.bond-view blockquote { margin: 8px 0 4px; font: 400 19px/1.85 var(--font-serif); text-wrap: pretty; overflow-wrap: anywhere; }
+.bond-view { padding: 8px 0 0 12px; }
+.bond-view h3 { font-size: 14px; font-weight: 400; color: var(--faint); }
+.bond-view blockquote { margin: 8px 0 4px; font: 400 18px/1.85 var(--font-serif); text-wrap: pretty; overflow-wrap: anywhere; }
 .bond-view .empty-line { margin-top: 8px; }
-.bond-from { font-size: 13.5px; line-height: 1.8; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.bond-from { font-size: 14px; line-height: 1.8; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .bond-from .text-link { display: inline; min-height: 0; color: inherit; }
 
 .bond-form { display: grid; gap: 14px; }
@@ -36,9 +35,9 @@
 .bond-choice:last-child { border-bottom: 1px solid var(--border); }
 .bond-choice label { display: grid; grid-template-columns: auto 5.6em minmax(0, 1fr) auto; align-items: baseline; gap: 12px; cursor: pointer; }
 .bond-choice input[type=radio] { accent-color: var(--foreground); translate: 0 1px; }
-.bond-choice strong { font: 500 16.5px/1.6 var(--font-serif); overflow-wrap: anywhere; }
-.bond-choice label span { font-size: 13.5px; line-height: 1.65; color: var(--muted-foreground); }
-.bond-choice small { grid-column: 4; font-size: 12.5px; color: var(--faint); }
+.bond-choice strong { font: 500 16px/1.6 var(--font-serif); overflow-wrap: anywhere; }
+.bond-choice label span { font-size: 14px; line-height: 1.65; color: var(--muted-foreground); }
+.bond-choice small { grid-column: 4; font-size: 13px; color: var(--faint); }
 .bond-choice > div { display: grid; gap: 8px; justify-items: start; margin: 8px 0 4px 26px; }
 .bond-choice > div > input { max-width: 200px; }
 /* The name is written in the same line as its button. */
@@ -46,14 +45,13 @@
 .bond-choice[data-on] > div { position: relative; margin-top: -34px; }
 .bond-choice .text-link { display: inline-flex; align-items: center; gap: 6px; }
 .bond-choice .text-link svg { width: 13px; height: 13px; }
-.bond-words { font: 400 16.5px/1.8 var(--font-serif); }
+.bond-words { font: 400 16px/1.8 var(--font-serif); }
 .bond-form footer { display: flex; justify-content: flex-end; gap: 8px; }
 .bond-form footer > :first-child:nth-last-child(3) { margin-right: auto; }
 
-@media (max-width: 1180px) { .bond { gap: 0 48px; } }
 @media (max-width: 860px) {
-  .bond { grid-template-columns: minmax(0, 1fr); padding: 20px 0 24px; }
-  .bond-view { margin-top: 18px; }
+  .bond { grid-template-columns: minmax(0, 1fr); padding: 0 0 32px; }
+  .bond-view { margin-top: 16px; padding-left: 0; }
 }
 @media (max-width: 560px) {
   .bond-choice label { grid-template-columns: auto minmax(0, 1fr) auto; }

@@ -1,10 +1,10 @@
 /* A tray of stickers: plain squares, the picture itself is the colour. */
 .sticker-part { border-radius: 16px; transition: box-shadow .2s; }
 .sticker-part[data-over] { box-shadow: 0 0 0 2px var(--primary); }
-.sticker-drop { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 42px 20px; border: 1px dashed var(--input); border-radius: 14px; color: var(--muted-foreground); }
+.sticker-drop { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 42px 20px; border: 1px dashed var(--input); border-radius: 12px; color: var(--muted-foreground); }
 .sticker-drop:hover { border-color: var(--primary); background: var(--hover); }
 .sticker-drop svg { width: 22px; height: 22px; stroke-width: 1.5; }
-.sticker-drop strong { margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--foreground); }
+.sticker-drop strong { margin-top: 4px; font-size: 16px; font-weight: 500; color: var(--foreground); }
 .sticker-drop small, .sticker-work { font-size: 13px; color: var(--muted-foreground); }
 .sticker-drop + * { margin-top: 14px; }
 .sticker-look { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
@@ -20,7 +20,7 @@
 .stickers button[aria-pressed=true] > span { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .stickers img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; border-radius: 6px; }
 .stickers [data-resting] img { opacity: .38; }
-.stickers small { display: -webkit-box; overflow: hidden; font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.stickers small { display: -webkit-box; overflow: hidden; font-size: 13px; line-height: 1.45; color: var(--muted-foreground); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .stickers [data-blank] small { color: var(--soul-warm); }
 .stickers span span, .sticker-gone { font-size: 12px; color: var(--faint); }
 
@@ -37,7 +37,7 @@
 .sticker-foot > :first-child { margin-left: -8px; }
 
 .sticker-sent { display: block; width: fit-content; border-radius: 12px; animation: sticker-in .32s cubic-bezier(.2, .8, .3, 1.2) both; }
-.sticker-sent img { max-width: 148px; max-height: 148px; border-radius: 10px; }
+.sticker-sent img { max-width: 148px; max-height: 148px; border-radius: 8px; }
 @keyframes sticker-in { from { opacity: 0; transform: translateY(6px) scale(.94); } }
 @media (max-width: 560px) { .stickers { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .sticker-sent { animation: none; } }

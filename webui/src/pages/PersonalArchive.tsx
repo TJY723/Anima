@@ -276,7 +276,7 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
         <div className="archive-tools">
           {chapter !== "habit" && (
             <Select value={kind || "__all__"} onValueChange={v => { filter(v === "__all__" ? "" : v); reset(); }}>
-              <SelectTrigger size="sm" aria-label="记忆类型" className="h-8 min-w-[104px] bg-card text-[12.5px]">
+              <SelectTrigger size="sm" aria-label="记忆类型" className="h-8 min-w-[104px] bg-card text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -286,7 +286,7 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
             </Select>
           )}
           <Select value={oldest ? "old" : "new"} onValueChange={v => { sort(v === "old"); reset(); }}>
-            <SelectTrigger size="sm" aria-label="时间顺序" className="h-8 min-w-[104px] bg-card text-[12.5px]">
+            <SelectTrigger size="sm" aria-label="时间顺序" className="h-8 min-w-[104px] bg-card text-[13px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

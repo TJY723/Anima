@@ -166,7 +166,8 @@ async def exercise(args, compose, c, report):
                 tag = bridge.accept("qq", "demo", "001" + str(i))
                 assert tag
                 message = "先给我一个简单的例子。"
-                hint = await bridge.recall(tag, message)
+                hint, voice = await bridge.recall(tag, message)
+                assert voice == ""
                 assert (private in hint) == (i == 0)
                 for _ in range(2):
                     await bridge.capture(tag, message, "好，我们从一个例子开始。", str(summary["cycles"]), "session")
@@ -191,8 +192,12 @@ async def exercise(args, compose, c, report):
         verify_counts()
         again = Bridge(endpoint, http)
         assert await again.connect(key) == key
-        tag = again.accept("qq", "demo", "0010")
-        assert private in await again.recall(tag, "偏好")
+        for i in range(len(people)):
+            tag = again.accept("qq", "demo", "001" + str(i))
+            assert tag
+            hint, voice = await again.recall(tag, "偏好")
+            assert voice == ""
+            assert (private in hint) == (i == 0)
         check_dsh()
         summary["restart_verified"] = True
         c.delete("/api/tokens/" + grants[0]["id"], headers=h).raise_for_status()

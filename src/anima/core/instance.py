@@ -607,7 +607,7 @@ class Anima:
                         if change:
                             valid = valid and corrections.proposed(self, soul_id, clean_msg) == change
                     if valid:
-                        reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used, approved=approved)
+                        reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, approved)
                     if checked:
                         if invents(level, reply, known):
                             # The first wording passed. Do not let the stylist introduce an event or a place.
@@ -779,8 +779,8 @@ class Anima:
             + ("\n\n" + told(level, audience) if level else "")
         )
 
-    def _before_saying(self, soul_id: str, reply: str, message: str, manner: Manner, role: Any, *,
-                       approved: dict[str, str] | None) -> tuple[str, dict[str, Any]]:
+    def _before_saying(self, soul_id: str, reply: str, message: str, manner: Manner,
+                       approved: dict[str, str]) -> tuple[str, dict[str, Any]]:
         """Leave out what the owner does not want to hear. A second call is made only where they allowed it."""
         said = manner.tidy(reply, message)
         tidied, rewritten = said != reply, False
@@ -788,8 +788,8 @@ class Anima:
         left = manner.found(said, message, recent)
         if left and manner.mend == "model" and not grave(message):
             try:
-                again = self.gateway.chat(self.manner.rewrite(said, manner, left), role=role, purpose="soul_rewrite",
-                                          temperature=.3, approved=approved).content.strip()
+                again = self.gateway.chat(self.manner.rewrite(said, manner, left), role=approved["role"],
+                                          purpose="soul_rewrite", temperature=.3, approved=approved).content.strip()
                 again = manner.tidy(again, message)
                 after = manner.found(again, message, recent)
                 # Keep the first answer when the second lost most of it, grew, or is no better.

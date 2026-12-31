@@ -101,7 +101,9 @@ def growing(raw: str, me: str, names: list[str]) -> str:
 
 class Together:
     def __init__(self, db: Database, gateway: ModelGateway, world: WorldService, manner: MannerService,
-                 recall: Callable[..., dict[str, Any]], before_saying: Callable[..., tuple[str, dict[str, Any]]], owner_id: str) -> None:
+                 recall: Callable[..., dict[str, Any]],
+                 before_saying: Callable[[str, str, str, Manner, dict[str, str]], tuple[str, dict[str, Any]]],
+                 owner_id: str) -> None:
         self.db = db
         self.gateway = gateway
         self.world = world
@@ -333,7 +335,7 @@ class Together:
             return None, []
         if _QUIET.fullmatch(text):
             return "", []
-        said, _ = self.before_saying(me["id"], text, message, manner, target["role"])
+        said, _ = self.before_saying(me["id"], text, message, manner, target)
         return said, [ref for ref in sent_refs(compiled) if ref.startswith("mem_")]
 
     def talk(self, tid: str, body: TurnIn, live: Live, tell: Callable[[dict[str, Any]], None]) -> dict[str, Any]:

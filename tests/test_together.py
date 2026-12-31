@@ -12,7 +12,7 @@ from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.secrets import MemorySecretStore
 from anima.core.services.gateway import Stopped
 from anima.core.services.live import Live
-from anima.core.services.manner import Manner
+from anima.core.services.manner import HabitsIn, Manner
 from anima.core.services.together import LinesIn, TableIn, TurnIn, growing, own_words
 from test_live import sse
 
@@ -69,6 +69,24 @@ def test_everyone_answers_and_hears_who_spoke_before(s):
     # None of this is a private conversation, a memory or a feeling.
     assert not s.db.query("SELECT 1 FROM raw_events") and not s.db.query("SELECT 1 FROM memories") and not s.db.query("SELECT 1 FROM relationship_sources")
     assert {e["purpose"] for e in s.gateway.list_egress()} == {"soul_together"}
+
+
+def test_style_rewrite_stays_with_the_model_approved_by_the_table(s, monkeypatch):
+    s.manner.set_habits(HabitsIn(model="words", plain=["purple"], mend="model"))
+    s.answers.append("空气仿佛凝固了，今天早点睡吧。")
+    original, chat, attempts = s.life.pen.target(), s.gateway.chat, []
+
+    def switch_after_reply(*args, **kwargs):
+        attempts.append((kwargs["purpose"], kwargs["approved"]))
+        result = chat(*args, **kwargs)
+        other = s.gateway.create_provider("另一家", "openai_compatible", "https://changed.invalid/v1")
+        s.gateway.set_role("chat", other["id"], "words")
+        return result
+
+    monkeypatch.setattr(s.gateway, "chat", switch_after_reply)
+    assert spoken(s.say("今天有点累", to=[s.ids[0]])) == [s.ids[0]]
+    assert attempts == [("soul_together", original), ("soul_rewrite", original)]
+    assert len(s.calls) == 1
 
 
 def test_spoken_to_by_name_or_choice(s):

@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound
-from anima.core.services.feelings import Disposition, Reading, correct, earlier_moments, feelings, observe_moment
+from anima.core.services import growth
+from anima.core.services.feelings import Disposition, Reading, _ms, correct, earlier_moments, feelings, observe_moment
 from anima.core.services.openings import opening
 from anima.core.services.relationship_signals import WINDOW, Turn, infer, known_key, read_turn
 from anima.core.services.response import plan
@@ -161,7 +163,8 @@ class RelationshipService:
         voice = override or (Voice.model_validate_json(row["voice_json"]) if row else Voice())
         muted = set(json.loads(row["muted_json"])) if row else set()
         turn = read_turn(query) if isinstance(query, str) else query
-        state = feelings(self.db, person, soul, detail=detail, setting=disposition, voice=voice.model_dump())
+        now = datetime.now(timezone.utc)
+        state = feelings(self.db, person, soul, detail=detail, setting=disposition, voice=voice.model_dump(), now=now)
         history = self.db.query(
             "SELECT e.id,e.session_id,e.platform,e.occurred_at AS at,e.time_estimated,"
             " substr(e.content,1,501) AS content,r.excluded FROM relationship_sources r"
@@ -201,6 +204,11 @@ class RelationshipService:
             # Right after a quarrel or a wish to be left alone, being close is nothing to act on.
             tense = any(t["kind"] in ("space", "repair") and not t["inferred"] for t in state["threads"])
             values["bond"] = "" if direction.restrained or tense else bond
+            values["growth"] = ""
+            if (state["owner"] and state["enabled"] and not state["locked"] and not state["paused"]
+                    and not tense and not direction.restrained and not turn.serious and not turn.denied
+                    and manual["attitude"] is None and isinstance(query, str)):
+                values["growth"] = growth.for_turn(self.db, person, soul, _ms(now), direction.intent, query)
             values["voice"] = voice.guidance(turn, turns=turns, recent_replies=replies)
             values.update(
                 disposition=state["disposition"],
@@ -234,6 +242,7 @@ class RelationshipService:
             )[0],
             "manual": manual,
             "feelings": state,
+            "growth": growth.patterns(self.db, person, soul, _ms(now)) if state["owner"] else [],
             "voice": voice.model_dump(),
             "muted": sorted(muted),
             "insights": observations,
@@ -288,6 +297,7 @@ class RelationshipService:
                 ("direction", "这次怎么回应"),
                 ("bond", "你们现在"),
                 ("method", "这次怎么解决"),
+                ("growth", "相处中养成的习惯"),
                 ("understanding", "默契线索"),
                 ("impression", "相处印象"),
                 ("attitude", "回应倾向"),

@@ -7,6 +7,8 @@ import re
 from collections import defaultdict
 from typing import Any, NamedTuple
 
+from anima.core.services.growth import MUTE_KEYS
+
 WINDOW = 60
 
 
@@ -316,7 +318,7 @@ def _fragments(text: str) -> set[str]:
 
 
 def known_key(key: str) -> bool:
-    return key in {c.key for c in _CUES} or key == "habit" or bool(re.fullmatch("phrase_[0-9a-f]{16}", key))
+    return key in MUTE_KEYS or key in {c.key for c in _CUES} or key == "habit" or bool(re.fullmatch("phrase_[0-9a-f]{16}", key))
 
 
 def durable_style(text: str) -> bool:

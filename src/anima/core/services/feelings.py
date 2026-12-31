@@ -22,6 +22,7 @@ from anima.core.services.appraisal import SIGNALS, appraise, eligible_text
 Disposition = Literal["auto", "balanced", "gentle", "frank", "calm", "playful"]
 HOUR = 3_600_000
 DAY = 24 * HOUR
+GREETING_WINDOW = 12 * HOUR
 PACES = {"calm": 0.85, "gentle": 1.25, "playful": 0.8, "frank": 0.95}
 TOPICS = {
     "sleep": ("睡眠", r"睡|熬夜|失眠|梦魇|\bsleep|insomnia"),
@@ -238,7 +239,7 @@ class Thread:
             "status": "overdue" if overdue else "open",
             "cause": self.cause,
             "inferred": self.inferred,
-            "recent_greeting": self.greeting_at is not None and now - self.greeting_at <= 12 * HOUR,
+            "recent_greeting": self.greeting_at is not None and now - self.greeting_at <= GREETING_WINDOW,
         }
 
     def live(self, now: int) -> bool:
@@ -293,8 +294,11 @@ class Arc:
             # A completed greeting can be observed even when an adapter does not save replies.
             # It is an opportunity for a check-in, never proof that a model actually asked.
             for thread in self.open.values():
-                if thread.live(at):
+                if thread.live(at) and (thread.greeting_at is None or at - thread.greeting_at > GREETING_WINDOW):
                     thread.greeting_at = at
+            # Repeated greetings in one conversation do not restart the mood's decay clock.
+            if self.current == "return" and at - self.last <= GREETING_WINDOW:
+                return
         elif kind == "resume":
             self._close("space", "", at)
         elif kind == "plan":

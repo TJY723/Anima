@@ -33,6 +33,12 @@ _PLAN = re.compile(r"(?:原定|原来|本来|最初|原先|改到|改成|现在|
                    r"^(?:那|所以|对了)?(?:我们|我|咱们)(?:周几|星期几|哪天|几号)(?:去|来|到|出发|看|参加|要去|走|见面)"
                    r"(?!.*(?:合适|比较好|最好|更好|建议|推荐|怎么样|可以|方便|你觉得))|"
                    r"(?:上次|那天|那次|第一次).{0,12}(?:见面|碰面|遇到|约会).{0,6}(?:在哪|哪里|哪儿|什么时候|几点)")
+# A question about a shared meeting can omit both “记得” and an explicit date.
+_MEETING = re.compile(
+    r"^(?!.*(?:比较好|更好|更合适|比较合适|好不好|方便吗))"
+    r"(?:(?:我们|咱们|咱俩|我俩|我和你|你和我)(?:(?:以前|之前|是不是|真的|有没有)?(?:见过(?:一|几|多少)?(?:次)?面|碰过面)"
+    r"|(?:那次|第一次)?(?:见面|碰面|相遇)(?:时|的时候|那[天晚]))|(?:见面|碰面)(?:的?那[天晚]))"
+)
 _FACT = re.compile(
     r"我(?:的|家的?)?[一-鿿]{0,8}?(?:叫(?:什么|啥)|生日|多大|几岁|住(?:在)?哪|(?:是)?(?:在)?哪(?:里|儿)?(?:工作|上班|上学|读书|长大|出生))|"
     r"我(?:平时|一直|一般|从小)?(?:最|更|比较|特别)?(?:喜欢|讨厌|爱|怕|不吃|不喝|不爱|不喜欢)[^，,]{0,12}?(?:(?<!为)什么|啥|哪|谁)|我对(?:什么|啥|哪)[^，,]{0,4}过敏"
@@ -142,7 +148,7 @@ def asks(message: str) -> Asked | None:
         if not remember and (_AHEAD.search(line) or _WORK.search(line)):
             continue
         said, past = _SAID.search(line), _PAST.search(line) and re.search(r"[我你咱]", line)
-        if not (remember or said or past or _FACT.search(line) or _PLAN.search(line)):
+        if not (remember or said or past or _FACT.search(line) or _PLAN.search(line) or _MEETING.search(line)):
             continue
         units = subject(line)
         if not units and not past and re.search(r"(?:记得|忘了|忘记|认得)(?:了)?(?:我们|我|咱们)(?:是谁|吗|嘛|了|没有?|呢|[?。！!])*$", line):

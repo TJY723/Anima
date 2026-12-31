@@ -20,7 +20,16 @@ _FUTURE = re.compile(
     r"^(?:(?:那|我们|你|要不|不如|如果|假如|可以|要不要|也许|建议|我想|我觉得|咱们|我提议|比如|之后|将来|下次|下一次|明天|以后|改天|想象一下)){1,6}"
     r"(?:可以|不妨|要不要|不如|试试|一起|考虑|假设|建议|打算|计划|去看看)|^(?:建议|不如|要不要|假如|想象一下|如果以后|下次可以)"
 )
-_CLAUSE = re.compile(r"[，,。！？!?;；\n]+|(?:但是|不过|可是|然而|只是我还记得|但我记得|但你|但那天)")
+# Future suggestions can still assert a detail about an earlier meeting.
+_PAST_DETAIL = re.compile(
+    r"上次|之前|那次|那天|上回|以前|曾经|还记得|去过|见过|说过|住过|昨天|去年|当时|"
+    r"(?:见面|碰面|相遇)(?:时|的|穿的|戴的|那[天晚])|(?:再|又)(?:去|穿|戴|住|吃|喝).{0,16}那[家件条座处]"
+)
+_PAIR = r"(?:我们|咱们|咱俩|我俩|我[和跟与]你|你[和跟与]我)"
+_MEETING = re.compile(rf"(?m)^{_PAIR}(?:只)?(见过一?面)(?=[，,。；;！!]|$)")
+_SHARED_MEETING = re.compile(rf"{_PAIR}(?!和|跟|与)[^，,。；;！？!?\n]{{0,30}}?(见过一?面)")
+_MEETING_DENIAL = re.compile(rf"{_PAIR}[^，,。；;！？!?\n]{{0,16}}?(?:从未|未曾|没有?|不曾)见过一?面")
+_CLAUSE = re.compile(r"[，,。！？!?;；\n]+|(?:但是|不过|可是|然而|只是我还记得|但我记得|但(?=你|那天))")
 _WHEN = re.compile(
     r"(?:星期|礼拜|周)[一二三四五六日天]|(?:上|下|这)周末?|前天|昨天|昨晚|今晚|今早|去年|前年|上个月|上次|上回|第一次|上星期|上个月|\d{4}[-/]\d{1,2}[-/]\d{1,2}"
 )
@@ -121,10 +130,12 @@ def unsupported(level: str, reply: str, known: str) -> bool:
     for piece in pieces:
         if neutral(piece) or _GENERAL.fullmatch(piece):
             continue
-        if _FUTURE.match(piece) and not re.search(
-            r"上次|之前|那次|那天|上回|以前|曾经|还记得|去过|见过|说过|住过|昨天|去年", piece
-        ):
+        if _FUTURE.match(piece) and not _PAST_DETAIL.search(piece):
             continue
+        if _SHARED_MEETING.search(piece) and _MEETING_DENIAL.search(known) and not _MEETING_DENIAL.search(piece):
+            return True
+        if "见过一面" in piece and "见过一面" not in known:
+            return True
         if _CONFIRM.fullmatch(piece) or _OPINION.fullmatch(piece):
             continue
         if re.fullmatch(r"(?:去|来|看|听|见|吃|试)过一次", piece) and any(
@@ -162,6 +173,10 @@ def unsupported(level: str, reply: str, known: str) -> bool:
 
 def _same_speaker(piece: str, line: str) -> bool:
     """A companion's first-person action is not the owner's, nor is a friend's the owner's."""
+    if shared := _SHARED_MEETING.search(piece):
+        source = _SHARED_MEETING.search(line)
+        if not source or shared[1] == "见过一面" and source[1] != shared[1]:
+            return False
     subject = _EMBELLISH.sub("", piece).lstrip()
     if re.match(r"我(?!们|俩|和你|跟你|记得|印象|觉得|想|知道|能|不确定)", subject):
         return bool(re.match(r"伙伴原话|伙伴本人|你(?:曾经|当时|说过)", line))
@@ -355,10 +370,10 @@ def fallback(level: str, question: str, known: str) -> tuple[str, str]:
         if len(days) == 1 and not re.search(r"可能|不去|取消|没说|未定|没有|待定|不确定", known):
             prefix = "原定" if "原定" in known else "我记得是"
             return f"{prefix}{days.pop()}。", "partial"
-    if level in ("clear", "faint") and re.search(r"(?:我们|咱们|我和你|你和我)(?:只)?见过一面", known):
+    if level in ("clear", "faint") and (meeting := _MEETING.search(known)) and not _MEETING_DENIAL.search(known):
         if re.search(r"哪[里儿]|地点|哪家|在哪", question):
-            return "只记得我们见过一面，在哪儿我想不起来了。", "partial"
-        return "我只记得我们见过一面，别的有点模糊了。", "partial"
+            return f"只记得我们{meeting[1]}，在哪儿我想不起来了。", "partial"
+        return f"我只记得我们{meeting[1]}，别的有点模糊了。", "partial"
     if re.search(r"哪[里儿]|地点|哪家|在哪", question):
         return "在哪儿我想不起来了。能给我一点提示吗？", "fallback"
     if re.search(r"哪天|什么时候|几[点号]|周几", question):

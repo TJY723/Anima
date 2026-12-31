@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import re
@@ -13,10 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from anima.core.db import Database, utcnow
 from anima.core.errors import AnimaError, Conflict, ModelGatewayError, NotFound, PolicyViolation
+from anima.core.services import bond_basis, growth
+from anima.core.services.appraisal import SIGNALS
 from anima.core.services.care import _PRESSURE
 from anima.core.services.feelings import TOPIC_LABELS, _iso, _ms
 from anima.core.services.gateway import ModelGateway
 from anima.core.services.pen import Pen, moment
+from anima.core.services.permissions import PermissionService
 from anima.core.services.stages import (
     STAGES,
     Words,
@@ -100,6 +104,7 @@ class BondService:
         self.gateway = gateway
         self.pen = pen
         self.owner = owner_id
+        self.permissions = PermissionService(db, owner_id)
         self._writing = threading.Lock()
         self._looked: dict[str, datetime] = {}
 
@@ -110,6 +115,11 @@ class BondService:
             raise NotFound("未找到这位伙伴")
 
     def read(self, soul: str) -> dict[str, Any]:
+        # Stage and relationship edits use separate revisions. Keep their evidence in one snapshot.
+        with self.db.tx():
+            return self._read(soul)
+
+    def _read(self, soul: str) -> dict[str, Any]:
         self._known(soul)
         if not is_on(self.db, soul):
             return {"enabled": False}
@@ -123,14 +133,22 @@ class BondService:
             mine = words_of(saved, n)
             stages.append({"stage": n, "name": mine[0], "how": mine[1], "usual": {"name": name, "how": how},
                            "at": _iso(reached[n]) if reached.get(n) else None})
-        paused = self.db.query_one("SELECT paused FROM relationship_settings WHERE person_id=? AND soul_id=?", (self.owner, soul))
+        pair = self.db.query_one(
+            "SELECT r.paused,r.revision,r.muted_json,s.affect_locked FROM principals p"
+            " LEFT JOIN soul_profiles s ON s.principal_id=p.id"
+            " LEFT JOIN relationship_settings r ON r.soul_id=p.id AND r.person_id=? WHERE p.id=?",
+            (self.owner, soul),
+        )
         return {
             "enabled": True, "revision": saved["revision"], "stage": stage, "chosen": saved["stage"] is not None,
-            "held": saved["held"], "paused": bool(paused and paused["paused"]), "stages": stages, "days": len(days),
+            "held": saved["held"], "paused": bool(pair["paused"]), "stages": stages, "days": len(days),
+            "relationship_revision": pair["revision"] or 0, "muted": json.loads(pair["muted_json"] or "[]"),
+            "growth": growth.patterns(self.db, self.owner, soul, now), "growth_locked": bool(pair["affect_locked"]),
+            "growth_rules": growth.RULES.copy(), "growth_choices": {key: item.label for key, item in SIGNALS.items()},
             "why": self._why(closer[-3:][::-1]),
             "open": next((OPEN[t["kind"]] for t in threads if t["kind"] in OPEN), ""),
             "view": {"text": saved["view"], "by": saved["view_by"], "at": saved["view_at"], "from": self._ground(soul, saved)} if saved["view"] else None,
-            "can_write": self._role() is not None,
+            "can_write": self._role() is not None and self._learning(soul),
         }
 
     def _why(self, closer: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -146,11 +164,14 @@ class BondService:
         """The line TA was thinking of. A sentence by the owner needs no grounds."""
         if saved["view_by"] != "ta":
             return None
-        event = self.db.query_one("SELECT e.id,e.session_id,e.content FROM bond_sources b JOIN raw_events e ON e.id=b.source_id WHERE b.soul_id=?", (soul,))
-        if event:
-            return {"text": clip(event["content"], 60), "event_id": event["id"], "session_id": event["session_id"]}
-        memory = self.db.query_one("SELECT m.id,m.content FROM bond_sources b JOIN memories m ON m.id=b.source_id WHERE b.soul_id=? AND m.deleted_at IS NULL", (soul,))
-        return {"text": clip(memory["content"], 60), "memory_id": memory["id"]} if memory else None
+        ref = self.db.query_one("SELECT source_id FROM bond_sources WHERE soul_id=?", (soul,))
+        row = bond_basis.source(self.db, soul, ref[0]) if ref else None
+        if not row:
+            return None
+        text = clip(row["content"], 60)
+        if "session_id" in row.keys():
+            return {"text": text, "event_id": row["id"], "session_id": row["session_id"]}
+        return {"text": text, "memory_id": row["id"]}
 
     # ------------------------------------------------------------------ what the owner decides
 
@@ -191,11 +212,22 @@ class BondService:
     def _role(self) -> str | None:
         return next((r for r in ("chat", "extraction") if self.gateway.is_configured(r)), None)
 
+    def _learning(self, soul: str) -> bool:
+        if not is_on(self.db, soul) or not self.permissions.may_use_personal_space(soul):
+            return False
+        return not self.db.query_one(
+            "SELECT 1 FROM principals p LEFT JOIN soul_profiles s ON s.principal_id=p.id"
+            " LEFT JOIN relationship_settings r ON r.soul_id=p.id AND r.person_id=?"
+            " WHERE p.id=? AND (r.paused=1 OR s.affect_locked=1)", (self.owner, soul),
+        )
+
     def write(self, soul: str) -> dict[str, Any]:
         """Now, because the owner asked. It goes to the model the two of them talk through."""
         self._known(soul)
         if not is_on(self.db, soul):
             raise PolicyViolation("这位伙伴没有打开心情与关系，可以在「设置」里打开")
+        if not self._learning(soul):
+            raise PolicyViolation("请先检查学习、心情锁定和专属空间的读取权限")
         role = self._role()
         if not role:
             raise PolicyViolation("请先设置一个对话模型")
@@ -219,7 +251,7 @@ class BondService:
             if not last or now - moment(last["at"]) < CALM:
                 continue
             self._looked[soul] = now
-            if not is_on(self.db, soul) or not self._due(soul, now):
+            if not self._learning(soul) or not self._due(soul, now):
                 continue
             try:
                 self._say(soul, "extraction", now.date().isoformat())
@@ -244,24 +276,28 @@ class BondService:
 
     def _material(self, soul: str, closer: list[dict[str, Any]]) -> list[tuple[str, str]]:
         """What the owner did and said, one true line each. The line behind the last sentence only returns when nothing else is left."""
-        lines = self.db.query(
-            "SELECT e.id,e.content FROM relationship_sources r JOIN raw_events e ON e.id=r.event_id WHERE r.person_id=? AND r.soul_id=?"
-            " AND r.excluded=0 ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 60", (self.owner, soul))
-        moments = [self.db.query_one("SELECT id,content FROM raw_events WHERE id=?", (m["id"],)) for m in closer[-4:] if m["kind"] == "kept"]
-        known = self.db.query(
-            "SELECT m.id,m.content FROM memories m JOIN characters c ON c.character_namespace_id=m.namespace_id WHERE c.id=?"
-            " AND m.deleted_at IS NULL AND m.temporal!='expired' AND m.epistemic!='ai_inferred' AND NOT EXISTS"
-            " (SELECT 1 FROM memory_sources x JOIN relationship_sources r ON r.event_id=x.source_id"
-            "  WHERE x.memory_id=m.id AND x.source_kind='event' AND r.excluded=1)"
-            " ORDER BY m.pinned DESC,m.updated_at DESC LIMIT 30", (soul,))
+        lines = self.db.query(bond_basis.EVENTS + " ORDER BY r.spoken_at DESC,r.seq DESC LIMIT 60", (soul,))
+        moments = [bond_basis.source(self.db, soul, m["id"]) for m in closer[-4:] if m["kind"] == "kept"]
+        known = self.db.query(bond_basis.MEMORIES + " ORDER BY m.pinned DESC,m.updated_at DESC LIMIT 30", (soul,))
         found: dict[str, str] = {}
-        for rows, most, says in ((moments, 3, "对方说："), (known, 8, ""), (lines, 12, "对方说：")):
-            fit = [r for r in rows if r["id"] not in found and len(r["content"].strip()) >= 8 and permitted(r["content"])]
-            found |= {r["id"]: says + clip(r["content"] if says else _OWNER.sub("对方", r["content"]), 100) for r in fit[:most]}
+        for rows, most in ((moments, 3), (known, 8), (lines, 12)):
+            fit = [r for r in rows if r and r["id"] not in found and len(r["content"].strip()) >= 8 and permitted(r["content"])]
+            found |= {r["id"]: self._line(r) for r in fit[:most]}
         used = {r["source_id"] for r in self.db.query("SELECT source_id FROM bond_sources WHERE soul_id=?", (soul,))}
         items = [x for x in found.items() if x[0] not in used] or list(found.items())
         random.shuffle(items)
         return items
+
+    @staticmethod
+    def _line(row) -> str:
+        if "session_id" in row.keys():
+            return "对方说：" + clip(row["content"], 100)
+        return clip(_OWNER.sub("对方", row["content"]), 100)
+
+    def _recheck(self, soul: str, source: str, fact: str) -> None:
+        current = bond_basis.source(self.db, soul, source)
+        if not self._learning(soul) or not current or not permitted(current["content"]) or self._line(current) != fact:
+            raise Conflict("学习设置或依据已经改变，请核对后再试一次")
 
     def _say(self, soul: str, role: str, today: str = "") -> None:
         if not self._writing.acquire(blocking=False):
@@ -274,7 +310,9 @@ class BondService:
                 c.execute("INSERT INTO soul_bonds(soul_id,tried_on,updated_at) VALUES (?,?,?)"
                           " ON CONFLICT(soul_id) DO UPDATE SET tried_on=CASE WHEN excluded.tried_on='' THEN tried_on ELSE excluded.tried_on END",
                           (soul, today, utcnow()))
-            items = self._material(soul, closer)
+                if not self._learning(soul):
+                    raise Conflict("学习设置已经改变，请核对后再试一次")
+                items = self._material(soul, closer)
             if not items:
                 raise PolicyViolation("TA 还不够了解你，先多聊几句")
             author = self.pen.author(soul)
@@ -290,6 +328,7 @@ class BondService:
             ask = [{"role": "system", "content": RULES.format(me=author.name, who=author.intro or "你的设定还没有写。", stage=f"{name}。{how}")},
                    {"role": "user", "content": "对方的事：" + fact}]
             for last in (False, False, True):
+                self._recheck(soul, source, fact)
                 parsed, _ = self.gateway.chat_json(ask, role=role, purpose=PURPOSE, item_refs=[source], temperature=.7)
                 try:
                     view = self.checked(parsed, fact, author.style.get("avoid", []))
@@ -299,11 +338,10 @@ class BondService:
                         raise
             with self.db.tx() as c:
                 # While the model was busy the owner may have written a sentence, changed the stage or taken the line back.
+                self._recheck(soul, source, fact)
                 done = c.execute(
-                    "UPDATE soul_bonds SET view=?,view_by='ta',view_at=?,view_stage=?,updated_at=? WHERE soul_id=? AND revision=?"
-                    " AND (EXISTS (SELECT 1 FROM relationship_sources WHERE event_id=? AND excluded=0)"
-                    "  OR EXISTS (SELECT 1 FROM memories WHERE id=? AND deleted_at IS NULL))",
-                    (view, utcnow(), stage, utcnow(), soul, saved["revision"], source, source)).rowcount
+                    "UPDATE soul_bonds SET view=?,view_by='ta',view_at=?,view_stage=?,updated_at=? WHERE soul_id=? AND revision=?",
+                    (view, utcnow(), stage, utcnow(), soul, saved["revision"])).rowcount
                 if done:
                     c.execute("DELETE FROM bond_sources WHERE soul_id=?", (soul,))
                     c.execute("INSERT INTO bond_sources(soul_id,source_id) VALUES (?,?)", (soul, source))

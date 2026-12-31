@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from anima.core.db import Database, utcnow
+from anima.core.services.bond_basis import still_valid
 from anima.core.services.feelings import _LINKED, _PAIR, DAY, Arc, _date, _ms
 
 # The owner reads these lines on the page and the companion reads them before it answers, so they name nobody.
@@ -99,7 +100,10 @@ def saved_of(db: Database, soul: str) -> dict[str, Any]:
     if not row:
         return {"stage": None, "since_ms": None, "held": False, "words": {}, "view": "", "view_by": "", "view_at": None,
                 "view_stage": None, "tried_on": "", "revision": 0}
-    return {**dict(row), "held": bool(row["held"]), "words": checked_words(row["words_json"])}
+    saved = {**dict(row), "held": bool(row["held"]), "words": checked_words(row["words_json"])}
+    if saved["view_by"] == "ta" and saved["view"] and not still_valid(db, soul, saved["view_at"] or ""):
+        saved.update(view="", view_by="", view_at=None, view_stage=None)
+    return saved
 
 
 def reached_of(saved: dict[str, Any], days: list[int], closer: list[dict[str, Any]]) -> dict[int, int]:

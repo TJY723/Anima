@@ -14,7 +14,7 @@ from typing import Any, Iterable, Literal
 import httpx
 
 from anima.core.db import Database, utcnow
-from anima.core.errors import AnimaError, NotFound, PermissionDenied, PolicyViolation
+from anima.core.errors import AnimaError, Conflict, NotFound, PermissionDenied, PolicyViolation
 from anima.core.ids import new_id
 from anima.core.lock import DirectoryLock
 from anima.core.secrets import SecretStore, default_secret_store
@@ -62,6 +62,7 @@ from anima.core.services.story_writer import StoryWriter
 from anima.core.services.talk import PLATFORM as TALK
 from anima.core.services.talk import (
     PURPOSE,
+    RetryWithout,
     Talk,
     check_turn,
     clock,
@@ -348,6 +349,7 @@ class Anima:
         manner: Manner | None = None,
         address: str | None = None,
         again: bool = False,
+        retry_without: RetryWithout | None = None,
         scene: str = "",
         pictures: list[str] | None = None,
         eyes: str = "",
@@ -363,6 +365,7 @@ class Anima:
         ``tz`` is the owner's distance from UTC in minutes, so that the companion knows what time it is.
         ``manner`` tries a way of talking that has not been saved. Such a turn is never kept.
         ``again`` asks for another answer to the newest exchange. The old answer goes once the new one is there.
+        ``retry_without`` limits a text retry to other readable memories on the selected answer.
         ``scene`` is something the two only imagine, so nothing said in it is ever kept.
         ``pictures`` were put into the vault before. ``eyes`` names the model the page showed for looking at them.
         ``live`` shows the answer while it is being written and can stop it. A stopped turn is not kept.
@@ -377,6 +380,15 @@ class Anima:
         scene = " ".join(scene.split())
         if commit_turn and scene:
             raise PolicyViolation("场景里的话是想象，不会记进回忆")
+        text_retry = (again and turn and use_llm and commit_turn and audience == "dm"
+                      and not pictures and sender_platform is None and sender_external_id is None)
+        if retry_without and not text_retry:
+            raise PolicyViolation("只能在重答最近一句已保存的私聊时，临时排除一条记忆。")
+        turn = check_turn(turn) or new_id("event").removeprefix("evt_")
+        remaining = self.talk.retry_sources(soul_id, turn, clean_msg, retry_without) if text_retry else None
+        if remaining is not None:
+            history = None
+            allow_handoff = False
         shown: list[dict[str, str]] = []
         if pictures:
             if sender_external_id is not None:
@@ -387,7 +399,6 @@ class Anima:
             if live:
                 live.check()
         spoken_at = utcnow()
-        turn = check_turn(turn) or new_id("event").removeprefix("evt_")
         if commit_turn:
             self.talk.check_retry(soul_id, audience, turn, clean_msg)
         nearby, last = self.talk.before(soul_id, audience, len(history or []), turn)
@@ -426,6 +437,7 @@ class Anima:
             skip_events=nearby,
             include_manner=False,
             conversation=bool(real_chat),
+            only_memories=remaining,
         )
         compiled = rec["compiled_context"]
         meta = rec["meta"]
@@ -458,12 +470,13 @@ class Anima:
         spoken: dict[str, Any] = {"tidied": False, "rewritten": False, "left": []}
         model = (self.gateway.get_role(role_used) or {}).get("model", "") if role_used else ""
         manner = self.manner.through(manner or self.manner.of(soul_id), model)
-        drawing = use_llm and audience == "dm" and sender_external_id is None and self.pictures.will_draw(soul_id, clean_msg)
-        may_send = use_llm and audience == "dm" and sender_external_id is None and self.stickers.ready(soul_id)
+        can_send = use_llm and audience == "dm" and sender_external_id is None and remaining is None
+        drawing = can_send and self.pictures.will_draw(soul_id, clean_msg)
+        may_send = can_send and self.stickers.ready(soul_id)
         remind = Answer()
         if change:
             remind = Answer(change.hint)
-        elif use_llm and audience == "dm" and sender_external_id is None:
+        elif can_send:
             remind = self.reminders.hear(soul_id, message, name=soul["name"], key=f"talk:{soul_id}:{turn}",
                                          here=self.reminders.here(tz), keep=commit_turn, again=again)
             if commit_turn:
@@ -495,7 +508,8 @@ class Anima:
             sys_prompt = self._instructions(
                 soul_id, soul["name"], clean_msg, prompt_context, audience=audience, to_owner=to_owner, manner=manner, address=address,
                 decision=interaction,
-                model=model, level=level, opening=clock(tz, last) + spoke_first(history) + imagined(scene) + (retry(already) if again else "")
+                model=model, level=level, opening=clock(tz, last) + spoke_first(history) + imagined(scene)
+                + (retry(already if remaining is None else None) if again else "")
                 + (self.stickers.for_turn(soul_id, clean_msg) if may_send else "")
                 + ("\n" + remind.hint if remind.hint else "")
                 + ("对方想看画面。你能画图，画会跟在你这句话后面送到。先自然地应一句，不要说自己画不了，也不要用文字把整张画写出来。" if drawing else ""))
@@ -598,6 +612,8 @@ class Anima:
                 # Persist both lines and any replacement atomically. Never wait on a model under this lock.
                 with self.db.tx():
                     self.talk.check_retry(soul_id, audience, turn, clean_msg)
+                    if remaining is not None and self.talk.retry_sources(soul_id, turn, clean_msg, retry_without) != remaining:
+                        raise Conflict("重答时依据有变化，请重新打开最近一句的依据。")
                     # A withdrawal can arrive while the model is writing. Keep the last check and save under one lock.
                     if level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                         reply, check_result = fallback(level, clean_msg, "")
@@ -617,7 +633,7 @@ class Anima:
                     if current and (not again or current != already):
                         reply, generated_by = current, "llm"
                         choice = None
-                    elif generated_by == "llm" and reply != already:
+                    elif generated_by == "llm" and (reply != already or remaining is not None):
                         if already:
                             if not self.talk.newest(soul_id, audience, turn):
                                 raise PolicyViolation("只能给最近一句换个说法")

@@ -13,6 +13,8 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.services.events import EventService
@@ -27,6 +29,14 @@ THREAD_CHARS = 12_000
 TURN_KEY = r"^[0-9A-Za-z_-]{8,64}$"
 _OLD_TITLE = "交互体验台（%"
 _WEEK = "一二三四五六日"
+
+
+class RetryWithout(BaseModel):
+    """The owner selects one source on a specific, saved answer. This is never a standing preference."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    answer_id: str = Field(pattern=r"^evt_[0-9A-Za-z_-]{1,64}$")
+    memory_id: str = Field(pattern=r"^mem_[0-9A-Za-z_-]{1,64}$")
 
 
 def session_key(soul: str, audience: str) -> str:
@@ -200,6 +210,26 @@ class Talk:
         lines = self.page(soul, audience, limit=1)["lines"]
         return bool(lines) and lines[0]["turn"] == turn
 
+    def retry_sources(
+        self, soul: str, turn: str, message: str, omit: RetryWithout | None
+    ) -> frozenset[str] | None:
+        """Re-read the receipt and grants. Accept neither a client-supplied source list nor a stale tab."""
+        lines = self.page(soul, "dm", limit=2)["lines"]
+        if len(lines) == 2:
+            question, answer = lines
+            receipt = answer.get("receipt") or {}
+            if (question["role"] == "user" and question["turn"] == answer["turn"] == turn
+                    and question["content"] == message and receipt.get("can_retry_without")):
+                ids = frozenset(m["id"] for m in receipt["memories"])
+                if omit and answer["id"] == omit.answer_id and omit.memory_id in ids:
+                    return ids - {omit.memory_id}
+                # A previous answer can itself repeat the old version of an edited fact.
+                if not omit and (receipt["gone"] or any(m["corrected"] for m in receipt["memories"])):
+                    return ids
+        if omit:
+            raise Conflict("这句话或它的依据有变化，请重新打开最近一句的依据。")
+        return None
+
     def saved(self, soul: str, turn: str) -> dict[str, Any]:
         keys = {who: line_key(soul, turn, who) for who in ("me", "ta")}
         rows = {r["key"]: r for r in self.db.query(
@@ -296,6 +326,8 @@ class Talk:
                         for _, key, version in [ref.split(":")] if version.isdecimal() and len(version) < 20}
             asked = next((ref[6:] for ref in refs if ref.startswith("asked:")), None)
             found[turn] = {**call, "asked": asked, "versions": versions, "refs": [ref for ref in refs if ref.startswith("mem_")]}
+            if thread_id and audience == "dm" and not preview_call:
+                found[turn]["can_retry_without"] = True
         wanted = {ref for call in found.values() for ref in call["refs"]}
         known: dict[str, dict[str, Any]] = {}
         if wanted:

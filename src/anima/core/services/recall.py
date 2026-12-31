@@ -155,6 +155,7 @@ class RecallService:
         include_manner: bool = True,
         lookup: bool = False,
         conversation: bool = False,
+        only_memories: frozenset[str] | None = None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         clean_q = (query or "").strip()
@@ -175,6 +176,13 @@ class RecallService:
             if other_sender and audience == "dm":
                 allowed_vis = ("public",)
         personal = audience == "dm" and not other_sender
+        # A one-answer exclusion is an allowlist, including the empty set. Search locally, then
+        # intersect it with current grants before rehearsal, ranking, logging and prompt assembly.
+        # Summaries, relationship hints and old dialogue can repeat a fact without its source ID.
+        if only_memories is not None:
+            local_only = True
+            include_history = include_relationship = include_knowledge = False
+        personal_context = personal and only_memories is None
 
         # 0. Soul state (modules, values, will, affect, channels)
         soul_info: dict[str, Any] | None = None
@@ -209,7 +217,7 @@ class RecallService:
                     runtime_mode: Literal["eco", "deep"] = "deep"
                     auto_escalated = True
                     escalation_reason = "检测到历史/文档精确回溯意图，自动升档为深度思考"
-                elif clean_q and forgetting_on:
+                elif clean_q and forgetting_on and only_memories is None:
                     # Quick local probe: would an exact match hit a dormant memory?
                     probe = self.memories.search(
                         principal_id, clean_q, limit=6, allowed_visibilities=allowed_vis, log_access=False
@@ -255,11 +263,13 @@ class RecallService:
 
         # 2. L1: Subject summary + optional authorized personal base card (O(1) cached read)
         summaries: dict[str, Any] = {}
-        if personal and self.permissions.can(principal_id, self.global_namespace_id, "read"):
+        if personal_context and self.permissions.can(principal_id, self.global_namespace_id, "read"):
             summaries["global"] = self.digests.get_or_local("global", "global")
-        if soul_info and soul_info.get("digest"):
+        if only_memories is not None and soul_info:
+            soul_info = {k: v for k, v in soul_info.items() if k in ("id", "name", "soul_type", "modules", "preset", "persona")}
+        elif soul_info and soul_info.get("digest"):
             summaries["own"] = soul_info["digest"]
-        elif personal and principal_id != self.owner_id and own_readable:
+        elif personal_context and principal_id != self.owner_id and own_readable:
             try:
                 ag = self.agents.get(principal_id)
                 summaries["own"] = self.digests.get_or_local("agent", ag["id"])
@@ -272,7 +282,14 @@ class RecallService:
 
         # 3. L2: Structured memories (Audience Gate + Eco skips dormant; Deep wakes dormant + semantic vector)
         mem_pool_limit = max(limit * 3, 24) if use_deep else max(limit * 2, 16)
-        if clean_q:
+        if only_memories is not None:
+            # An edit can remove every search term. Select the surviving receipt IDs directly
+            # under the same visibility, expiry and namespace checks as an ordinary lookup.
+            raw_mem_hits = self._standing_memories(
+                principal_id, limit=mem_pool_limit, include_dormant=use_deep or not forgetting_on,
+                allowed_visibilities=allowed_vis, only_memories=only_memories,
+            )
+        elif clean_q:
             raw_mem_hits = self._search_memories(
                 principal_id, clean_q, limit=mem_pool_limit, query_vec=query_vec, allowed_visibilities=allowed_vis
             )
@@ -284,7 +301,7 @@ class RecallService:
                 allowed_visibilities=allowed_vis,
             )
 
-        if asked and (asked.units or asked.me) and not any(asked.answers(h) for h in raw_mem_hits):
+        if only_memories is None and asked and (asked.units or asked.me) and not any(asked.answers(h) for h in raw_mem_hits):
             # Only the owner's own chat also gets what merely might answer it. Elsewhere that would spill unrelated notes.
             seen = {h["id"] for h in raw_mem_hits}
             raw_mem_hits += [h for h in self.memories.wider(
@@ -295,7 +312,7 @@ class RecallService:
         updates = corrections.pending(self.db, principal_id) if soul_info else {}
         blocked = corrections.superseded(self.db, principal_id, updates) if personal and soul_info else corrections.Superseded(())
         recent_plan = None
-        if conversation and personal and not lookup:
+        if conversation and personal_context and not lookup:
             raw_mem_hits = corrections.for_chat(self.db, updates, self.owner_id, clean_q, raw_mem_hits)
             recent_plan = corrections.recent(updates, clean_q)
         else:
@@ -419,12 +436,12 @@ class RecallService:
             lookup=lookup,
             that_day=that_day,
             recent_plan=recent_plan,
-            world=self.world.for_turn(principal_id, clean_q) if self.world and personal and soul_info else "",
-            together=self.together.for_turn(principal_id, clean_q) if self.together and personal and soul_info else "",
-            dates=self.dates.for_turn(principal_id, clean_q) if self.dates and personal and soul_info else "",
-            life=self.life.for_turn(principal_id, clean_q) if self.life and personal and soul_info else "",
-            outside=self.life.around(principal_id, clean_q) if self.life and personal and soul_info else "",
-            circle=self._circle(principal_id, person, clean_q, personal) if audience == "dm" and soul_info else "",
+            world=self.world.for_turn(principal_id, clean_q) if self.world and personal_context and soul_info else "",
+            together=self.together.for_turn(principal_id, clean_q) if self.together and personal_context and soul_info else "",
+            dates=self.dates.for_turn(principal_id, clean_q) if self.dates and personal_context and soul_info else "",
+            life=self.life.for_turn(principal_id, clean_q) if self.life and personal_context and soul_info else "",
+            outside=self.life.around(principal_id, clean_q) if self.life and personal_context and soul_info else "",
+            circle=self._circle(principal_id, person, clean_q, personal) if audience == "dm" and soul_info and only_memories is None else "",
             manner=self.manner.hint(principal_id, clean_q, audience=audience, to_owner=not other_sender, through="app:mcp")
             if include_manner and self.manner and soul_info and mods.get("persona_facets") else "",
         )
@@ -763,13 +780,17 @@ class RecallService:
         return int(row[0]) if row else 0
 
     def _standing_memories(self, principal_id: str, *, limit: int, include_dormant: bool,
-                           allowed_visibilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+                           allowed_visibilities: tuple[str, ...] | None = None,
+                           only_memories: frozenset[str] | None = None) -> list[dict[str, Any]]:
         readable = self.permissions.readable_namespaces(principal_id)
-        if not readable:
+        if not readable or only_memories == frozenset():
             return []
         marks = ",".join("?" * len(readable))
         cond = "" if include_dormant else f" AND (m.pinned=1 OR m.activation >= {DORMANT_THRESHOLD})"
         params: list[Any] = list(readable)
+        if only_memories is not None:
+            cond += f" AND m.id IN ({','.join('?' * len(only_memories))})"
+            params.extend(sorted(only_memories))
         if allowed_visibilities:
             vmarks = ",".join("?" * len(allowed_visibilities))
             cond += f" AND m.visibility IN ({vmarks})"

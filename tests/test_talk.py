@@ -111,6 +111,88 @@ def test_private_things_never_reach_the_model_in_company(chat, audience):
     assert a.talk.page(sid, audience)["lines"] == []
 
 
+def test_reanswer_without_one_source_is_scoped_to_one_answer(chat):
+    a, model, sid = chat
+    skip = a.memories.add(a.owner_id, a.global_namespace_id, "摄影展的票在橘子信封里", pinned=True)
+    keep = a.memories.add(a.owner_id, a.characters.get(sid)["character_namespace_id"], "摄影展周六开幕")
+    url = f"/api/souls/{sid}/simulate"
+    data = dict(message="聊聊摄影展", mode="deep", commit_turn=True, use_llm=True, turn="fresh-one")
+    previous = a.simulate_soul_turn(sid, "上次说了橘子信封", commit_turn=True)
+    with owner_client(a, **OPTIONS) as c:
+        first = c.post(url, json=data).raise_for_status().json()
+        assert {m["id"] for m in first["receipt"]["memories"]} == {skip, keep}
+        count = a.db.query_one("SELECT recall_count FROM memories WHERE id=?", (skip,))[0]
+        params = dict(again=True, retry_without={"answer_id": first["saved"]["answer"], "memory_id": skip})
+        history = [{"role": "user", "content": previous["said"]}, {"role": "assistant", "content": previous["reply"]}]
+        before = len(model.sent)
+        fresh = c.post(url, json={**data, **params, "history": history}).raise_for_status().json()
+        assert len(model.sent) == before + 1
+        text = json.dumps(model.sent[-1], ensure_ascii=False)
+        assert "橘子信封" not in text and first["reply"] not in text and "周六开幕" in text
+        assert "橘子信封" not in json.dumps(fresh, ensure_ascii=False)
+        assert first["receipt"]["can_retry_without"]
+        assert fresh["saved"]["mine"] == first["saved"]["mine"] and fresh["saved"]["answer"] != first["saved"]["answer"]
+        assert [m["id"] for m in fresh["receipt"]["memories"]] == [keep]
+        assert a.db.query_one("SELECT recall_count FROM memories WHERE id=?", (skip,))[0] == count
+        assert a.talk.page(sid, "dm")["lines"][-1]["receipt"] == fresh["receipt"]
+        assert c.post(url, json={**data, **params}).status_code == 409
+        assert len(model.sent) == before + 1
+        other = c.post(url, json={**data, "turn": "fresh-two"}).raise_for_status().json()
+        assert skip in {m["id"] for m in other["receipt"]["memories"]} and len(lines(a, sid)) == 6
+
+
+def test_reanswer_rejects_unrelated_sources_and_stale_answers_before_sending(chat):
+    a, model, sid = chat
+    mid = a.memories.add(a.owner_id, a.global_namespace_id, "摄影展的票在信封里")
+    other = a.characters.create("晚风")
+    url = f"/api/souls/{sid}/simulate"
+    data = dict(message="聊聊摄影展", commit_turn=True, use_llm=True, turn="fresh-one")
+    with owner_client(a, **OPTIONS) as c:
+        first = c.post(url, json=data).raise_for_status().json()
+        source = {"answer_id": first["saved"]["answer"], "memory_id": mid}
+        redo = {**data, "again": True, "retry_without": source}
+        for extra in ({"again": False}, {"commit_turn": False}, {"audience": "group"}, {"use_llm": False},
+                      {"pictures": ["image"]}, {"retry_without": {**source, "unexpected": 1}}):
+            assert c.post(url, json={**redo, **extra}).status_code == 422
+        fake = {**source, "memory_id": "mem_" + "0" * 26}
+        assert c.post(url, json={**redo, "retry_without": fake}).status_code == 409
+        assert c.post(f"/api/souls/{other}/simulate", json=redo).status_code == 409
+        assert len(model.sent) == 1
+        model.down = True
+        failed = c.post(url, json=redo).raise_for_status().json()
+        assert failed["generated_by"] != "llm"
+        assert a.talk.page(sid, "dm")["lines"][-1]["receipt"] == first["receipt"]
+        model.down = False
+        a.simulate_soul_turn(sid, "新的话题", commit_turn=True)
+        before = len(model.sent)
+        assert c.post(url, json=redo).status_code == 409 and len(model.sent) == before
+
+
+def test_reanswer_after_receipt_edit_never_quotes_the_superseded_answer(chat):
+    a, model, sid = chat
+    mid = a.memories.add(a.owner_id, a.global_namespace_id, "摄影展周三开幕", pinned=True)
+    args = dict(message="聊聊摄影展", mode="deep", commit_turn=True, turn="edit-again")
+    first = a.simulate_soul_turn(sid, **args)
+    assert "周三" in model.words
+    a.memories.update(a.owner_id, mid, {"content": "摄影展周五开幕"}, revision=1)
+    second = a.simulate_soul_turn(sid, again=True, **args)
+    prompt = json.dumps(model.sent[-1], ensure_ascii=False)
+    assert first["reply"] not in prompt and "周三" not in prompt and "周五" in prompt
+    assert [(m["id"], m["corrected"]) for m in second["receipt"]["memories"]] == [(mid, False)]
+
+
+def test_a_changed_memory_can_lose_all_search_words_and_still_answer_the_same_question(chat):
+    a, model, sid = chat
+    mid = a.memories.add(a.owner_id, a.characters.get(sid)["character_namespace_id"], "摄影展周三开幕")
+    args = dict(message="聊聊摄影展", mode="eco", commit_turn=True, turn="edit-topic")
+    first = a.simulate_soul_turn(sid, **args)
+    assert [m["id"] for m in first["receipt"]["memories"]] == [mid]
+    a.memories.update(a.owner_id, mid, {"content": "改到周五傍晚六点了"}, revision=1)
+    fresh = a.simulate_soul_turn(sid, again=True, **args)
+    assert "改到周五傍晚六点了" in json.dumps(model.sent[-1], ensure_ascii=False)
+    assert [m["id"] for m in fresh["receipt"]["memories"]] == [mid]
+
+
 def test_the_receipt_stays_with_a_saved_answer(chat):
     a, _, sid = chat
     own = a.characters.get(sid)["character_namespace_id"]

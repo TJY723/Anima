@@ -75,7 +75,7 @@ from anima.core.services.speech import SayIn, SpeechSave
 from anima.core.services.stickers import Borrow, Exchange, LookAt, Several, StickerEdit, StickerRules
 from anima.core.services.story_writer import Role as WriterRole
 from anima.core.services.story_writer import WriteChoice
-from anima.core.services.talk import TURN_KEY
+from anima.core.services.talk import TURN_KEY, RetryWithout
 from anima.core.services.tiers import tier_of
 from anima.core.services.together import LinesIn, TableIn, TurnIn
 from anima.core.services.world import Gathering, WorldSettings
@@ -298,6 +298,7 @@ class SoulSimulateRequest(SenderContext):
     tz: int | None = Field(None, ge=-840, le=840)
     # Another answer to the newest exchange, and a setting both only imagine.
     again: bool = Field(False, strict=True)
+    retry_without: RetryWithout | None = None
     scene: str = Field("", max_length=200)
     # Pictures put up beforehand, and the model the page showed as the one that looks at them.
     pictures: list[str] = Field([], max_length=3)
@@ -307,6 +308,11 @@ class SoulSimulateRequest(SenderContext):
     def _something_said(self):
         if not self.message and not self.pictures:
             raise ValueError("先写一句话，或者选一张图")
+        if self.retry_without and not (
+            self.again and self.turn and self.use_llm and self.commit_turn and self.audience == "dm"
+            and not (self.pictures or self.scene or self.sender_platform or self.sender_external_id)
+        ):
+            raise ValueError("只能在重答最近一句已保存的私聊时，临时排除一条记忆。")
         return self
 
 
@@ -1335,7 +1341,8 @@ def create_app(
             prior = jr.memories.get(jr.owner_id, mid)
             jr.memories.update(jr.owner_id, mid, body.changes, reason=body.reason or "用户编辑",
                                revision=body.revision)
-        detail = get_memory(mid)
+            # Return exactly the revision this edit produced, even if a second tab is waiting to save.
+            detail = get_memory(mid)
         if "content" in body.changes:
             detail["affected_reminders"] = corrections.related_reminders(jr, prior["namespace_id"], prior["content"])
         jr.digests.refresh_for_namespace(detail["namespace_id"], use_llm=False)
@@ -2751,7 +2758,7 @@ def _line_by_line(work: Callable[[Callable[[dict], None]], dict]) -> StreamingRe
 
 def _turn(body: SoulSimulateRequest) -> dict[str, Any]:
     names = ("message", "audience", "channel_label", "mode", "use_llm", "commit_turn", "sender_platform", "sender_external_id",
-             "turn", "tz", "again", "scene", "pictures", "eyes", "review_memory")
+             "turn", "tz", "again", "scene", "pictures", "eyes", "review_memory", "retry_without")
     return {**{name: getattr(body, name) for name in names}, "history": [line.model_dump() for line in body.history]}
 
 

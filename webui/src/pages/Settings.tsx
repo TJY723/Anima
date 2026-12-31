@@ -314,7 +314,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
                 <td className="whitespace-nowrap text-muted-foreground">{fmtTime(e.at)}</td>
                 <td>{PURPOSE_LABEL[e.purpose] ?? e.purpose}</td>
                 <td>{e.provider} <span className="text-muted-foreground">{e.model}</span></td>
-                <td>{e.item_refs?.filter(ref => !ref.startsWith("turn:")).length ?? 0} 项</td>
+                <td>{e.item_refs?.filter(ref => !/^(turn|asked):/.test(ref)).length ?? 0} 项</td>
                 <td className="tabular-nums">{((e.tokens_in ?? 0) + (e.tokens_out ?? 0)).toLocaleString()}</td>
                 <td title={e.error ?? (e.duration_ms != null ? e.duration_ms + " 毫秒" : undefined)}>
                   {e.status === "ok" ? "成功" : <span className="text-destructive">失败</span>}</td>

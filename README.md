@@ -7,7 +7,8 @@
 **容器会换，灵魂不散。**
 
 养一个只属于你的 AI 伙伴。TA 记得你们的事，有自己的性格和心情。<br>
-今天在 QQ 里聊，明天在 Codex 里干活，都是同一个 TA。
+今天在 QQ 里聊，明天在 Codex 里干活，都是同一个 TA。<br>
+项目做到一半换个 AI，也能从上次停下的地方接着做。
 
 <a href="https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe"><img src="docs/design/download-windows.svg" width="280" alt="下载 Windows 版"></a>
 
@@ -19,16 +20,28 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，你们走到了哪个阶段，TA 怎么看你，各个应用和模型的连接状态">
+  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，手上的项目做到了哪里，你们走到了哪个阶段，TA 怎么看你">
 </picture>
 
 <div align="center"><sub>截图里的伙伴和故事都是虚构的。你安装后从空白开始。</sub></div>
+
+## 换个 AI，接着做
+
+在 Codex 里做到一半，换到 Claude Code，通常要把项目从头讲一遍。项目放在 Anima 里，另一边说一句「接着做」就行。
+
+- **接手前先读。** 要求、已经做了什么、下一步是什么，另一个 AI 自己会去看。
+- **做完一步就写回。** 你在 Anima 里看得到做到了百分之几，谁在哪个应用里改的，每一版都留着。
+- **能看能改由你定。** 每个项目单独授权。两边同时改时，后写的那个要先读最新的，不会悄悄盖掉。
+
+<img src="docs/design/project-handoff.png" alt="虚构的声音地图项目：你定下要求，Codex 做到 40%，Claude Code 接着做到 65%，下面写着要求、交接和下一步">
+
+在「项目」里建好项目和任务，在「协作权限」里选「可以更新」，再把两个应用都连上。交接的是进度和说明，代码还在你自己的文件夹里。[具体怎么用](docs/product/people-and-projects.md#handoff)
 
 ## 这是一个初级版本
 
 1.4.0 仍是公开测试版。主要功能已经能用，但还年轻，一定会有不顺手和出错的地方。遇到了请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
 
-目前还没充分测过的有：各家真实模型服务、云端声音、麦克风、QQ 群聊，主动消息和提醒在 QQ、微信里的送达，QQ 里的语音和表情包，用真手机连 DeepSeek Harness，以及连续多天运行。
+目前还没充分测过的有：各家真实模型服务、较大项目的多次接力（目前只用一个小网页，真实跑通过一次 Codex 到 Claude Code）、云端声音、麦克风、QQ 群聊，主动消息和提醒在 QQ、微信里的送达，QQ 里的语音和表情包，用真手机连 DeepSeek Harness，以及连续多天运行。
 
 ## TA 能做什么
 
@@ -86,8 +99,6 @@
 | DeepSeek Harness | 装「Anima 记忆」插件，安卓手机上的也能扫码连。[图解](docs/adapters/dsh.md) |
 | ChatGPT 等网页 | 挑好要带的记忆，复制过去 |
 | 自己的 Linux 服务器 | 电脑关机后也能用。[部署说明](docs/product/server.md) |
-
-手头的项目也能交接。一个助手做到一半，换另一个接着做，它能读到要求、进度和下一步。[人物、称呼与项目](docs/product/people-and-projects.md)
 
 ## 你的记忆归你
 

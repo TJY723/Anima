@@ -18,7 +18,7 @@ const place = {
   shared: { key: "shared", label: "共同回忆", icon: <BookHeart />, pages: ["shared"], words: ["回忆", "手记"] },
   about: { key: "about", label: "关于我", icon: <IdCard />, pages: ["about"], words: ["名片", "偏好", "称呼"] },
   memories: { key: "memories", label: "记忆库", icon: <Library />, pages: ["memories", "timeline", "dream", "import", "recall"], words: ["全部记忆", "回收站"] },
-  projects: { key: "projects", label: "项目", icon: <FolderOpen />, pages: ["projects"], words: ["我的项目", "任务"] },
+  projects: { key: "projects", label: "项目", icon: <FolderOpen />, pages: ["projects"], words: ["我的项目", "任务", "进度", "交接", "接着做"] },
   knowledge: { key: "knowledge", label: "资料库", icon: <BookOpenText />, pages: ["knowledge"], words: ["知识库", "文档"] },
   people: { key: "people", label: "认识的人", icon: <ContactRound />, pages: ["people"], words: ["人物", "友人", "朋友", "称呼", "账号", "分量"] },
   vessels: { key: "vessels", label: "连接应用", icon: <Waypoints />, pages: ["vessels"], words: ["令牌", "MCP", "胶囊"] },
@@ -30,7 +30,7 @@ type Side = { lead: "souls" | "places"; main: Place[]; more: Place[]; phone: Pla
 const side = (lead: Side["lead"], main: PlaceKey[], more: PlaceKey[], phone: PlaceKey[]): Side =>
   ({ lead, main: main.map(k => place[k]), more: more.map(k => place[k]), phone: phone.map(k => place[k]) });
 export const SIDES: Record<Space, Side> = {
-  companion: side("souls", ["together", "world", "shared", "people", "about", "memories", "vessels"], ["projects", "knowledge"], ["shared", "world", "about"]),
+  companion: side("souls", ["projects", "together", "world", "shared", "about", "memories", "vessels"], ["people", "knowledge"], ["shared", "world", "about"]),
   work: side("places", ["projects", "knowledge", "memories", "vessels"], ["about", "together", "world", "people"], ["projects", "knowledge", "memories"]),
 };
 

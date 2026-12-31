@@ -1,7 +1,7 @@
 // Run with Node.js 24's built-in TypeScript support. No test server or credentials needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { asYou, searchable, fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
+import { asYou, byline, hand, relay, searchable, fromTasks, nextWork, personalMemories, projectTerms, matchProject } from "../src/lib/personal.ts";
 import { deadline, localDate } from "../src/lib/deadlines.ts";
 
 test("个人视图只列所选灵魂与本人的记忆，不能混入角色设定或其他助手", () => {
@@ -111,6 +111,14 @@ test("刚作废的内容不挤掉首页有效记忆", () => {
 test("a memory kept in the third person speaks to you on your own pages", () => {
   assert.equal(asYou("用户计划下周出差，用户会想念青藤"), "你计划下周出差，你会想念青藤");
   assert.equal(asYou("用户体验课的作业，要改用户名和用户界面"), "用户体验课的作业，要改用户名和用户界面");
+});
+
+test("a relay names each hand once, with the app they worked in", () => {
+  const v = (revision, author, via, progress) => ({ revision, author, via, progress });
+  const history = [v(4, "潮汐", "Claude Code", 65), v(3, "潮汐", "Codex", 40), v(2, "潮汐", "Codex", 20), v(1, "项目主人", "", 0)];
+  assert.deepEqual(relay(history).map(t => [byline(t), t.progress]), [["项目主人", 0], ["潮汐 · Codex", 40], ["潮汐 · Claude Code", 65]]);
+  assert.equal(relay(history, 2).length, 2);
+  assert.deepEqual(relay(history).map(hand)[0], "你");
 });
 
 test("other people's users stay users", () => {

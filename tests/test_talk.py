@@ -127,6 +127,14 @@ def test_the_receipt_stays_with_a_saved_answer(chat):
     assert (seen["provider"], seen["model"], seen["tokens_in"], seen["tokens_out"]) == ("示例接口", "示例模型", 40, 6)
 
 
+def test_a_saved_answer_still_says_when_nothing_was_remembered(chat):
+    a, _, sid = chat
+    a.memories.add(a.owner_id, a.characters.get(sid)["character_namespace_id"], "周六去看海边的摄影展", pinned=True)
+    a.simulate_soul_turn(sid, "还记得我们去年冬天去看雪山吗？", commit_turn=True)
+    a.simulate_soul_turn(sid, "晚安", commit_turn=True)
+    assert [x["receipt"]["asked"] for x in a.talk.page(sid, "dm")["lines"] if x["role"] == "assistant"] == ["none", None]
+
+
 def test_only_what_was_sent_counts_as_remembered(chat):
     a, model, sid = chat
     own = a.characters.get(sid)["character_namespace_id"]

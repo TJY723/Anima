@@ -14,6 +14,7 @@ export type Task = {
   next_step: string;
   completed_at: string | null;
   author: string;
+  via?: string;
   updated_at: string;
   revision: number;
 };
@@ -32,6 +33,22 @@ export function personalMemories(records: Memory[], soul: SoulProfile | undefine
 
 export function byDeadline(a: Task, b: Task) {
   return (a.due_on ?? "z").localeCompare(b.due_on ?? "z") || b.updated_at.localeCompare(a.updated_at);
+}
+
+/* One companion can be at work in several apps, so the app is named beside them. */
+export const byline = (task: Task) => task.via ? task.author + " · " + task.via : task.author;
+
+/* The same on the owner's own pages. */
+export const hand = (task: Task) => task.author === "项目主人" ? "你" : byline(task);
+
+/* The last few hands a task went through. Several updates in a row by the same one count once. */
+export function relay(history: Task[], most = 4): Task[] {
+  const legs: Task[] = [];
+  for (const v of [...history].sort((a, b) => a.revision - b.revision)) {
+    if (legs.length && byline(legs[legs.length - 1]) === byline(v)) legs[legs.length - 1] = v;
+    else legs.push(v);
+  }
+  return legs.slice(-most);
 }
 
 export function nextWork(projects: Project[]) {
@@ -103,7 +120,7 @@ export function handoffText(project: Project, task: Task, updated: string): stri
     task.stage && "任务阶段　" + task.stage,
     task.due_on && "截止日期　" + task.due_on,
     route && "项目路线　" + route,
-    "上次更新　" + task.author + " · " + updated,
+    "上次更新　" + byline(task) + " · " + updated,
     "\n项目 ID " + project.id,
     "任务 ID " + task.id + " · 版本 " + task.revision,
   ].filter(Boolean).join("\n");

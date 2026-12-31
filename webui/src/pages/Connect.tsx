@@ -138,6 +138,12 @@ export default function Connect() {
     }
   };
 
+  const refreshGuide = async (v: DetectedVessel) => {
+    if (!await act.run(() => api.post(`/vessels/${v.id}/guide`, {}))) return;
+    toast(`${v.name} 会主动读写项目进度了，新开一个对话就生效`);
+    await loadVessels();
+  };
+
   const uninfuseVessel = async (v: DetectedVessel) => {
     setInfusingId(v.id);
     const res = await act.run(() => api.post<{ removed: boolean; guide_note: string }>(`/vessels/${v.id}/uninfuse`, {}));
@@ -296,6 +302,8 @@ export default function Connect() {
             {v.soul ? v.soul.name + "住在这里" : v.id === "astrbot" ? "用自己的记忆" : "没带伙伴，只用记忆"}{v.guide_path && (v.guided ? " · 会主动使用" : " · 要你提醒才用")}
           </span>
         </span>
+        {v.guide_old && <Button size="sm" variant="outline" disabled={busy} title={"只改 " + v.guide_path.split(/[\\/]/).slice(-2).join("/") + " 里 Anima 自己那一段"}
+          onClick={() => void refreshGuide(v)}><RefreshCw className="size-3"/>更新使用说明</Button>}
         {v.id !== "astrbot" && <Button size="sm" variant={v.soul ? "ghost" : "default"} disabled={busy} onClick={() => setChanging(v.id)}>{v.soul ? "更改" : "带伙伴过来"}</Button>}
         <Button
           size="sm"
@@ -336,7 +344,7 @@ export default function Connect() {
         {v.guide_path && <label className="flex items-start gap-2" title={v.guide_path}>
           <input type="checkbox" className="mt-0.5" checked={!unguided[v.id]}
             onChange={e => setUnguided({ ...unguided, [v.id]: !e.target.checked })}/>
-          <span>{identityOf(v) ? "让 TA 主动想起你" : "主动使用记忆"}<small className="block break-all text-[12px]">在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
+          <span>{identityOf(v) ? "让 TA 主动想起你" : "主动使用记忆"}<small className="block break-all text-[12px]">也会主动读写项目进度。在 {v.guide_path.split(/[\\/]/).slice(-2).join("/")} 里加一小段说明，解除连接时移除</small></span>
         </label>}
         <div className="flex gap-2">
           {changing === v.id && <Button size="sm" variant="ghost" onClick={() => setChanging("")}>取消</Button>}

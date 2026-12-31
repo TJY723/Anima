@@ -265,3 +265,38 @@ def test_named_sender_requires_explicit_audience(setup):
     params = {"principal_id": sid, "sender_platform": "wechat", "sender_external_id": "wx_test"}
     assert c.post("/api/v1/recall", json=params).status_code == 422
     assert c.post("/api/v1/recall", json={**params, "audience": "group"}).is_success
+
+
+def test_one_companion_in_two_apps_hands_over_and_says_where(setup):
+    app, c = setup
+    sid = app.characters.create("潮汐")
+    tokens = [app.agents.issue_token(sid, label=name + " · 本机自动连接")["token"] for name in ("Codex", "Claude Code")]
+    pid = app.create_project_namespace("声音地图", [sid])["id"]
+    hidden = app.create_project_namespace("只有我看")["id"]
+    task = c.post(f"/api/projects/{pid}/tasks", json={"title": "收集雨声", "next_step": "剪前三段", "handoff": "整段交接"}).json()
+    c.post(f"/api/projects/{hidden}/tasks", json={"title": "别人看不到"})
+    assert task["via"] == ""
+
+    def mcp(token, name, **args):
+        return c.post("/mcp", headers={"Authorization": "Bearer " + token}, json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).json()["result"]
+
+    # A new conversation already knows what is under way. The handoff itself is read when it is taken over.
+    opening = mcp(tokens[0], "get_profile_summary")["structuredContent"]["projects"]
+    assert [(p["title"], p["tasks"][0]["next_step"]) for p in opening] == [("声音地图", "剪前三段")]
+    assert "整段交接" not in json.dumps(opening, ensure_ascii=False)
+    done = mcp(tokens[0], "update_project_task", project_id=pid, task_id=task["id"], revision=1, progress=60, next_step="配字幕")
+    assert not done["isError"]
+    seen = mcp(tokens[1], "get_profile_summary")["structuredContent"]["projects"][0]["tasks"][0]
+    assert (seen["progress"], seen["next_step"], seen["updated_by"]) == (60, "配字幕", "潮汐 · Codex")
+    mcp(tokens[1], "update_project_task", project_id=pid, task_id=task["id"], revision=2, progress=100)
+    history = c.get(f"/api/projects/{pid}/tasks/{task['id']}/history").json()
+    assert [(h["author"], h["via"]) for h in history][:2] == [("潮汐", "Claude Code"), ("潮汐", "Codex")]
+    assert "projects" not in mcp(tokens[1], "get_profile_summary")["structuredContent"]
+    # An app connected as itself is already the author. Its own name is not said twice.
+    own = app.agents.create("Cherry", share_global=False)["id"]
+    app.permissions.grant(own, hidden, read=True, write=True)
+    token = app.agents.issue_token(own, label="Cherry 实时令牌")["token"]
+    other = app.projects.get(app.owner_id, hidden)["tasks"][0]["id"]
+    changed = mcp(token, "update_project_task", project_id=hidden, task_id=other, revision=1, progress=5)["structuredContent"]
+    assert (changed["author"], changed["via"]) == ("Cherry", "")

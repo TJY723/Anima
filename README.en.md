@@ -7,7 +7,8 @@
 **Different vessels, one soul.**
 
 An AI companion of your own, with a personality, moods and a memory of what you have been through.<br>
-Talk on QQ today and work in Codex tomorrow. It is the same companion.
+Talk on QQ today and work in Codex tomorrow. It is the same companion.<br>
+Switch AI halfway through a project, and the next one picks up where the last one stopped.
 
 [**Download for Windows**](https://github.com/TJY723/Anima/releases/latest/download/Anima-Setup-x64.exe) · [All downloads](https://github.com/TJY723/Anima/releases/latest) · [Report a problem](https://github.com/TJY723/Anima/issues/new/choose) · [中文](README.md)
 
@@ -17,16 +18,28 @@ Talk on QQ today and work in Codex tomorrow. It is the same companion.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, how close the two of you are, how it sees you, and the connection status of apps and models">
+  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, how far the current project has come, how close the two of you are, and how it sees you">
 </picture>
 
 <div align="center"><sub>The companions and stories in the pictures are invented. A new library starts empty.</sub></div>
+
+## Switch AI, keep going
+
+Moving from Codex to Claude Code halfway usually means explaining the project again. With the project in Anima, "carry on" is enough.
+
+- **It reads first.** The next assistant looks up the requirements, what has been done and the next step by itself.
+- **It writes back after each step.** Anima shows how far the work has come and who changed it in which app. Every version is kept.
+- **You decide who may read or write.** Access is given per project. When two write at once, the later one has to read the newest version first.
+
+<img src="docs/design/project-handoff.png" alt="An invented sound map project: you set the requirements, Codex brought it to 40%, Claude Code to 65%, with requirements, handover notes and the next step below">
+
+Create a project and a task under **项目** (Projects), choose **可以更新** (may update) under **协作权限** (Access), and connect both apps. Progress and notes are handed over. Your code stays in your own folder.
 
 ## An early version
 
 1.4.0 is still a public beta. The main features work, but expect rough edges. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without real conversations or keys.
 
-Not yet tested enough: the individual model services, cloud voices, the microphone, QQ groups, delivery of proactive messages and reminders to QQ and WeChat, voice messages and stickers on QQ, connecting DeepSeek Harness on a real phone, and running for many days. The interface and most of the documentation are in Chinese.
+Not yet tested enough: the individual model services, longer handovers on larger projects (so far one real run, a small web page from Codex to Claude Code), cloud voices, the microphone, QQ groups, delivery of proactive messages and reminders to QQ and WeChat, voice messages and stickers on QQ, connecting DeepSeek Harness on a real phone, and running for many days. The interface and most of the documentation are in Chinese.
 
 ## What it does
 
@@ -67,8 +80,6 @@ To look around first, use the [trial](https://github.com/TJY723/Anima/releases/l
 | DeepSeek Harness | Through the [Anima 记忆 plugin](docs/adapters/dsh.md), also on Android phones by scanning a code |
 | ChatGPT and other websites | Pick memories and copy them over |
 | Your own Linux server | [Docker Compose packages](docs/product/server.md) for one owner |
-
-Projects can be handed over too. The next assistant reads the requirements, progress and next step.
 
 ## Your memories are yours
 

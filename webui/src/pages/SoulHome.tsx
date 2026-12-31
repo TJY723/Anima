@@ -13,6 +13,7 @@ import { MoodFix } from "../companion/MoodFix";
 import { Engraved, Facts } from "../companion/Rail";
 import { Knock, OwnTime } from "../companion/OwnTime";
 import { Remember } from "../companion/Remember";
+import { Underway } from "../companion/Underway";
 import { TimeAxis } from "../companion/TimeAxis";
 import { useHome, type HomeState } from "../companion/useHome";
 import { useApp } from "../store";
@@ -132,7 +133,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
   const live = f.enabled && !f.locked;
   const { aura, gesture, hue, colors } = flameOf(f);
   const [still, setStill] = useState(false);
-  const { currentSoul } = useApp();
+  const { currentSoul, prefs } = useApp();
   const [experiment, setExperiment] = useState(false);
   const profile = currentSoul && path.endsWith("/" + currentSoul.id) ? currentSoul : undefined;
   const parts = profile && profileParts(profile.modules);
@@ -206,6 +207,7 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
       {profile && <Knock soul={profile} at={home}/>}
     </section>
+    {prefs.space === "companion" && <Underway/>}
     {profile && f.enabled && parts?.affect && <BondCard soul={profile} journal={journal}/>}
     {profile && <StatusBoard soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>

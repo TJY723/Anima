@@ -7,7 +7,7 @@ import type { Reminder } from "./reminders";
 /* One exchange on the companion's own page: what was said, what came back, and what it rested on. */
 export type Recalled = { id: string; content: string; level: Level };
 export type Receipt = { provider: string; model: string; tokens_in: number | null; tokens_out: number | null;
-  duration_ms: number | null; memories: Recalled[]; gone: number };
+  duration_ms: number | null; memories: Recalled[]; gone: number; asked?: "none" | null };
 export type SavedLine = { id: string; role: "user" | "assistant"; content: string; occurred_at: string;
   turn: string | null; receipt: Receipt | null; pictures?: Shot[]; sticker?: Sent | null; reminders?: Reminder[] };
 /* A picture picked in this window that has not been put into the vault yet. */
@@ -91,6 +91,9 @@ export function pauseBefore(turn: { at: string }, before: { at: string } | undef
   if (ago === 1) return "昨天 " + clock;
   return (at.getFullYear() === now.getFullYear() ? "" : at.getFullYear() + "年") + (at.getMonth() + 1) + "月" + at.getDate() + "日 " + clock;
 }
+
+/* Asked about something TA does not know. What came along by chance is not what was remembered. */
+export const unknownIn = (turn: Pick<Turn, "result" | "receipt">) => (turn.result ? turn.result.asked : turn.receipt?.asked) === "none";
 
 /* Only what stood in the text the model received, or would have received. */
 export function recalledIn(turn: Pick<Turn, "result" | "receipt">): Recalled[] {

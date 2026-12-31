@@ -4,7 +4,8 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Block, ErrorNote, Loading } from "../bits";
 import { deadline } from "../lib/deadlines";
-import { fromTasks, nextWork, type Task } from "../lib/personal";
+import { hand, fromTasks, nextWork, type Task } from "../lib/personal";
+import { fmtRel } from "../labels";
 import { useProjects } from "../lib/useProjects";
 import { TaskEditor } from "../pages/Projects";
 import { StageLine } from "../pages/StageLine";
@@ -50,7 +51,7 @@ export default function NextProject() {
                   </button>
                 </h3>
                 <p>
-                  {project.title}　·　完成 {task.progress}%
+                  {project.title}　·　完成 {task.progress}%　·　{hand(task)} {fmtRel(task.updated_at)}更新
                 </p>
               </div>
               {date && (

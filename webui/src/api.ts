@@ -856,6 +856,7 @@ export interface DetectedVessel {
   transport: "http_mcp" | "import_export";
   guide_path: string;
   guided: boolean;
+  guide_old?: boolean;
   soul: { id: string; name: string } | null;
   agent_id: string | null;
   memory_count: number;

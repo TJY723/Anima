@@ -1,0 +1,14 @@
+.underway { margin: 0 0 40px; }
+.underway header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.underway h2 { font-size: 13.5px; font-weight: 400; color: var(--faint); }
+.underway-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; align-items: baseline; border-radius: 4px; }
+.underway-task strong { font-family: var(--font-serif); font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.underway-task:hover strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.underway-task em { justify-self: end; font-size: 15px; font-style: normal; font-variant-numeric: tabular-nums; }
+.underway-task span { overflow: hidden; font-size: 14px; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.underway-task small { justify-self: end; font-size: 13px; color: var(--faint); }
+.underway-task i { grid-column: 1 / -1; height: 2px; margin-top: 10px; background: var(--border); }
+.underway-task b { display: block; height: 100%; background: var(--foreground); }
+@media (max-width: 560px) {
+  .underway-task span, .underway-task small { grid-column: 1 / -1; justify-self: start; }
+}

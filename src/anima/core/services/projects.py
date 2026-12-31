@@ -175,6 +175,22 @@ class ProjectService:
                     projects[r["project_id"]]["tasks"].append(dict(r))
             return list(projects.values())
 
+    def brief(self, actor: str) -> list[dict[str, Any]]:
+        """What is being worked on, short enough to open every conversation with. The handoff itself is read with ``get``."""
+        with self.db.tx():
+            mine = {p["id"]: p for p in self.list_projects(actor)}
+            found: dict[str, dict[str, Any]] = {}
+            for t in self.db.query(_ROWS + " WHERE t.completed_at IS NULL" + _LATEST + " ORDER BY t.updated_at DESC,t.rowid DESC"):
+                project = mine.get(t["project_id"])
+                if not project or (t["project_id"] not in found and len(found) == 3):
+                    continue
+                tasks = found.setdefault(t["project_id"], {
+                    "id": project["id"], "title": project["title"], "can_write": project["can_write"], "tasks": []})["tasks"]
+                if len(tasks) < 2:
+                    tasks.append({"title": t["title"], "progress": t["progress"], "next_step": t["next_step"][:200],
+                                  "updated_by": " · ".join(filter(None, (t["author"], t["via"]))), "updated_at": t["updated_at"]})
+            return list(found.values())
+
     def _latest_plan(self, pid: str) -> dict[str, Any] | None:
         row = self.db.query_one(_PLANS + " WHERE v.project_id=? ORDER BY v.revision DESC LIMIT 1", (pid,))
         return _plan(row) if row else None
@@ -214,7 +230,8 @@ class ProjectService:
                 raise NotFound("任务不存在")
             return [dict(r) for r in rows]
 
-    def save(self, actor: str, pid: str, body: NewTask | TaskPatch, tid: str | None = None) -> dict[str, Any]:
+    def save(self, actor: str, pid: str, body: NewTask | TaskPatch, tid: str | None = None,
+             *, via: str = "") -> dict[str, Any]:
         # Serialize grant check, comparison and append. A second agent cannot
         # silently overwrite an update made since it read the handoff.
         with self.db.tx() as c:
@@ -247,7 +264,7 @@ class ProjectService:
             now = utcnow()
             c.execute(
                 "INSERT INTO project_task_versions(project_id,task_id,revision,title,stage,requirements,handoff,"
-                " next_step,progress,start_on,due_on,completed_at,author_id,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " next_step,progress,start_on,due_on,completed_at,author_id,updated_at,via) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     pid,
                     tid,
@@ -263,6 +280,7 @@ class ProjectService:
                     (completed or now) if task.progress == 100 else None,
                     actor,
                     now,
+                    via.strip()[:40],
                 ),
             )
             return dict(c.execute(_SELECT + " AND t.task_id=? AND t.revision=?", (pid, tid, revision)).fetchone())

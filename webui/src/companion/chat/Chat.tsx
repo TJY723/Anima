@@ -8,7 +8,7 @@ import { api, type Audience, type ModelsConfig, type SimulateResult, type SoulPr
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, type Held, type SavedPage, type Turn } from "../../lib/talk";
+import { among, greetingAt, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, recalledWords, savedLines, turnsOf, unknownIn, type Held, type SavedPage, type Turn } from "../../lib/talk";
 import { zone } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
@@ -357,8 +357,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       </div>}
       {turns.map((t, i) => {
         const before = turns[i - 1], pause = pauseBefore(t, before);
-        // Asked about something TA does not know: what came along by chance is not what was remembered.
-        const missing = t.state === "done" && alone && t.result?.asked === "none";
+        const missing = t.state === "done" && alone && unknownIn(t);
         const items = t.state === "done" && !missing ? recalledIn(t) : [];
         return <article key={t.key} data-state={t.state} data-new={fresh.current.has(t.key) || undefined}>
           {pause && <time dateTime={t.at}>{pause}</time>}

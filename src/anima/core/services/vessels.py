@@ -24,7 +24,15 @@ from urllib.parse import urlsplit
 from anima.core.db import Database, utcnow
 from anima.core.errors import NotFound, PolicyViolation
 from anima.core.services.agents import AgentCategory, AgentService
-from anima.core.services.client_config import edit_client, edit_guide, entry_hash, guide_text, has_guide, read_client
+from anima.core.services.client_config import (
+    edit_client,
+    edit_guide,
+    entry_hash,
+    guide_is,
+    guide_text,
+    has_guide,
+    read_client,
+)
 from anima.core.services.digest import DigestService
 from anima.core.services.permissions import PermissionService
 
@@ -276,6 +284,8 @@ class VesselService:
                 **spec, "guide_path": str(guide or ""), "guided": bool(guide and has_guide(guide)),
                 "soul": dict(who) if who else None,
                 "infused": state == "ready" and not archived, "connection": state,
+                "guide_old": bool(state == "ready" and guide and has_guide(guide)
+                                  and not guide_is(guide, guide_text(who["name"] if who else ""))),
                 "archived": archived,
                 "agent_id": ag["id"] if ag else None,
                 "memory_count": ag["memory_count"] if ag else 0,
@@ -377,6 +387,17 @@ class VesselService:
             return text is not None, ""
         except PolicyViolation as exc:
             return has_guide(path), str(exc)
+
+    def refresh_guide(self, vessel_id: str) -> dict[str, Any]:
+        """Bring the section up to date where the owner already agreed to one. It is never added here."""
+        with self._config_lock:
+            found = next((v for v in self.detect() if v["id"] == vessel_id), None)
+            if not found:
+                raise NotFound(vessel_id)
+            if not found["infused"] or not found["guided"]:
+                raise PolicyViolation("这个应用没有使用说明可以更新，请先连接。")
+            edit_guide(Path(found["guide_path"]), guide_text(found["soul"]["name"] if found["soul"] else ""))
+            return {"vessel_id": vessel_id, "name": found["name"], "guided": True}
 
     def uninfuse(self, vessel_id: str, *, config_path_override: str | None = None) -> dict[str, Any]:
         with self._config_lock:

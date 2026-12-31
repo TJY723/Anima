@@ -221,7 +221,7 @@ class DshLinks:
             if private_chat_text(body.handoff) or private_chat_text(body.next_step):
                 raise PolicyViolation("交接内容可能含有隐私信息")
             patch = TaskPatch(**body.model_dump(exclude={"workspace", "task_id"}, exclude_unset=True))
-            self.a.projects.save(link["soul"], link["project_id"], patch, body.task_id)
+            self.a.projects.save(link["soul"], link["project_id"], patch, body.task_id, via="DeepSeek Harness")
             return self._snapshot(link)
 
     def disconnect(self, tid: str, body: Workspace) -> dict:

@@ -1146,6 +1146,14 @@ def create_app(
         done["brought"] = connections.bring_along(jr, vid, body.soul_id) if body.soul_id and body.bring else 0
         return done
 
+    @app.post("/api/vessels/{vid}/guide")
+    def refresh_vessel_guide(vid: str):
+        if preview:
+            raise PermissionDenied("独立试用不会更改日常应用配置，请在普通安装中管理连接。")
+        if allow_remote:
+            raise PolicyViolation("请在客户端本机更新使用说明。")
+        return jr.vessels.refresh_guide(vid)
+
     @app.post("/api/vessels/{vid}/uninfuse")
     def uninfuse_vessel(vid: str, body: VesselInfuseRequest):
         if preview:

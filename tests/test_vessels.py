@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from access_helpers import owner_client
+from anima.core.errors import PolicyViolation
 from anima.core.instance import Anima
 from anima.core.services.vessels import VesselService
 
@@ -185,6 +188,14 @@ def test_connect_as_a_companion_with_a_removable_guide(tmp_path: Path):
         assert text.startswith(original.rstrip()) and "get_profile_summary" in text and "潮汐" in text
         found = {v["id"]: v for v in vessels.detect()}["claude-code"]
         assert found["infused"] and found["guided"] and found["soul"] == {"id": soul, "name": "潮汐"}
+        assert "get_project" in text and "update_project_task" in text and not found["guide_old"]
+        # The section an older version wrote can be brought up to date. Nothing around it moves.
+        notes.write_bytes(text.replace("update_project_task", "x").encode())
+        assert {v["id"]: v for v in vessels.detect()}["claude-code"]["guide_old"]
+        vessels.refresh_guide("claude-code")
+        assert notes.read_bytes().decode() == text
+        with pytest.raises(PolicyViolation):
+            vessels.refresh_guide("codex")
         assert not app.agents.list()  # No second identity is created alongside the companion.
         # Reconnecting as the app itself refreshes the same section instead of adding another.
         vessels.infuse("claude-code", guide=True)

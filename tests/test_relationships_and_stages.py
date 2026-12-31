@@ -222,7 +222,7 @@ def test_credentialed_mcp_observation_and_project_read(local):
 
 def test_upgrade_0008_reopen_and_restore(tmp_path, monkeypatch):
     from anima.core import db
-    from anima.core.services.projects import NewTask, PlanEdit
+    from anima.core.services.projects import PlanEdit
     from anima.core.services.relationships import Correction
 
     path = tmp_path / "v8"
@@ -232,10 +232,14 @@ def test_upgrade_0008_reopen_and_restore(tmp_path, monkeypatch):
         with Anima.open(path) as a:
             sid = a.characters.create("演示角色")
             pid = a.create_project_namespace("开发", [])["id"]
-            a.projects.save(a.owner_id, pid, NewTask(title="联调", progress=30, stage="接入"))
+            with a.db.tx() as c:  # As that version wrote it.
+                c.execute("INSERT INTO project_task_versions(project_id,task_id,revision,title,stage,requirements,handoff,next_step,"
+                          "progress,author_id,updated_at) VALUES (?,'tsk_old',1,'联调','接入','','','',30,?,'2026-01-01T00:00:00+00:00')",
+                          (pid, a.owner_id))
             a.people.link(a.owner_id, "qq", "0123")
     with Anima.open(path) as a:
-        assert a.projects.get(a.owner_id, pid)["tasks"][0]["progress"] == 30
+        [task] = a.projects.get(a.owner_id, pid)["tasks"]
+        assert task["progress"] == 30 and task["via"] == ""
         assert a.people.resolve("qq", "0123") == a.owner_id
         for text in ("先说结论", "先给结论"):
             a.simulate_soul_turn(sid, text, mode="eco", commit_turn=True, use_llm=False)

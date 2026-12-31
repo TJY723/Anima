@@ -282,7 +282,7 @@ class AgentService:
             return None
         with self.db.tx() as c:
             row = c.execute(
-                "SELECT t.id, t.principal_id, p.display_name, p.kind, a.slug, a.platform, a.namespace_id"
+                "SELECT t.id, t.label, t.principal_id, p.display_name, p.kind, a.slug, a.platform, a.namespace_id"
                 " FROM app_tokens t JOIN principals p ON p.id=t.principal_id"
                 " LEFT JOIN agents a ON a.id=p.id"
                 " WHERE t.token_hash=? AND t.revoked_at IS NULL AND p.archived_at IS NULL"

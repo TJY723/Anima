@@ -15,7 +15,7 @@ import { useApp } from "../store";
 import { StageLine } from "./StageLine";
 import { StageEditor, type PathDraft } from "./StageEditor";
 
-import { byDeadline, fromTasks, handoffText, projectPath, type Plan, type Project, type Task } from "../lib/personal";
+import { byDeadline, fromTasks, hand, handoffText, projectPath, relay, type Plan, type Project, type Task } from "../lib/personal";
 import { useProjects } from "../lib/useProjects";
 import "./work.css";
 
@@ -71,8 +71,8 @@ export default function Projects({ projectId, archive }: { projectId?: string; a
     {!rows && !error && <Loading />}
     {rows && !all.length && <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-14 text-center shadow-xs">
       <FolderKanban className="mb-5 size-12 text-primary" strokeWidth={1.3} />
-      <h2 className="text-lg font-semibold">从一个项目开始</h2>
-      <p className="mb-6 mt-2 max-w-md text-sm leading-6 text-muted-foreground">把开发需求、考试复习或申请计划放进项目。任务只保存在本地，由你决定哪些助手可以接手。</p>
+      <h2 className="text-lg font-semibold">换个 AI，也能接着做</h2>
+      <p className="mb-6 mt-2 max-w-md text-sm leading-6 text-muted-foreground">把要求和进度放进项目。一个助手做到一半，换另一个接着做，不用从头讲。内容存在你的电脑里，谁能看、谁能改由你定。</p>
       <Button onClick={() => setPanel({ kind: "new" })}><Plus />创建第一个项目</Button>
     </div>}
     {all.length > 0 && <div className="grid items-start gap-5 md:grid-cols-[minmax(210px,23%)_minmax(0,1fr)] md:gap-8">
@@ -344,10 +344,11 @@ function TaskCard({ task, project, today, open, refresh, focused }: {
       <h3 className="font-semibold">项目交接</h3>
       <Button variant="ghost" size="sm" onClick={() => { act.setError(null); setInclude(false); setPreview(true); }}><ClipboardCopy />复制交接</Button>
     </div>
+    <Relay task={task}/>
     <Notes task={task} hideNext={!completed_at && project.tasks.length === 1 && task.next_step.length <= 48} />
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
       <button title="查看修改记录" className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-primary" onClick={() => open({ kind: "history", task })}>
-        <History className="size-3.5 shrink-0" /><span className="truncate">{task.author} · {fmtTime(task.updated_at)} · {task.revision} 版</span>
+        <History className="size-3.5 shrink-0" /><span className="truncate">{hand(task)} · {fmtTime(task.updated_at)} · {task.revision} 版</span>
       </button>
       <div className="flex flex-wrap gap-1">
         {!focused && <Button variant="outline" size="sm" onClick={() => open({ kind: "task", task })}><Pencil />{completed_at ? "重新打开" : "更新进度"}</Button>}
@@ -430,7 +431,7 @@ export function TaskEditor({ task, initial, projects, refresh, done }: {
       </label>)}
       <ErrorNote error={act.error} />
       {conflict && <div className="space-y-3 rounded-xl bg-secondary p-4" role="alert">
-        <p className="break-all font-medium">{latest.author} 已更新至第 {latest.revision} 版。你的输入还在，先核对最新内容。</p>
+        <p className="break-all font-medium">{hand(latest)} 已更新至第 {latest.revision} 版。你的输入还在，先核对最新内容。</p>
         <p className="break-all">{latest.title} · {latest.stage} · {latest.progress}%</p>
         <p>{latest.start_on ?? "未设开始日期"} 至 {latest.due_on ?? "未设截止日期"}</p>
         <Notes task={latest} />
@@ -439,6 +440,20 @@ export function TaskEditor({ task, initial, projects, refresh, done }: {
       <Button className="justify-self-end" disabled={act.busy || conflict || reading}>{Number(progress) === 100 ? "保存并归档" : "保存任务"}</Button>
     </form>
   </>;
+}
+
+/* Who had this in hand, one after the other, and how far each of them brought it. */
+function Relay({ task }: { task: Task }) {
+  const [legs, setLegs] = useState<Task[]>([]);
+  useEffect(() => {
+    if (task.revision < 2) return;
+    let active = true;
+    api.get<Task[]>(base(task.project_id) + "/" + task.id + "/history").then(all => { if (active) setLegs(relay(all)); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [task.id, task.project_id, task.revision]);
+  if (legs.length < 2) return null;
+  return <ol className="relay" aria-label="接力经过">{legs.map(leg => <li key={leg.revision}>
+    <strong>{hand(leg)}</strong><span>{leg.progress}%</span><small>{fmtTime(leg.updated_at)}</small></li>)}</ol>;
 }
 
 function HistoryView({ task }: { task: Task }) {
@@ -453,7 +468,7 @@ function HistoryView({ task }: { task: Task }) {
     <ErrorNote error={error} />
     {!versions && !error && <Loading />}
     {versions?.map(v => <article key={v.revision} className="space-y-2 border-l-2 border-primary/30 py-1 pl-4">
-      <p className="break-all text-xs text-muted-foreground">第 {v.revision} 版 · {v.author} · {fmtTime(v.updated_at)}</p>
+      <p className="break-all text-xs text-muted-foreground">第 {v.revision} 版 · {hand(v)} · {fmtTime(v.updated_at)}</p>
       <p className="break-all font-semibold">{v.title} · {v.progress}% {v.stage}</p>
       <p className="text-xs text-muted-foreground">{v.start_on ?? "未设开始日期"} 至 {v.due_on ?? "未设截止日期"}</p>
       <Notes task={v} />
@@ -478,7 +493,7 @@ function Access({ project, refresh }: { project: Project; refresh: () => Promise
         const grant = project.members.find(g => g.principal_id === s.id);
         return <label key={s.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-2 py-3">
           <span className="min-w-0 text-sm"><strong className="block truncate">{s.name}</strong>
-            <span className="text-xs text-muted-foreground">{s.soul_type === "character" ? "角色" : "应用"} · {s.platform}</span>
+            <span className="text-xs text-muted-foreground">{s.soul_type === "character" ? "角色" : "应用 · " + s.platform}</span>
           </span>
           <select className={selectStyle} disabled={act.busy} value={grant?.can_write ? "edit" : grant?.can_read ? "read" : "none"} onChange={e => void change(s.id, e.target.value)}>
             <option value="none">未授权</option><option value="read">只读</option><option value="edit">可以更新</option>
@@ -488,8 +503,8 @@ function Access({ project, refresh }: { project: Project; refresh: () => Promise
     </div>
     <ErrorNote error={act.error} />
     <div className="rounded-xl bg-secondary/65 p-4 text-sm leading-6">
-      <strong>用 Codex 或 Claude 接手</strong>
-      <p className="mt-1 text-muted-foreground">先到「连接应用」接入助手，再回来把对应权限改为「可以更新」。让它先读取项目，完成后写回进度和下一步。</p>
+      <strong>让 Codex 或 Claude Code 接着做</strong>
+      <p className="mt-1 text-muted-foreground">先到「连接应用」接上它们，再回来把上面的权限改为「可以更新」。带着伙伴过去的应用，给那位伙伴授权就行。之后新开对话，说一句：接着做「{project.title}」。</p>
       <Button variant="link" size="sm" className="mt-2 px-0" onClick={() => go("vessels")}>前往连接应用 →</Button>
     </div>
   </>;

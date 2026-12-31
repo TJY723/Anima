@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { among, leftOut, mergeTurns, moodRead, newKey, pastOf, pauseBefore, problemOf, recalledIn, recalledWords, savedLines, turnsOf } from "../src/lib/talk.ts";
+import { among, leftOut, mergeTurns, moodRead, newKey, pastOf, pauseBefore, problemOf, recalledIn, recalledWords, savedLines, turnsOf, unknownIn } from "../src/lib/talk.ts";
 
 const line = (id, role, content, minute, turn = null, receipt = null) =>
   ({ id, role, content, occurred_at: new Date(2026, 11, 23, 20, minute).toISOString(), turn, receipt });
@@ -73,6 +73,13 @@ test("回执只算真正带上的回忆，并说明略过了什么", () => {
   const group = leftOut(result({ audience: "group", decision: { blocked_private_count: 3 }, memories: [] }));
   assert.deepEqual(group, ["3 条私密的回忆，在群聊里不能提", "你们私聊的原话，在群聊里一律不带"]);
   assert.deepEqual(recalledIn({ receipt: { memories: [{ id: "m" }] } }), [{ id: "m" }]);
+});
+
+test("记不得的回答，重新打开以后仍然写明记不得", () => {
+  assert.equal(unknownIn({ result: result({ asked: "none" }) }), true);
+  assert.equal(unknownIn({ receipt: { memories: [{ id: "m" }], asked: "none" } }), true);
+  assert.equal(unknownIn({ receipt: { memories: [{ id: "m" }], asked: null } }), false);
+  assert.equal(unknownIn({}), false);
 });
 
 test("没有回复时说出真正的原因", () => {

@@ -22,6 +22,11 @@ PAIRING_SECONDS = 300
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
        "script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
+# The renderer reads the chosen files from memory. It has no API, network or
+# nested frame requirements. Keep the same policy on conditional responses.
+STAGE_CSP = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
+             "img-src blob:; connect-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+
 
 class OwnerAccess:
     """Process-local, one-time links. The browser keeps its resulting session in one tab."""
@@ -165,8 +170,10 @@ class LocalOnlyGuard(BaseHTTPMiddleware):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers.setdefault("Content-Security-Policy", CSP)
+        viewer = (path == "/anima-stage/index.html" and request.method in {"GET", "HEAD"}
+                  and response.status_code in {200, 304})
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if viewer else "DENY"
+        response.headers.setdefault("Content-Security-Policy", STAGE_CSP if viewer else CSP)
         if is_api:
             response.headers["Cache-Control"] = "no-store"
         elif path.startswith("/assets/"):

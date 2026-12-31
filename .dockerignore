@@ -40,6 +40,11 @@
 !webui/package.json
 !webui/package-lock.json
 !webui/public/*.svg
+!webui/public/anima-stage/index.html
+!webui/public/anima-stage/motion.js
+!webui/public/anima-stage/renderer.js
+!webui/public/anima-stage/stage.js
+!webui/public/anima-stage/viewer.css
 !webui/src/**/*.ts
 !webui/src/**/*.tsx
 !webui/src/**/*.css

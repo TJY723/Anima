@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -17,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+check_public = runpy.run_path(str(ROOT / "scripts/public_stage.py"))["check_public"]
 BOT = "adapters/astrbot/astrbot_plugin_anima"
 INPUTS = (
     "adapters/dsh/icon.png",
@@ -72,6 +74,8 @@ def committed_inputs(directory: Path) -> str:
         raise ValueError("Finish reviewing the deployment inputs and commit them before packaging.")
     rev = git("rev-parse", "HEAD").decode().strip()
     with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", rev, "--", *INPUTS))) as source:
+        check_public(item.filename.removeprefix("webui/public/") for item in source.infolist()
+                     if not item.is_dir() and item.filename.startswith("webui/public/"))
         for item in source.infolist():
             if item.is_dir():
                 continue

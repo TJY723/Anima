@@ -26,6 +26,7 @@ NUMERIC_VERSION = VERSION.split("rc")[0]
 EMBED = "python-3.13.17-embed-amd64.zip"
 SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
 UI = ROOT / "src/anima/server/webui"
+check_public = runpy.run_path(str(ROOT / "scripts/public_stage.py"))["check_public"]
 
 
 def run(*args, cwd=ROOT):
@@ -83,6 +84,7 @@ def notices(z: zipfile.ZipFile):
 
 
 def pack(tmp: Path, zip_path: Path):
+    check_public(file.relative_to(UI).as_posix() for file in UI.rglob("*") if file.is_file())
     embed, packages = prepare(tmp)
     launcher = tmp / "Anima.exe"
     compile_host(launcher)
@@ -121,6 +123,8 @@ def verify(zpath: Path):
     markers = [home, home.replace("\\", "/"), home.replace("\\", "\\\\")]
     with zipfile.ZipFile(zpath) as z:
         names = z.namelist()
+        prefix = "runtime/anima/server/webui/"
+        check_public(name.removeprefix(prefix) for name in names if name.startswith(prefix))
         if len({n.casefold() for n in names}) != len(names):
             raise RuntimeError("Duplicate payload entry")
         for entry in names:

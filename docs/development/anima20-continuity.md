@@ -46,6 +46,11 @@ $env:PYTHONUTF8 = '1'
 .venv\Scripts\python.exe -m pytest -q tests/test_private_cues.py tests/test_continuity_intent.py tests/test_continuity.py tests/test_conversation_checks.py tests/test_model_habits.py tests/test_manner.py tests/test_anima15_contract.py
 Set-Location webui
 node --test tests/handoff-intent.test.mjs tests/handoff.test.mjs tests/resumeChat.test.mjs
+npm run build
+Set-Location ..
+.venv\Scripts\python.exe scripts/verify_continuity_ui.py
 ~~~
+
+浏览器脚本需本机可用的 Playwright 与 Chromium，可用 `PLAYWRIGHT_MODULE` 和 `BROWSER_BIN` 指定它们的路径。脚本接受 `--site` 指定已构建的 WebUI 目录，可用 `--output` 指定截图父目录。模拟 QQ 适配器通过回环服务的正式接续接口请求和记录消息，真实 QQ 不会收到消息。测试两端的倾向、明确选择、回到首页查证与清除，以及未知话题确认前不会进入对话模型。输出仅含合成场景和截图。
 
 浏览器验收时，使用同一临时服务的两个独立窗口。分别验证开启和关闭、跨端选项与普通话题、来源读取失败后重试、清除线索和切换伙伴。另开一个窗口预填来自 QQ 的话题，保留原样时在另一窗口清除，检查预填是否消失。再用新话题重复操作，先手动编辑预填再清除线索，刷新后应保留编辑过的草稿。

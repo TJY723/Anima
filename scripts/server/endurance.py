@@ -14,7 +14,6 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
-import httpx
 from smoke import ROOT, SECRET, docker, isolated, pair, start
 
 
@@ -24,7 +23,7 @@ def now() -> str:
 
 async def exercise(args, compose, c, report):
     sys.path.insert(0, str(ROOT / "adapters/astrbot"))
-    from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused
+    from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused, create_http_client
 
     original = start(compose, c)
     h = pair(compose, c)
@@ -126,7 +125,7 @@ async def exercise(args, compose, c, report):
             result = c.get("/api/people/" + user + "/relationships/" + soul, headers=h).raise_for_status()
             assert result.json()["messages"] == summary["cycles"]
 
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=6) as http:
+    async with create_http_client() as http:
         bridge = Bridge(endpoint, http)
         key = await bridge.connect()
         previous = first

@@ -20,7 +20,7 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star
 from astrbot.api.web import error_response, json_response, request
 
-from .bridge import Bridge, Declined, Endpoint, Refused, identity_tag, skip_text
+from .bridge import Bridge, Declined, Endpoint, Refused, create_http_client, identity_tag, skip_text
 
 NAME = "astrbot_plugin_anima"
 PLATFORMS = {"aiocqhttp": "qq", "weixin_oc": "wechat"}
@@ -149,7 +149,7 @@ class AnimaPlugin(Star):
         return [line.strip() for line in str(self.config.get("connections", "")).splitlines() if line.strip()]
 
     async def initialize(self):
-        self.client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=2.5)
+        self.client = create_http_client()
         rows = self._rows()
         if not rows:
             try:

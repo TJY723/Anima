@@ -8,11 +8,42 @@ import secrets
 
 import httpx
 import pytest
-from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused, identity_tag, skip_text
+from astrbot_plugin_anima.bridge import Bridge, Endpoint, Refused, create_http_client, identity_tag, skip_text
 
 
 def sample():
     return "abp_" + secrets.token_urlsafe(24), "anb_" + secrets.token_urlsafe(24)
+
+
+def test_bridge_retires_idle_connections_before_the_five_second_server_timeout():
+    async def exercise():
+        connections = 0
+
+        async def serve(reader, writer):
+            nonlocal connections
+            connections += 1
+            body = str(connections).encode()
+            try:
+                while True:
+                    await reader.readuntil(b"\r\n\r\n")
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+                    await writer.drain()
+            except asyncio.IncompleteReadError:
+                pass
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        async with await asyncio.start_server(serve, "127.0.0.1", 0) as server, create_http_client() as client:
+            assert not client.trust_env and not client.follow_redirects
+            url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/"
+            first = (await client.get(url)).content
+            assert (await client.get(url)).content == first
+            # Keep the server end open. The bridge must retire the socket on its own.
+            await asyncio.sleep(3.25)
+            assert (await client.get(url)).content != first
+
+    asyncio.run(exercise())
 
 
 def test_pairing_format_is_strict_and_secrets_are_not_repr():

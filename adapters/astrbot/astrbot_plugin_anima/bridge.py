@@ -34,6 +34,13 @@ _PRIVATE = re.compile(
 )
 
 
+def create_http_client() -> httpx.AsyncClient:
+    # Uvicorn closes idle sockets at five seconds. Retire them earlier so
+    # a new turn cannot race that close. Never replay a pairing or a write.
+    limits = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=2.5)
+    return httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=2.5, limits=limits)
+
+
 class Refused(Exception):
     """Safe, fixed diagnostics. Never include transport errors, user input or response bodies."""
 

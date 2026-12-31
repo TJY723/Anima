@@ -23,7 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, default=WEBUI)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--model", type=Path, help="Optional local model folder, never copied to the web root")
+    parser.add_argument("--model", type=Path, help="Run the private viewer checks with an authorized local export")
     args = parser.parse_args()
     output = Path(tempfile.mkdtemp(prefix="anima-stage-", dir=args.output))
     print("Evidence folder:", output, flush=True)
@@ -37,7 +37,7 @@ def main():
         memory = a.memories.add(a.owner_id, own, original)
         saved = a.simulate_soul_turn(main_soul, "想给书桌上的贝壳画张小像。", commit_turn=True)
         assert saved["saved"] and memory in {m["id"] for m in saved["receipt"]["memories"]}
-        run_browser(a, args.site.resolve(), "stage-smoke.cjs", {
+        run_browser(a, args.site.resolve(), "model-smoke.cjs" if args.model else "stage-smoke.cjs", {
             "soul": main_soul, "other": other, "output": str(output), "memory": memory,
             "model": str(args.model.resolve(strict=True)) if args.model else None,
         })

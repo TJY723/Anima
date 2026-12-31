@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { Check, Ellipsis, Expand, ImagePlus, Images, Minimize2, Pause, Play, ReceiptText, RefreshCw, Square, X } from "lucide-react";
+import { Check, Ellipsis, Expand, FolderOpen, ImagePlus, Images, Minimize2, Pause, Play, ReceiptText, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,10 +9,12 @@ import { SoulAvatar } from "../../components/SoulAvatar";
 import { flameOf } from "../../lib/aura";
 import { pictureForChat } from "../../lib/avatar";
 import type { Feelings } from "../../lib/feelings";
+import { modelFolder } from "../../lib/modelFolder";
 import { isSpeaking, safeBackdrop, SCENERY, stageChoices, type Scenery, type StageChoice } from "../../lib/stage";
 import { SoulFlame } from "../../pages/SoulFlame";
 import { hush, useSpeaking } from "../voice";
 import { moodNow } from "./Presence";
+import { canExitStage, modelKey, ModelViewer } from "./ModelViewer";
 import "./stage.css";
 
 const choices = stageChoices(() => localStorage);
@@ -39,21 +41,32 @@ export function SceneControl({ id }: { id: string }) {
   const view = useStage(id);
   const [open, show] = useState(false);
   const [error, tell] = useState("");
-  const [loading, wait] = useState(false);
+  const [loading, wait] = useState<"photo" | "model" | null>(null);
   const upload = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
   const active = useRef(0);
   useEffect(() => () => { ++active.current; }, [id]);
-  function close() { ++active.current; wait(false); tell(""); show(false); }
+  function close() { ++active.current; wait(null); tell(""); show(false); }
   async function select(file: File) {
     if (!safeBackdrop(file)) return tell("请选择不超过 12 MB 的 PNG、JPG 或 WebP 图片。");
     const mine = ++active.current, valid = choices.pending(id);
-    tell(""); wait(true);
+    tell(""); wait("photo");
     try {
       const clean = await pictureForChat(file);
       if (mine === active.current && valid()) choices.update(id, { photo: URL.createObjectURL(clean) });
     } catch (e) {
       if (mine === active.current && valid()) tell((e as Error).message);
-    } finally { if (mine === active.current) wait(false); }
+    } finally { if (mine === active.current) wait(null); }
+  }
+  async function selectModel(files: File[]) {
+    const mine = ++active.current, valid = choices.pending(id);
+    tell(""); wait("model");
+    try {
+      const model = await modelFolder(files);
+      if (mine === active.current && valid()) choices.update(id, { model });
+    } catch (e) {
+      if (mine === active.current && valid()) tell((e as Error).message);
+    } finally { if (mine === active.current) wait(null); }
   }
   return <Dialog open={open} onOpenChange={v => v ? show(true) : close()}>
     <button type="button" className="scene-open" title="形象与场景" aria-label="形象与场景" aria-haspopup="dialog" onClick={() => show(true)}>
@@ -64,7 +77,7 @@ export function SceneControl({ id }: { id: string }) {
       <DialogDescription>这里的变化只影响画面。每个伙伴的场景单独保存在此设备上。</DialogDescription>
       <div className="scene-picks" role="group" aria-label="选择场景">
         {(Object.keys(SCENERY) as Scenery[]).map(scene =>
-          <button key={scene} type="button" aria-pressed={scene === view.scene && !view.photo}
+          <button key={scene} type="button" disabled={!!loading} aria-pressed={scene === view.scene && !view.photo}
             onClick={() => { tell(""); choices.update(id, { scene }); }}>
             <SceneryLayer view={{ scene, paused: true }}/>
             <span>{SCENERY[scene]}{scene === view.scene && !view.photo && <Check/>}</span>
@@ -73,14 +86,28 @@ export function SceneControl({ id }: { id: string }) {
       <div className="scene-local">
         <input type="file" hidden ref={upload} accept="image/jpeg,image/png,image/webp" aria-label="本地背景文件"
           onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void select(file); }}/>
-        <Button type="button" variant="outline" disabled={loading} onClick={() => upload.current?.click()}>
-          <ImagePlus/>{loading ? "正在读取…" : view.photo ? "更换本地背景" : "选择本地背景"}
+        <Button type="button" variant="outline" disabled={!!loading} onClick={() => upload.current?.click()}>
+          <ImagePlus/>{loading === "photo" ? "正在读取…" : view.photo ? "更换本地背景" : "选择本地背景"}
         </Button>
-        {view.photo && <Button type="button" variant="ghost" onClick={() => choices.update(id, { photo: undefined })}><X/>移除背景</Button>}
+        {view.photo && <Button type="button" variant="ghost" disabled={!!loading} onClick={() => choices.update(id, { photo: undefined })}><X/>移除背景</Button>}
       </div>
-      <p>自选图片只在这个窗口里显示。刷新、关闭或锁定后清除，不会上传。</p>
+      <div className="scene-local">
+        <input type="file" hidden multiple ref={folder} aria-label="Live2D 模型文件夹" {...{ webkitdirectory: "" }}
+          onChange={e => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) void selectModel(files);
+          }}/>
+        <Button type="button" variant="outline" disabled={!!loading} onClick={() => folder.current?.click()}>
+          <FolderOpen/>{loading === "model" ? "正在检查…" : view.model ? "更换 Live2D 模型" : "选择 Live2D 模型"}
+        </Button>
+        {view.model && <Button type="button" variant="ghost" disabled={!!loading} onClick={() => {
+          tell(""); choices.update(id, { model: undefined });
+        }}><X/>移除模型</Button>}
+      </div>
+      <p>Live2D 需要本机运行库和一个含 .model3.json 的模型文件夹。自选背景和模型只在此窗口使用，不上传。刷新、关闭或锁定后清除。</p>
       {error && <p role="alert">{error}</p>}
-      <Button type="button" onClick={close}>完成</Button>
+      <Button type="button" disabled={!!loading} onClick={close}>完成</Button>
     </DialogContent>
   </Dialog>;
 }
@@ -93,23 +120,26 @@ export function MotionControl({ id }: { id: string }) {
   </button>;
 }
 
-type FigureProps = { soul: SoulProfile; feelings?: Feelings };
-export function StageActor({ soul, feelings }: FigureProps) {
+type FigureProps = { soul: SoulProfile; feelings?: Feelings; onExit?: () => void };
+export function StageActor({ soul, feelings, onExit }: FigureProps) {
   const view = useStage(soul.id), speaking = useSpeaking(soul.id);
   const flame = feelings && flameOf(feelings);
   const talking = isSpeaking(speaking, soul.id);
-  return <div className="stage-actor" style={flame?.colors as CSSProperties} data-speaking={talking || undefined}>
-    {soul.appearance?.portrait ? <Portrait id={soul.id} name={soul.name} version={soul.appearance.portrait}/>
-      : flame ? <SoulFlame aura={flame.aura} gesture={flame.gesture} still={view.paused} kick={talking ? "speaking" : feelings?.mood}/>
-      : <SoulAvatar id={soul.id} name={soul.name} size={96}/>}
-  </div>;
+  const colors = flame?.colors as CSSProperties;
+  const fallback = soul.appearance?.portrait ? <Portrait id={soul.id} name={soul.name} version={soul.appearance.portrait}/>
+    : flame ? <SoulFlame aura={flame.aura} gesture={flame.gesture} still={view.paused} kick={talking ? "speaking" : feelings?.mood}/>
+    : <SoulAvatar id={soul.id} name={soul.name} size={96}/>;
+  if (!view.model) return <div className="stage-actor" style={colors} data-speaking={talking || undefined}>{fallback}</div>;
+  const tint = flame?.aura.moving ? feelings?.felt?.tint ?? (flame.aura.form === "open" ? "warm" : flame.aura.form) : undefined;
+  return <ModelViewer key={modelKey(view.model)} model={view.model} playing={talking} paused={!!view.paused}
+    tint={tint} onExit={onExit} colors={colors}>{fallback}</ModelViewer>;
 }
 
-export function StageFigure({ soul, feelings }: FigureProps) {
+export function StageFigure({ soul, feelings, onExit }: FigureProps) {
   const view = useStage(soul.id);
   return <aside className="stage-figure" aria-label={soul.name + "的形象"}>
     <SceneryLayer view={view}/>
-    <StageActor soul={soul} feelings={feelings}/>
+    <StageActor soul={soul} feelings={feelings} onExit={onExit}/>
     <div className="stage-byline"><strong>{soul.name}</strong>{feelings && <span>{moodNow(feelings)}</span>}</div>
     <MotionControl id={soul.id}/>
   </aside>;
@@ -131,7 +161,7 @@ export function StageTools({ id, privateChat, immersive, disabled, toggle, evide
     if (!immersive) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (document.querySelector('[role="dialog"],[role="menu"],.scene-edit,[role="alertdialog"]')) return;
+      if (!canExitStage()) return;
       event.preventDefault(); toggle();
     };
     window.addEventListener("keydown", escape);

@@ -67,6 +67,13 @@
 .chat[data-immersive] { --air: max(var(--gutter), (100% - var(--portrait-width) - 680px) / 2); max-width: none; padding-inline: calc(var(--portrait-width) + var(--air)) var(--air); }
 .stage-figure { position: fixed; top: var(--stage-bar); left: 0; z-index: 2; height: calc(var(--available-height, 100dvh) - var(--stage-bar)); width: var(--portrait-width); overflow: hidden; background: var(--well); isolation: isolate; }
 .stage-actor { position: absolute; inset: 0; display: grid; place-items: center; }
+.stage-actor iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.stage-actor[data-viewer=loading] iframe { visibility: hidden; }
+.stage-actor .model-note {
+  position: absolute; top: 12px; left: 12px; max-width: min(78%, 320px); padding: 7px 11px;
+  background: color-mix(in srgb, var(--card) 92%, transparent); border-radius: 10px; color: var(--foreground); font-size: 13px;
+}
+.home-scene .stage-actor .model-note { top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); width: max-content; }
 .stage-actor .portrait { width: min(80%, 480px); max-height: 86%; border-radius: 0; border: none; box-shadow: none; }
 .stage-actor .portrait > img { object-fit: contain; }
 .stage-actor .flame-mark { width: min(92%, 420px); }

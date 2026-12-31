@@ -409,7 +409,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   return <div className="chat" ref={box} data-immersive={immersive || undefined}>
     {slot && createPortal(<StageTools id={soul.id} privateChat={alone} immersive={immersive} toggle={toggleStage}
       disabled={busy || paging || recording || calling} evidence={() => open(true)} refresh={refresh}/>, slot)}
-    {immersive && <StageFigure soul={soul} feelings={feelings}/>}
+    {immersive && <StageFigure soul={soul} feelings={feelings} onExit={toggleStage}/>}
     {!alone && <div className="chat-place" role="status">
       <p>正在看 TA 在{PLACES[audience].label}会怎么说。只用{audience === "group" ? "可以分享" : "公开"}的回忆，说过的话不保存。</p>
       <button type="button" className="text-link" onClick={() => setAudience("dm")}>回到私聊</button>

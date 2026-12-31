@@ -1,7 +1,9 @@
+import type { LocalModel } from "./modelFolder";
+
 /* Display choices are independent of the fictional chat scene, which has different saving rules. */
 export const SCENERY = { morning: "晨光", sunset: "晚霞", rain: "雨窗", plain: "素色" } as const;
 export type Scenery = keyof typeof SCENERY;
-export type StageChoice = { scene: Scenery; photo?: string; paused?: boolean; model?: File[] };
+export type StageChoice = { scene: Scenery; photo?: string; paused?: boolean; model?: LocalModel };
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 const key = (soul: string) => "anima.scenery." + soul;
 

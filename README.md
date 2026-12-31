@@ -45,7 +45,7 @@
 
 ## 这是一个初级版本
 
-1.5.0 是公开测试版。升级前请先[备份](docs/product/quick-start.md#upgrade)。本次续聊用模拟 QQ 和本地模拟模型验证，真实 QQ 端的最终回复仍待实测。遇到问题请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
+1.5.1 是公开测试版。升级前请先[备份](docs/product/quick-start.md#upgrade)。本次续聊用模拟 QQ 和本地模拟模型验证，真实 QQ 端的最终回复仍待实测。遇到问题请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
 
 目前还没充分测过的有：各家真实模型服务、较大项目的多次接力（目前只用一个小网页，真实跑通过一次 Codex 到 Claude Code）、云端声音、麦克风、QQ 群聊，主动消息和提醒在 QQ、微信里的送达，QQ 里的语音和表情包，用真手机连 DeepSeek Harness，以及连续多天运行。
 

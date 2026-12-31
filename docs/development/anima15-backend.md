@@ -1,6 +1,6 @@
 # Anima 1.5 首批后端对接说明
 
-适用于 C0、C1、C2。基线为 `18fcfd8`，首批后端分支为 `feat/anima-1.5-backend`。1.5.0 已整合网页与项目交接，仍应通过服务端返回的能力字段判断功能。本文描述接口及集成注意事项。
+适用于 C0、C1、C2。基线为 `18fcfd8`，首批后端分支为 `feat/anima-1.5-backend`。1.5.1 已整合网页与项目交接，仍应通过服务端返回的能力字段判断功能。本文描述接口及集成注意事项。
 
 [虚构请求与响应](../../tests/fixtures/anima15/continuity.json) · [旧插件配对与流式用例](../../tests/test_anima15_contract.py) · [验收记录](verification/1.5-backend.md)
 

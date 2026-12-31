@@ -43,7 +43,7 @@ Create a project and a task under **项目** (Projects), choose **可以更新**
 
 ## An early version
 
-1.5.0 is a public beta. [Back up your library](docs/product/quick-start.md#upgrade) before upgrading. The new conversation handoff was tested with simulated QQ traffic and a local model stub. Live QQ responses still need verification. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without sharing real conversations or keys.
+1.5.1 is a public beta. [Back up your library](docs/product/quick-start.md#upgrade) before upgrading. The new conversation handoff was tested with simulated QQ traffic and a local model stub. Live QQ responses still need verification. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without sharing real conversations or keys.
 
 Not yet tested enough: the individual model services, longer handovers on larger projects (so far one real run, a small web page from Codex to Claude Code), cloud voices, the microphone, QQ groups, delivery of proactive messages and reminders to QQ and WeChat, voice messages and stickers on QQ, connecting DeepSeek Harness on a real phone, and running for many days. The interface and most of the documentation are in Chinese.
 

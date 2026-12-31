@@ -34,7 +34,7 @@ from anima.core.services.dreaming import DreamingService, _norm_text
 from anima.core.services.events import EventIn, EventService
 from anima.core.services.evidence import Evidence, collect, fallback
 from anima.core.services.gateway import ModelGateway
-from anima.core.services.handoff_text import restricted
+from anima.core.services.handoff_text import restricted, transfer
 from anima.core.services.imports import ImportService
 from anima.core.services.interaction import Decision, Interactions
 from anima.core.services.knowledge import KnowledgeService
@@ -331,6 +331,24 @@ class Anima:
                 continue
         return {"id": ns_id, "kind": "project", "title": clean_title, "member_soul_ids": members, "created_at": now}
 
+    def _handoff_notice(self, soul_id: str, mode: RecallMode, turn: str, message: str, notice: str) -> dict[str, Any]:
+        """A local clarification has no model, recalled material, audio or saved conversation."""
+        soul = self.souls.get_soul(soul_id, include_history=False)
+        return {
+            "soul_id": soul_id, "soul_name": soul["name"], "audience": "dm", "turn": turn,
+            "mode_requested": mode, "runtime_mode": "eco", "generated_by": "local",
+            "said": message, "reply": notice, "asked": None, "receipt": None, "saved": None,
+            "spoken": None, "pictures": [], "draw": False, "sticker": False, "reminders": [],
+            "evidence_check": {"level": None, "result": "unchecked", "checked_final": False, "review": "not_run"},
+            "decision": {"runtime_mode": "eco", "auto_escalated": False, "escalation_reason": "",
+                         "blocked_private_count": 0, "woken_count": 0, "active_modules": [], "active_goals": []},
+            "compiled_context": {"mode": "eco", "audience": "dm", "budget_tokens": 0, "estimated_tokens": 0,
+                                 "sections": [], "text": "", "woken_memory_ids": [], "dormant_skipped": 0},
+            "memories": [], "knowledge": [], "history": [],
+            "meta": {"mode": mode, "runtime_mode": "eco", "latency_ms": 0, "embedding_used": False,
+                     "embedding_model": None, "rerank_used": False, "rerank_model": None, "notes": []},
+        }
+
     def simulate_soul_turn(
         self,
         soul_id: str,
@@ -416,6 +434,15 @@ class Anima:
 
         def resolve_choice():
             return self.continuity.resolve(grant, "webui", clean_msg, history=local_context)
+
+        # Resolve before recall: even an embedding request could disclose the unconfirmed subject.
+        if (grant and not again and grant.sends("webui") and (intent := transfer(clean_msg))
+                and intent.target == "qq" and not intent.title):
+            hint = optional(resolve_choice)
+            notice = hint.notice if hint and hint.notice else "还没有转交。请检查网页到 QQ 的接续授权后再试。"
+            if live:
+                live.check()
+            return self._handoff_notice(soul_id, mode, turn, clean_msg, notice)
 
         shareable_reply = True
         interaction = None

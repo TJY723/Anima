@@ -22,20 +22,26 @@ _STOP = re.compile(
     r"|(?:模式|扮演|称呼)(?:先|就此|到此)?(?:结束|关闭|停止|暂停|退出|取消|到此为止)|(?:别|不要|不用|不许)(?:再|继续)?(?:当|叫|喊|说|演|这样|开启|进入|用)"
 )
 _WORK = re.compile(
-    r"写代码|代码|程序报错|修复|排查|调试|写报告|改论文|工作任务|说正事|工作模式|认真点|严肃点|开会|接口设计|\b(?:bug|debug|sql|python)\b",
+    r"代码|程序报错|修复|排查|调试|工作任务|说正事|工作模式|回到工作|开始工作|认真点|严肃点|开会|接口设计|"
+    r"(?:检查|写|改|审|核对|准备)(?:一下|一份|一篇|个)?(?:需求|报告|程序|论文|作业|ppt|文档|邮件)|\b(?:bug|debug|sql|python)\b",
     re.I,
 )
 _DISCUSS = re.compile(
-    r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|这句|这几个字|怎么写|怎么回|怎么翻译|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)"
+    r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|这句|这几个字|怎么写|怎么回|怎么翻译|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|"
+    r"指的是|提到|提及|这个称呼|书名|歌词里|(?:他|她|别人|有人|朋友|同学)(?:对我)?(?:说|叫|喊|问)"
 )
-_DENY = re.compile(r"别|不要|不用|不许|不再|不想|并非|不是|禁止|拒绝|不准|不当")
+_DENY = re.compile(r"(?<!特)别|不要|不用|不许|不再|不想(?!我)|并非|不是|禁止|拒绝|不准|不当")
+_NO_ADDRESS = re.compile(
+    r"(?:别|不要|不许|不准|不用|不想让你|停止|禁止)(?:再|继续|这样|这么|那么){0,2}(?:(?:叫|喊|称呼|称)我|用.{0,12}称呼)"
+)
 _VOCATIVE = re.compile(r"^(?:喂|嘿|嗨|诶|哎|那个|亲爱的)?[ ,!~]*$")
-_CALL = re.compile(r"^(?:[啊呀哇呢啦哦噢嘛~]*[ ,。!?、~:…]|[啊呀哇呢啦哦噢嘛~]*$|过来|来一下|在吗|听我说|陪我|抱抱)")
+_CALL = re.compile(r"^[啊呀哇呢啦哦噢嘛~]*(?:[ ,。!?、~:…]|$)")
 # A short, unpunctuated address. Bound it on both sides so an observation or the
 # beginning of a longer sentence (e.g. a book title or a pet anecdote) stays ordinary speech.
 _GREETING = re.compile(
     r"(?:[ ,!~]*你)?(?:真乖|好乖|真听话|真可爱|乖乖?|在不在|在干嘛|早安|晚安|"
-    r"(?:有没有|想不)?想我(?:了(?:没有|没)?)?)"
+    r"过来(?:一下)?|来一下|在吗|听我说|陪我(?:聊聊|说话|一下|一会儿?)?|抱抱我?|"
+    r"(?:有没有|想不)?想我了?(?:没有|没)?)"
     r"[啊呀哇呢啦哦噢嘛吗吧诶~。!?… ]*"
 )
 _ENTER = re.compile(
@@ -60,36 +66,45 @@ def _outside(message: str) -> str:
     return "".join(out).strip()
 
 
+def declines_address(message: str) -> bool:
+    """A refusal takes effect now, without silently rewriting the saved form of address."""
+    return bool(_NO_ADDRESS.search(_outside(message)))
+
+
 def match_sign(signs: list[Sign], message: str, *, serious: bool = False, active: Sign | None = None) -> Sign | None:
     if not signs or len(message) > 2048:
         return None
     text = _outside(message)
+    original = unicodedata.normalize("NFKC", message).casefold().strip()
     if not text or _STOP.search(text) or _WORK.search(text):
         return None
     mentioned = False
     for sign in sorted(signs, key=lambda s: -len(s.you)):
         name = unicodedata.normalize("NFKC", sign.you).casefold()
         before, found, after = text.partition(name)
-        if not found:
+        if not name or not found:
             continue
         mentioned = True
-        if _DENY.search(before) or re.search(r"(?:模式)?(?:结束|退出|停下|暂停|取消|关闭)", after):
+        if _DENY.search(before) or _DENY.search(after) or re.search(r"(?:模式)?(?:结束|退出|停下|暂停|取消|关闭)", after):
             return None
         if serious and sign.until_exit:
             return None
-        if text == name or sign.match == "contains":
+        # Removing an adjacent quote must not turn a fragment into an exact cue.
+        if original == name:
             return sign
-        if sign.match == "exact":
+        if sign.match == "exact" or text == name:
             continue
         if _DISCUSS.search(before + after.split("。", 1)[0]) or re.search(
             r"^(?:模式)?(?:是什么|是指|是|不是|怎么|吗[?。]?$)", after
         ):
             continue
+        if sign.match == "contains":
+            return sign
         if _VOCATIVE.fullmatch(before) and (_CALL.match(after) or not serious and _GREETING.fullmatch(after)):
             return sign
         if _ENTER.fullmatch(before) and _TAIL.fullmatch(after):
             return sign
-    if mentioned or serious or _DISCUSS.search(text) or _DENY.search(text):
+    if mentioned or serious or text != original or _DISCUSS.search(text) or _DENY.search(text):
         return None
     return active if active in signs else None
 
@@ -150,7 +165,7 @@ class Interactions:
                     and not _WORK.search(text)
                     and not _STOP.search(text)
                     and not _DENY.search(text)
-                    and (not text or _DISCUSS.search(text))
+                    and (not text or _DISCUSS.search(text) or text != unicodedata.normalize("NFKC", message).casefold().strip())
                 ):
                     return Decision(None, current)  # No prompt and no change to the previous deadline.
                 self._live.pop(soul)

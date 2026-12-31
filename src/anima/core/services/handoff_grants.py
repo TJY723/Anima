@@ -22,7 +22,7 @@ class Grant:
     revision: int
 
     def sends(self, source: str) -> bool:
-        return self.mode in ("both", "recall" if source == "webui" else "capture")
+        return source in ("webui", "qq") and self.mode in ("both", "recall" if source == "webui" else "capture")
 
 
 class Grants:

@@ -17,8 +17,18 @@ from typing import Any, TypeVar
 
 from anima.core.db import Database
 from anima.core.errors import NotFound
+from anima.core.services.events import content_hash
 from anima.core.services.handoff_grants import Grant, Grants
-from anima.core.services.handoff_text import Follow, Proposal, follow, options, proposal, restricted
+from anima.core.services.handoff_text import (
+    Follow,
+    Proposal,
+    follow,
+    local_list,
+    options,
+    proposal,
+    restricted,
+    transfer,
+)
 
 TTL = 7200
 MAX_GROUPS = 3
@@ -96,6 +106,7 @@ class Hint:
     position: int | None = None
     shown: int | None = None
     previous: bool = False
+    notice: str = ""  # Local confirmation request. No new context is published.
 
 
 class Continuity:
@@ -118,7 +129,23 @@ class Continuity:
                 for key in [k for k, v in self._items.items() if v.grant.soul == changed]:
                     self._drop(key)
 
-    def _sources(self, item: Item) -> bool:
+    def _saved(
+        self, grant: Grant, source: str, events: tuple[str, str], words: tuple[str, str] | None = None
+    ) -> bool:
+        """Check author, audience, and the actual saved pair before accepting a new clue or decision."""
+        platform = "playground" if source == "webui" else "qq"
+        pair = self.db.query_one(
+            "SELECT u.content_hash, a.content_hash FROM raw_events u JOIN raw_events a ON a.session_id=u.session_id"
+            " JOIN sessions s ON s.id=u.session_id WHERE u.id=? AND a.id=? AND u.role='user' AND a.role='assistant'"
+            " AND u.sender_principal_id=? AND a.sender_principal_id=? AND s.platform=? AND s.soul_id=?"
+            " AND s.separate_senders=0 AND u.import_batch_id IS NULL AND a.import_batch_id IS NULL",
+            (*events, self.owner, grant.soul, platform, grant.soul),
+        )
+        return bool(pair) and (
+            words is None or tuple(pair) == (content_hash("user", words[0]), content_hash("assistant", words[1]))
+        )
+
+    def _sources(self, item: Item, words: tuple[str, str] | None = None) -> bool:
         from anima.core.services.corrections import pending
 
         if item.memories:
@@ -130,15 +157,7 @@ class Continuity:
             and self.db.query_one("SELECT COUNT(*) FROM raw_events WHERE id IN (?,?)", item.decision_events)[0] != 2
         ):
             item.decision_events = item.selected = None
-        platform = "playground" if item.source == "webui" else "qq"
-        pair = self.db.query_one(
-            "SELECT 1 FROM raw_events u JOIN raw_events a ON a.session_id=u.session_id"
-            " JOIN sessions s ON s.id=u.session_id WHERE u.id=? AND a.id=? AND u.role='user' AND a.role='assistant'"
-            " AND u.sender_principal_id=? AND a.sender_principal_id=? AND s.platform=? AND s.soul_id=?"
-            " AND s.separate_senders=0 AND u.import_batch_id IS NULL AND a.import_batch_id IS NULL",
-            (*item.events, self.owner, item.grant.soul, platform, item.grant.soul),
-        )
-        return bool(pair) and all(
+        return self._saved(item.grant, item.source, item.events, words) and all(
             self.db.query_one(
                 "SELECT 1 FROM memories m JOIN grants g ON g.target_kind='namespace' AND g.target_id=m.namespace_id"
                 " WHERE m.id=? AND m.revision=? AND m.deleted_at IS NULL AND m.temporal!='expired'"
@@ -206,11 +225,12 @@ class Continuity:
                 self._drop(key)
 
     def _follow_up(
-        self, grant: Grant, source: str, query: Follow, events: tuple[str, str], history: list[dict] | None
+        self, grant: Grant, source: str, query: Follow, events: tuple[str, str], history: list[dict] | None,
+        words: tuple[str, str],
     ) -> None:
         """A saved local choice travels with its list. Never infer one from browsing a suggestion."""
         with self.db.tx():
-            if self.grants.active(grant.soul) != grant:
+            if self.grants.active(grant.soul) != grant or not self._saved(grant, source, events, words):
                 return
             focus = self._focus.get((grant.soul, source))
             item = self._items.get(focus) if focus else None
@@ -233,10 +253,8 @@ class Continuity:
                 if source == "qq" and item.selected == query.position and not item.decision_events:
                     item.decision_events = events
                 return
-            recent = next(
-                (labels for line in reversed((history or [])[-4:]) if (labels := options(line["content"], parallel=True))), ()
-            )
-            if recent and recent != item.choices.labels:
+            recent = next((line["content"] for line in reversed((history or [])[-4:]) if local_list(line["content"])), "")
+            if recent and options(recent, parallel=True) != item.choices.labels:
                 return
             item.selected, item.decision_events = query.position, events
 
@@ -255,7 +273,7 @@ class Continuity:
             return
         query = follow(message)
         if query and (query.decision or query.end) and not restricted(reply):
-            self._follow_up(grant, source, query, events, history)
+            self._follow_up(grant, source, query, events, history, (message, reply))
             return
         if query:
             return  # A comment on a suggestion must not open a fresh list or switch the active topic.
@@ -300,7 +318,7 @@ class Continuity:
             if any(x.events == events for x in same):
                 return
             item = Item(secrets.token_urlsafe(18), grant, source, events, tuple(memories), choices, self.now() + TTL)
-            if not self._sources(item):
+            if not self._sources(item, (message, reply)):
                 return
             if len(same) >= MAX_GROUPS:
                 self._drop(same[0].id)
@@ -318,13 +336,27 @@ class Continuity:
         history: list[dict] | None = None,
         room: int = LIMIT,
     ) -> Hint | None:
+        if not grant or destination not in ("webui", "qq"):
+            return None
         query = follow(message)
-        if not grant or not query:
+        request = transfer(message) if not query else None
+        if not query and not request:
             return None
         source = "qq" if destination == "webui" else "webui"
         with self.db.tx():
             if self.grants.active(grant.soul) != grant:
                 return None
+            if not query:
+                if not request or request.target == destination or request.title or not grant.sends(destination):
+                    return None
+                # Never copy an unknown subject into a confirmation or send the original to another host.
+                target = "QQ" if request.target == "qq" else "网页"
+                notice = (
+                    f"还没有转交。请用 2 至 24 个字写一个不含私人信息的话题名，例如「确认接续到 {target}：陶艺釉色」。"
+                    f"{target} 只能看到你确认的话题名，不会收到聊天原话或附件。线索保留 2 小时。"
+                )
+                text = "请提示用户先确认话题名称，不要代替用户确认。可直接说：" + notice
+                return Hint(text, notice=notice) if len(text) <= min(room, LIMIT) else None
             visible = self._visible(grant.soul, grant)
             focus = self._focus.get((grant.soul, destination))
             if query.end:
@@ -336,12 +368,15 @@ class Continuity:
             if query.source and query.source != source or not grant.sends(source):
                 return None
             if not query.source and (
-                any(options(x["content"], parallel=True) for x in (history or [])[-4:])
+                any(local_list(x["content"]) for x in (history or [])[-4:])
                 or visible
                 and visible[-1].source == destination
             ):
                 return None
-            found = [item for item in visible if item.source == source and query.subject in item.choices.title]
+            found = [
+                item for item in visible if item.source == source
+                and (query.subject == item.choices.title.casefold() if query.exact_title else query.subject in item.choices.title)
+            ]
             if not found:
                 return None
             if len(found) > 1 and any(not item.choices.labels for item in found):
@@ -384,9 +419,14 @@ class Continuity:
     ) -> dict[str, Any] | None:
         with self.db.tx():
             item = self._items.get(hint.item_id)
-            if not item or item.grant != grant or not self._valid(self.grants.active(grant.soul), item):
+            if (
+                not item or item.grant != grant or destination not in ("webui", "qq") or destination == item.source
+                or not grant.sends(item.source) or not self._valid(self.grants.active(grant.soul), item)
+                or events and not self._saved(grant, destination, events)
+            ):
                 return None
-            self._focus[grant.soul, destination] = item.id
+            if hint.position or not hint.shown:
+                self._focus[grant.soul, destination] = item.id
             if hint.position:
                 item.selected = hint.position
                 item.decision_events = events

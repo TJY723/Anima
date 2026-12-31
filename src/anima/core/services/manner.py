@@ -18,7 +18,7 @@ from anima.core.db import Database, utcnow
 from anima.core.errors import Conflict, NotFound, PolicyViolation
 from anima.core.services.chat_scope import private_chat_text
 from anima.core.services.gateway import ModelGateway
-from anima.core.services.interaction import IDLE, Decision, match_sign
+from anima.core.services.interaction import IDLE, Decision, declines_address, match_sign
 from anima.core.services.people import PeopleService
 from anima.core.services.relationship_signals import read_turn
 from anima.core.services.relationships import Correction, RelationshipService
@@ -632,7 +632,7 @@ class MannerService:
                              recent=self.recent(soul) if manner.phrases else [])
         name = "" if not to_owner else address if address is not None and audience == "dm" \
             else self.people.address(self.owner, soul, audience)
-        if name and not private_chat_text(name):
+        if name and not private_chat_text(name) and not declines_address(message):
             lines.insert(0, f"你平时叫对方「{name}」，不必每句都叫。")
         if model and (note := note_for(self.db, model)):
             lines.append(note)

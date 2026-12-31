@@ -19,6 +19,7 @@ from anima.core.services import aloud, corrections
 from anima.core.services.chat_scope import personal_memories, private_chat_text
 from anima.core.services.continuity import optional
 from anima.core.services.events import EventIn
+from anima.core.services.interaction import declines_address
 from anima.core.services.remembering import ROOM, Asked, asks, told
 from anima.core.services.room import IN_CHAT, Room, Step
 from anima.core.services.stickers import Exchange
@@ -477,7 +478,7 @@ class AstrBotLinks:
             old = corrections.superseded(self.a.db, soul, corrections.pending(self.a.db, soul)) if person == self.a.owner_id else None
             hint = self.a.relationships.for_turn(person, soul, body.message,
                                                  blocked=lambda text: private_chat_text(text) or bool(old and old(text)))
-            name = None if hint.neutral_address else self.a.people.address(person, soul, "dm")
+            name = None if hint.neutral_address or declines_address(body.message) else self.a.people.address(person, soul, "dm")
             lines = [
                 f"私聊称呼：{name}"
                 if name and not private_chat_text(name)

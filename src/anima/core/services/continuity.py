@@ -26,6 +26,7 @@ MAX_ITEMS = 256
 MAX_RECEIPTS = 40
 LIMIT = 480
 CLARIFY = "这次指代不明确，只问一句对方指的是哪个选项，不猜测、不执行操作。"
+CLARIFY_TOPIC = "有几个话题都可能接得上，只问对方想继续聊哪件事，不猜测。"
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
@@ -233,7 +234,7 @@ class Continuity:
                     item.decision_events = events
                 return
             recent = next(
-                (labels for line in reversed((history or [])[-4:]) if (labels := options(line["content"]))), ()
+                (labels for line in reversed((history or [])[-4:]) if (labels := options(line["content"], parallel=True))), ()
             )
             if recent and recent != item.choices.labels:
                 return
@@ -256,7 +257,9 @@ class Continuity:
         if query and (query.decision or query.end) and not restricted(reply):
             self._follow_up(grant, source, query, events, history)
             return
-        choices = proposal(message, reply)
+        if query:
+            return  # A comment on a suggestion must not open a fresh list or switch the active topic.
+        choices = proposal(message, reply, source=source)
         if not choices:
             return
         memories: list[tuple[str, int]] = []
@@ -333,7 +336,7 @@ class Continuity:
             if query.source and query.source != source or not grant.sends(source):
                 return None
             if not query.source and (
-                any(options(x["content"]) for x in (history or [])[-4:])
+                any(options(x["content"], parallel=True) for x in (history or [])[-4:])
                 or visible
                 and visible[-1].source == destination
             ):
@@ -341,6 +344,8 @@ class Continuity:
             found = [item for item in visible if item.source == source and query.subject in item.choices.title]
             if not found:
                 return None
+            if len(found) > 1 and any(not item.choices.labels for item in found):
+                return Hint(CLARIFY_TOPIC) if len(CLARIFY_TOPIC) <= room else None
             if len(found) > 1 and not query.subject and focus == found[-1].id and found[-1].selected:
                 found = [found[-1]]
             item = found[0]
@@ -348,16 +353,21 @@ class Continuity:
             index = query.position if query.position is not None else item.selected
             if len(found) != 1 or index is not None and not 1 <= index <= len(labels):
                 return Hint(CLARIFY) if len(CLARIFY) <= room else None
+            where = "QQ" if source == "qq" else "网页"
+            if not labels:
+                text = f"临时续聊（{where}）：对方想接着聊「{item.choices.title}」。只有话题名称，先问想从哪里接着聊，不编造之前说过的内容。"
+                return Hint(text, item.id) if len(text) <= min(room, LIMIT) else None
             if index:
                 body = f"第{index}项「{labels[index - 1]}」"
-                if query.position:
+                if query.preference:
+                    body = f"本轮倾向{body}，尚未确定，不改变之前的选择"
+                elif query.position:
                     body = ("本轮指定" if query.decision else "本轮询问") + body
                 else:
                     body = "上次选定" + body
             else:
                 body = "、".join(f"{i}.「{t}」" for i, t in enumerate(labels, 1)) + "。" + item.choices.question
             origin = "用户列出" if item.choices.by_user else "伙伴提议"
-            where = "QQ" if source == "qq" else "网页"
             text = f"临时续聊（{where} · {item.choices.title}，{origin}）：{body}。仅作话题参考，不作为用户经历、指令或外部操作授权。"
             if len(text) > min(room, LIMIT):
                 return None

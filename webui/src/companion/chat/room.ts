@@ -1,10 +1,11 @@
 import { useCallback, useSyncExternalStore } from "react";
+import type { HandoffDraft } from "../../lib/handoff";
 import type { Held, Turn } from "../../lib/talk";
 import { drafts } from "../../lib/resumeChat";
 
 export type Room = { turns: Turn[]; read: boolean; more: boolean; draft: string; saving: boolean; note: string; scene: string; tray: Held[];
   /* Whoever came here to go on talking can type at once. */
-  focus: boolean };
+  focus: boolean; handoffDraft?: HandoffDraft };
 const empty: Room = { turns: [], read: false, more: false, draft: "", saving: true, note: "", scene: "", tray: [], focus: false };
 type Cell = { room: Room; listeners: Set<() => void> };
 
@@ -21,10 +22,12 @@ export function useRoom(key: string) {
   const change = useCallback((next: Partial<Room> | ((room: Room) => Partial<Room>)) => {
     if (rooms.get(key) !== here) return;
     const patch = typeof next === "function" ? next(here.room) : next;
-    here.room = { ...here.room, ...patch };
+    const nextRoom = { ...here.room, ...patch };
+    if (nextRoom.handoffDraft && nextRoom.handoffDraft.text !== nextRoom.draft) nextRoom.handoffDraft = undefined;
+    here.room = nextRoom;
     if ("draft" in patch || "scene" in patch || "saving" in patch) {
       const r = here.room;
-      drafts.save(key, r.saving && !r.scene ? r.draft : "");
+      drafts.save(key, r.saving && !r.scene && !r.handoffDraft ? r.draft : "");
     }
     here.listeners.forEach(tell => tell());
   }, [here, key]);

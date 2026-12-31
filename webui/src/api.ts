@@ -423,7 +423,7 @@ export interface SimulateResult {
   audience: Audience;
   mode_requested: "auto" | "eco" | "deep";
   runtime_mode: "eco" | "deep";
-  generated_by: "llm" | "dry_run";
+  generated_by: "llm" | "dry_run" | "local";
   reply: string;
   /* The words as they are kept, with what the pictures show. */
   said: string;

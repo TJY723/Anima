@@ -31,6 +31,7 @@ import { fetchPicture, pasted, pastedUrl, rename, useDrawing } from "./album";
 import { AddPicture, Shots, Sketching, Tray } from "./Pictures";
 import { add, begin, end, finish, tellingOf, TellingWords } from "./Telling";
 import { useRoom } from "./room";
+import { useHandoffDraft } from "./useHandoffDraft";
 import { useConversation } from "./useConversation";
 import "./chat.css";
 
@@ -60,6 +61,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const [audience, setAudience] = useState<Audience>("dm");
   const [mode, setMode] = useState<RecallMode>("auto");
   const { room, change, edit, now } = useRoom(soul.id + ":" + audience);
+  useHandoffDraft(soul.id, room, change);
   const { turns, draft, tray } = room;
   const [config, setConfig] = useState<ModelsConfig>();
   const [problem, setProblem] = useState("");
@@ -194,6 +196,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         pictures: unseen, eyes: art.page?.eyes?.key ?? "",
       }, piece => { if (!run.text) put({ speaking: true }); add(run, piece); }, run.halt.signal);
       if (run.dropped) return;
+      if (r.generated_by === "local") {
+        change(s => ({ turns: s.turns.filter(t => t.key !== turn.key), note: r.reply }));
+        return;
+      }
       if (look) { put({ state: "look", result: r }); return; }
       const kept = { result: r, receipt: r.receipt, mine: r.saved?.mine ?? undefined, answer: r.saved?.answer ?? undefined,
         said: r.said, unseen: undefined, reminders: r.reminders,

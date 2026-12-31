@@ -17,7 +17,7 @@ export function Handoff({ link, all, update, reread }: { link: BotLink; all: Bot
     try {
       update(await api.patch<BotLink[]>("/astrbot/links/" + link.token_id, { handoff: on, expected_handoff_revision: it!.revision }));
       handoffChanged();
-      toast(on ? "打开了。从现在起新聊的选项才能接上" : "关上了，留着的线索也清掉了");
+      toast(on ? "打开了。只接续之后新聊的话题和选项" : "关上了，留着的线索也清掉了");
     } catch (e) {
       // Two windows, or a permission that is gone. Show what is true now, and never repeat the change by itself.
       if (e instanceof ApiError && [403, 409].includes(e.status)) await reread().catch(() => undefined);
@@ -29,8 +29,8 @@ export function Handoff({ link, all, update, reread }: { link: BotLink; all: Bot
       <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={it.on} disabled={busy || !it.can} onChange={e => void turn(e.target.checked)}/>
       <span>换到 QQ 也能接着聊{it.on && <strong>已打开</strong>}
         <small>{it.can ? wayWords(it.ways, link.soul_name) : it.why}</small>
-        {it.can && <small>只带话题和那几个选项，最多留两小时，重启就没了。不带整段聊天，群里和别人都看不到。
-          {it.ways.includes("web_to_qq") && "带过去的那几句，会交给 AstrBot 用的模型。"}{it.ways.includes("qq_to_web") && "带回来的那几句，会交给这里用的模型。"}</small>}
+        {it.can && <small>仅限本人私聊。{it.ways.includes("web_to_qq") && "接到 QQ 时会交给 AstrBot 使用的模型。"}{it.ways.includes("qq_to_web") && "接回网页时会交给这里使用的模型。"}
+          可以在「此刻」清除线索，重启服务后线索也会消失。已保存的聊天仍保留。</small>}
         {it.can && !it.on && other && <small>打开以后，「{other.adapter_id}」那边会关上。每个伙伴一次只接一个 QQ。</small>}
       </span>
     </label>

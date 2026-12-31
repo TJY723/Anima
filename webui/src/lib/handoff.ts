@@ -3,13 +3,14 @@ import type { Reminder } from "./reminders";
 import type { Note } from "./life";
 import type { SavedLine } from "./talk";
 
-/* A choice that was being talked over in one place and can be picked up in the other. The server keeps it for two hours, in memory only. */
+/* A topic label or a short list. The server keeps it for two hours, in memory only. */
 export type Source = "qq" | "webui";
 export type Direction = "web_to_qq" | "qq_to_web";
 export type Thread = { item_id: string; title: string; source: Source; created_at: string; expires_at: string; revision: number };
 export type ThreadDetail = Thread & { options: { position: number; label: string }[]; selected: number | null };
 /* Stands beside an answer only when the other place really was part of it. */
 export type Continued = { used: true; source: Source; item_id: string; expires_at: string };
+export type HandoffDraft = Pick<Thread, "item_id" | "expires_at"> & { text: string };
 
 /* A tab sends no IDs or text. Another tab checks its own session and permissions with the server. */
 function channel() {
@@ -23,9 +24,9 @@ export function handoffChanged() {
   bus?.close();
 }
 
-export function watchHandoffs(refresh: () => void) {
+export function watchHandoffs(refresh: () => void, invalidate = refresh) {
   const bus = channel();
-  if (bus) bus.onmessage = refresh;
+  if (bus) bus.onmessage = invalidate;
   const resume = () => { if (!document.hidden) refresh(); };
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
@@ -54,6 +55,26 @@ export function leftWords(expires: string, now = Date.now()) {
   return "还能接 " + [hours && hours + " 小时", rest && rest + " 分钟"].filter(Boolean).join(" ");
 }
 
+export const liveThreads = (threads: Thread[], now = Date.now()) =>
+  threads.filter(thread => Date.parse(thread.expires_at) > now);
+
+export function liveHandoffDraft(draft: HandoffDraft, threads: Thread[], now = Date.now()) {
+  return Date.parse(draft.expires_at) > now && threads.some(t => t.source === "qq" && t.item_id === draft.item_id &&
+    t.expires_at === draft.expires_at && pickUp(t) === draft.text);
+}
+
+export function isReceiptFor(from: Continued | Thread, detail: ThreadDetail, now = Date.now()) {
+  return detail.item_id === from.item_id && detail.source === from.source &&
+    detail.expires_at === from.expires_at && Date.parse(from.expires_at) > now &&
+    (!("revision" in from) || detail.revision === from.revision);
+}
+
+export function sharedWords({ options, selected }: ThreadDetail) {
+  if (!options.length) return "这次只带了话题名称，没有带之前的对话或附件。";
+  if (options.length === 1 && selected === null) return "这次只讨论了这一项，没有确认选择，也不会改掉原来的决定。";
+  return "这次只带了" + (options.length > 1 ? "这几项" : "这一项") + "，没有带整段聊天或附件。";
+}
+
 /* An older server says nothing about this. Then the page does not either. */
 export function handoffOf(link: BotLink): { can: boolean; on: boolean; revision: number; ways: Direction[]; why: string } | undefined {
   if (link.platform !== "qq" || link.handoff === undefined || link.handoff_revision === undefined) return undefined;
@@ -65,10 +86,12 @@ export function handoffOf(link: BotLink): { can: boolean; on: boolean; revision:
 /* Exactly what the chosen permission allows, and not more. */
 export function wayWords(ways: Direction[], name: string) {
   const out = ways.includes("web_to_qq"), back = ways.includes("qq_to_web");
-  if (out && back) return "在这里和" + name + "列了几个选项，去 QQ 说「就第二个，继续」就能接上。从 QQ 回来也一样。";
-  if (out) return "只能从这里接到 QQ。这条连接不记录 QQ 里的话，所以 QQ 里聊的带不回来。";
-  if (back) return "只能从 QQ 接回这里。这条连接不让 QQ 读取，所以这里聊的带不过去。";
-  return "";
+  if (!out && !back) return "";
+  const direction = out && back ? "和" + name + "列好选项后，换到 QQ 可以说「就第二个，继续」。从 QQ 回来也一样。"
+    : out ? "只能从网页接到 QQ，QQ 里聊的带不回来。" : "只能从 QQ 接回网页，网页里聊的带不过去。";
+  const target = out ? "QQ" : "网页";
+  return direction + "另一端能用到话题名、简短选项和已确认的选择，最多 2 小时。不会转交聊天原话或附件。" +
+    "其他话题可以说「确认接续到 " + target + "：摄影展构图」。";
 }
 
 /* What was looked at before an answer about the past was shown. Nothing here claims more than the server did. */

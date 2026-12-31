@@ -26,11 +26,18 @@ _WORK = re.compile(
     re.I,
 )
 _DISCUSS = re.compile(
-    r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|怎么写|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)"
+    r"举例|例子|示例|例句|规则|暗号|触发|意思|这个词|这句话|这句|这几个字|怎么写|怎么回|怎么翻译|引用|转述|难道|莫非|怎么可能|是不是|什么意思|假如|如果|测试一下|(?:他|她|别人|有人)(?:对我)?(?:说|叫|喊|问)"
 )
 _DENY = re.compile(r"别|不要|不用|不许|不再|不想|并非|不是|禁止|拒绝|不准|不当")
 _VOCATIVE = re.compile(r"^(?:喂|嘿|嗨|诶|哎|那个|亲爱的)?[ ,!~]*$")
 _CALL = re.compile(r"^(?:[啊呀哇呢啦哦噢嘛~]*[ ,。!?、~:…]|[啊呀哇呢啦哦噢嘛~]*$|过来|来一下|在吗|听我说|陪我|抱抱)")
+# A short, unpunctuated address. Bound it on both sides so an observation or the
+# beginning of a longer sentence (e.g. a book title or a pet anecdote) stays ordinary speech.
+_GREETING = re.compile(
+    r"(?:[ ,!~]*你)?(?:真乖|好乖|真听话|真可爱|乖乖?|在不在|在干嘛|早安|晚安|"
+    r"(?:有没有|想不)?想我(?:了(?:没有|没)?)?)"
+    r"[啊呀哇呢啦哦噢嘛吗吧诶~。!?… ]*"
+)
 _ENTER = re.compile(
     r"^(?:请|你|就|现在|从现在起|从现在开始|今天|我想让你|你来|给我|切换到|先|我们|[ ,])*(?:当|做|扮演|变成|切换到|切到|开启|打开|进入|启动|用)(?:一下|我的|一个|一只)?\s*$"
 )
@@ -59,11 +66,13 @@ def match_sign(signs: list[Sign], message: str, *, serious: bool = False, active
     text = _outside(message)
     if not text or _STOP.search(text) or _WORK.search(text):
         return None
+    mentioned = False
     for sign in sorted(signs, key=lambda s: -len(s.you)):
         name = unicodedata.normalize("NFKC", sign.you).casefold()
         before, found, after = text.partition(name)
         if not found:
             continue
+        mentioned = True
         if _DENY.search(before) or re.search(r"(?:模式)?(?:结束|退出|停下|暂停|取消|关闭)", after):
             return None
         if serious and sign.until_exit:
@@ -76,9 +85,11 @@ def match_sign(signs: list[Sign], message: str, *, serious: bool = False, active
             r"^(?:模式)?(?:是什么|是指|是|不是|怎么|吗[?。]?$)", after
         ):
             continue
-        if _VOCATIVE.fullmatch(before) and _CALL.match(after) or _ENTER.fullmatch(before) and _TAIL.fullmatch(after):
+        if _VOCATIVE.fullmatch(before) and (_CALL.match(after) or not serious and _GREETING.fullmatch(after)):
             return sign
-    if serious or _DISCUSS.search(text) or _DENY.search(text):
+        if _ENTER.fullmatch(before) and _TAIL.fullmatch(after):
+            return sign
+    if mentioned or serious or _DISCUSS.search(text) or _DENY.search(text):
         return None
     return active if active in signs else None
 

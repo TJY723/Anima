@@ -11,9 +11,17 @@
   gap: 8px;
 }
 .archive-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 14px; }
-.archive-mode-bar { display: inline-flex; gap: 2px; }
+.archive-mode-bar { display: inline-flex; gap: 2px; flex-wrap: wrap; }
 .archive-mode-bar button, .archive-subtabs button { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted-foreground); }
-.archive-mode-bar button { min-height: 34px; padding: 0 13px; border-radius: 6px; }
+.archive-mode-bar button { min-height: 44px; padding: 0 13px; border-radius: 8px; }
+.personal-archive > .home-split { margin-top: 26px; padding-bottom: 60px; }
+@media (max-width: 560px) {
+  .archive-mode-bar button { padding-inline: 8px; }
+  .archive-mode-bar button span { display: none; }
+}
+@media (max-width: 360px) {
+  .archive-mode-bar button svg { display: none; }
+}
 .archive-mode-bar button[aria-pressed=true], .archive-subtabs button[aria-pressed=true] { background: var(--secondary); color: var(--foreground); font-weight: 500; }
 .archive-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-right: auto; }
 .archive-subtabs button { min-height: 34px; padding: 0 11px; border-radius: 6px; }

@@ -87,9 +87,11 @@ type Props = {
 };
 
 /* Everything about one companion that is not the mood itself: shared time, and what matters around it. */
-export function SharedTime({ soul, at: { home, refresh, keeping, keep }, children }: { soul: SoulProfile; at: HomeState; children?: ReactNode }) {
+export function SharedTime({ soul, at: { home, refresh, keeping, keep }, initialView, children }: {
+  soul: SoulProfile; at: HomeState; initialView?: "photos"; children?: ReactNode;
+}) {
   return <div className="split home-split">
-    <TimeAxis soul={soul} home={home}/>
+    <TimeAxis soul={soul} home={home} initialView={initialView}/>
     <aside>
       <Engraved soul={soul} add={() => keep(true)}/>
       <Reminders soul={soul}/>

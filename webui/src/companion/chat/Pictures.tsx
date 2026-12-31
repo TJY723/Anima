@@ -1,19 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { imagesIn, type Shot } from "../../lib/pictures";
 import type { Held } from "../../lib/talk";
-import { fetchPicture, inAlbum } from "./album";
+import { fetchPicture, inAlbum, watchPicture } from "./album";
 
 function usePicture(soul: string, id: string) {
   const [url, show] = useState(() => inAlbum(id)?.url);
   const [gone, lose] = useState(false);
-  useEffect(() => {
-    let active = true;
-    lose(false); show(inAlbum(id)?.url);
-    fetchPicture(soul, id).then(p => { if (active) show(p.url); }).catch(() => { if (active) lose(true); });
-    return () => { active = false; };
+  useLayoutEffect(() => {
+    let turn = 0, timer = 0;
+    const clear = () => { ++turn; window.clearTimeout(timer); show(undefined); };
+    const load = () => {
+      const mine = ++turn;
+      lose(false); show(inAlbum(id)?.url);
+      fetchPicture(soul, id).then(p => { if (mine === turn) show(p.url); }).catch(() => { if (mine === turn) lose(true); });
+    };
+    const stop = id.startsWith("pic_") && watchPicture(() => {
+      // Let the chat remove withdrawn turns before rechecking the remaining pictures.
+      clear();
+      timer = window.setTimeout(load, 0);
+    });
+    addEventListener("anima-lock", clear);
+    load();
+    return () => { ++turn; window.clearTimeout(timer); if (stop) stop(); removeEventListener("anima-lock", clear); };
   }, [soul, id]);
   return { url, gone };
 }
@@ -34,7 +45,7 @@ export function Shots({ soul, shots, by, remove }: { soul: string; shots: Shot[]
 }
 
 function Large({ soul, shot, by, close, remove }: { soul: string; shot: Shot; by: "me" | "ta"; close: () => void; remove?: () => Promise<unknown> }) {
-  const { url } = usePicture(soul, shot.id);
+  const { url, gone } = usePicture(soul, shot.id);
   const [asked, ask] = useState(false);
   const type = inAlbum(shot.id)?.blob?.type ?? /^data:([^;]+)/.exec(url ?? "")?.[1] ?? "image/png";
   return <Dialog open onOpenChange={o => { if (!o) close(); }}>
@@ -42,10 +53,10 @@ function Large({ soul, shot, by, close, remove }: { soul: string; shot: Shot; by
       <DialogTitle className="sr-only">{by === "me" ? "你发的图" : "TA 画的图"}</DialogTitle>
       {url && <img src={url} alt=""/>}
       <div className="picture-foot">
-        <DialogDescription>{shot.alt ? (by === "me" ? "TA 看到的：" : "TA 想画的：") + shot.alt : "还没有看过这张图。"}</DialogDescription>
+        <DialogDescription>{gone ? "图片已经打不开了。" : !url ? "正在查看图片…" : shot.alt ? (by === "me" ? "TA 看到的：" : "TA 想画的：") + shot.alt : "还没有看过这张图。"}</DialogDescription>
         <nav>
           {url && <Button asChild size="sm" variant="ghost"><a href={url} download={"anima-" + shot.id.slice(-6) + "." + type.split("/")[1].replace("jpeg", "jpg")}><Download/>存一份</a></Button>}
-          {remove && <Button size="sm" variant="ghost" onClick={() => { if (asked) void remove(); else ask(true); }}><Trash2/>{asked ? "确定删掉" : "删掉"}</Button>}
+          {remove && url && <Button size="sm" variant="ghost" onClick={() => { if (asked) void remove(); else ask(true); }}><Trash2/>{asked ? "确定删掉" : "删掉"}</Button>}
         </nav>
       </div>
     </DialogContent>

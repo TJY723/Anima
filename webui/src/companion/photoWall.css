@@ -1,0 +1,61 @@
+/* The gallery belongs to the same calendar and reading surface as the timeline. */
+.time .time-views { gap: 0 clamp(10px, 1.35vw, 22px); }
+.time .time-views button, .time .time-from button { min-width: 44px; min-height: 44px; }
+.photo-month, .time-month, .photo-pages, .photo-viewer nav, .photo-viewer header {
+  display: flex; align-items: center; gap: 4px;
+}
+.photo-month, .time-month { flex-wrap: wrap; margin: 12px 0 4px; }
+.photo-month:focus { outline: 0; }
+.photo-month button, .time-month button, .photo-viewer button {
+  display: inline-flex; justify-content: center; align-items: center; min-width: 44px; min-height: 44px; border-radius: 12px;
+}
+:is(.photo-month, .time-month, .photo-viewer) button:disabled { opacity: .36; }
+:is(.photo-month, .time-month, .photo-viewer) button:enabled:hover { background: var(--muted); }
+.photo-month button:last-child { margin-left: auto; }
+.photo-month svg, .time-month svg, .photo-viewer svg { width: 19px; height: 19px; }
+.photo-month select, .time-month input { min-height: 44px; max-width: 100%; padding-inline: 8px; border-radius: 10px; background: var(--background); color: var(--foreground); }
+.time-month input { width: 150px; border: 1px solid var(--border); }
+.time-month .text-link { padding-inline: 8px; }
+.photo-scope { color: var(--muted-foreground); font-size: 13px; overflow-wrap: anywhere; line-height: 1.7; }
+.photo-failed { margin-top: 18px; display: grid; justify-items: start; gap: 10px; }
+.month-dates { display: grid; gap: 5px; margin-top: 14px; padding: 10px 14px; border-left: 2px solid var(--soul-warm); background: color-mix(in oklab, var(--soul-warm) 7%, transparent); border-radius: 0 10px 10px 0; }
+.month-dates li { display: flex; align-items: baseline; gap: 14px; font-size: 14px; }
+.month-dates time { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.month-dates span { overflow-wrap: anywhere; }
+.photo-grid { display: grid; gap: 20px 14px; grid-template-columns: repeat(auto-fill,minmax(min(150px,100%),1fr)); margin-block: 20px; }
+.photo-grid > li { min-width: 0; }
+.photo-tile { display: grid; width: 100%; gap: 8px; text-align: left; border-radius: 12px; }
+.photo-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; background: var(--muted); border-radius: 12px; }
+.photo-thumb img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.photo-thumb > span { display: inline-flex; align-items: center; gap: 6px; }
+.photo-thumb svg, .photo-credit svg { width: 15px; height: 15px; flex: none; }
+.photo-credit { display: flex; align-items: center; gap: 5px; font-size: 13px; min-width: 0; color: var(--muted-foreground); }
+.photo-credit span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.photo-credit time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.photo-tile:is(:hover, :focus-visible) .photo-credit { color: var(--primary); }
+.photo-pages { gap: 10px; justify-content: space-between; margin-top: 20px; font-size: 14px; }
+.photo-pages button { min-height: 44px; }
+.photo-viewer[data-slot="dialog-content"] { width: min(1100px, 96vw); max-width: none; height: 93dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto auto; gap: 10px; padding: 12px 16px; overflow: hidden; }
+.photo-viewer header { gap: 12px; min-width: 0; }
+.photo-viewer header > span { margin-left: auto; font-size: 13px; white-space: nowrap; color: var(--muted-foreground); }
+.photo-viewer [data-slot="dialog-title"] { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.photo-viewer [data-slot="dialog-description"] { text-align: center; overflow-wrap: anywhere; max-height: 12dvh; overflow: auto; }
+.photo-canvas { min-height: 0; min-width: 0; display: flex; justify-content: center; align-items: center; overflow: hidden; border-radius: 10px; touch-action: none; user-select: none; background: color-mix(in oklab,var(--muted) 60%, transparent); cursor: zoom-in; }
+.photo-canvas[data-zoomed] { cursor: grab; }
+.photo-canvas img { pointer-events: none; max-width: 100%; max-height: 100%; width: auto; height: auto; }
+.photo-viewer nav { justify-content: center; gap: clamp(4px,2vw,22px); }
+.photo-viewer .photo-scale { font-size: 14px; font-variant-numeric: tabular-nums; min-width: 52px; }
+@media (max-width: 860px) {
+  .home-split:has(.photo-wall) > aside > .own-day { order: 2; }
+}
+@media (max-width: 530px) {
+  .photo-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 10px; }
+  .photo-credit { gap: 3px; font-size: 12px; }
+  .photo-viewer[data-slot="dialog-content"] { width: 100vw; height: 100dvh; padding: max(8px,env(safe-area-inset-top)) 12px max(8px,env(safe-area-inset-bottom)); border: 0; border-radius: 0; }
+  .time-month { gap: 2px; }
+  .time-month input { width: 136px; }
+}
+@media (max-height: 480px) {
+  .photo-viewer[data-slot="dialog-content"] { height: 100dvh; padding-block: 4px; gap: 3px; }
+  .photo-viewer [data-slot="dialog-description"] { max-height: 6dvh; }
+}

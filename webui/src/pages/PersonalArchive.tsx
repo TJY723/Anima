@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, BookOpen, ChevronLeft, ChevronRight, Feather, HeartHandshake, LockKeyhole, PencilLine, Search, Settings2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, BookOpen, ChevronLeft, ChevronRight, Feather, HeartHandshake, Images, LockKeyhole, PencilLine, Search, Settings2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApp } from "../store";
-import { api, type Memory } from "../api";
+import { api, type Memory, type SoulProfile } from "../api";
 import { EPISTEMIC, KIND, TEMPORAL, clarityStateOf, fmtTime, kindLabel, platformLabel } from "../labels";
 import { asYou, personalMemories } from "../lib/personal";
 import { archiveEntries, linkedTerms, attachHistory, bookPage, splitNote, type Entry, type HistoryPart } from "../lib/archive";
@@ -18,6 +18,14 @@ import type { Relationship } from "./RelationshipPanel";
 import "../personal-archive.css";
 import { entryLabel as label, entryTitle as title } from "../entryText";
 import { Memoirs, useMemoirCount } from "./Memoirs";
+import { SharedTime } from "./SoulHome";
+import { useHome } from "../companion/useHome";
+import { OwnTime } from "../companion/OwnTime";
+
+function SharedAlbum({ soul }: { soul: SoulProfile }) {
+  const at = useHome(soul.id);
+  return <SharedTime soul={soul} at={at} initialView="photos"><OwnTime soul={soul} at={at}/></SharedTime>;
+}
 
 type Props = {
   data?: Relationship; path?: string; children?: ReactNode;
@@ -173,8 +181,9 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
   const { currentSoul: soul, overview, mems, setCreating, go, route } = useApp();
   const topic = route.page === "shared" && route.soulId === soul?.id ? route.topic : undefined;
   const [tab, pick] = useState<Shelf>(route.page === "shared" && route.level || "all");
-  const [longForm, memoir] = useState(topic !== undefined);
-  const inBook = !!(longForm && soul && path && data);
+  const [mode, browse] = useState<"notes" | "stories" | "photos">(topic !== undefined ? "stories" : "notes");
+  const inBook = !!(mode === "stories" && soul && path && data);
+  const album = !!(mode === "photos" && soul);
   const [query, search] = useState("");
   const [kind, filter] = useState("");
   const [oldest, sort] = useState(false);
@@ -238,20 +247,23 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
   const action = about && soul ? "写专属手记" : writing === "note" ? "写手记" : "记" + kindLabel(writing);
   const compose = <Button className="archive-compose" variant="outline" onClick={() => keepable ? setKeeping(true) : setCreating(true,writing)}>
     <Feather/>{keepable ? chapter === "core" ? "铭刻一件事" : "记约定" : action}</Button>;
-  return <div className="personal-archive page" data-reading={inBook ? reading : mobileOpen}>
+  return <div className="personal-archive page" data-reading={inBook ? reading : !album && mobileOpen}>
     {!soul && <header className="page-head"><div><h1>关于我</h1></div><div className="page-actions">{compose}</div></header>}
     {soul && <div className="archive-nav">
       <div className="archive-mode-bar" role="tablist" aria-label="浏览方式">
-        <button type="button" role="tab" aria-selected={!inBook} aria-pressed={!inBook} onClick={() => { memoir(false); reset(); }}>
+        <button type="button" role="tab" aria-selected={!inBook && !album} aria-pressed={!inBook && !album} onClick={() => { browse("notes"); reset(); }}>
           <BookOpen/>点滴<span>{counts.all}{history.page.more ? "+" : ""} 条</span>
         </button>
+        <button type="button" role="tab" aria-selected={album} aria-pressed={album} onClick={() => { browse("photos"); reset(); }}>
+          <Images/>时光与照片
+        </button>
         {path && data && (
-          <button type="button" role="tab" aria-selected={inBook} aria-pressed={inBook} onClick={() => { memoir(true); reset(); }}>
+          <button type="button" role="tab" aria-selected={inBook} aria-pressed={inBook} onClick={() => { browse("stories"); reset(); }}>
             <BookMarked/>长篇回忆{total !== undefined && <span>{total} 篇</span>}
           </button>
         )}
       </div>
-      {!inBook && (
+      {!inBook && !album && (
         <nav className="archive-subtabs" aria-label="按层级看">
           {(Object.keys(shelves) as Shelf[]).filter(c => c !== "about" || soul.share_global).map(c => (
             <button key={c} type="button" aria-pressed={chapter === c} onClick={() => { pick(c); filter(""); if (about !== (c === "about")) search(""); reset(); }}>
@@ -262,9 +274,9 @@ export function PersonalArchive({data, path, children, correct, review}: Props) 
         </nav>
       )}
       {children && <Button variant="ghost" onClick={() => configure(true)}><Settings2/>相处设置</Button>}
-      {!inBook && (keepable || writing !== "note") && compose}
+      {!inBook && !album && (keepable || writing !== "note") && compose}
     </div>}
-    {inBook && storiesPath && data ? <Memoirs initialTopic={topic} key={storiesPath} path={storiesPath} paused={data.paused}
+    {album && soul ? <SharedAlbum key={soul.id} soul={soul}/> : inBook && storiesPath && data ? <Memoirs initialTopic={topic} key={storiesPath} path={storiesPath} paused={data.paused}
       revision={revision} onCount={countChapters}
       read={read} settings={()=>configure(true)}/> : <div className="archive-pages">
       <section className="archive-index" aria-label="目录">

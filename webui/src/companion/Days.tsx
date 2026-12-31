@@ -9,7 +9,7 @@ import { api, type SoulProfile } from "../api";
 import { Block, ErrorNote, useAction } from "../bits";
 import { asYou, personalMemories } from "../lib/personal";
 import { profileParts } from "../lib/soulHome";
-import { dateWords, daysIn, LEADS, levelOf, turnWords, zone, type Home, type SoulDate, type Suggestion } from "../lib/time";
+import { calendarDates, dateWords, daysIn, LEADS, levelOf, turnWords, zone, type Home, type SoulDate, type Suggestion } from "../lib/time";
 import { useApp } from "../store";
 
 export type DayDraft = { title: string; month: number; day: number; year: string; yearly: boolean; lead: number; memory: string | null };
@@ -81,6 +81,16 @@ function DayDialog({ soul, start, id, found, close, saved }: {
       </form>
     </DialogContent>
   </Dialog>;
+}
+
+/* Show anniversaries as they fell in the selected month, independently of the next reminder. */
+export function MonthDates({ month, dates }: { month: string; dates?: SoulDate[] }) {
+  const entries = calendarDates(dates ?? [], month);
+  if (!entries.length) return null;
+  return <ul className="month-dates" aria-label="这个月的日期与约定">
+    {entries.map(d => <li key={d.id}><time dateTime={d.next_on}>{Number(d.next_on.slice(-2))} 日</time>
+      <span>{d.title}{turnWords(d)}</span></li>)}
+  </ul>;
 }
 
 export function Days({ soul, home, refresh }: { soul: SoulProfile; home?: Home; refresh: () => Promise<void> }) {

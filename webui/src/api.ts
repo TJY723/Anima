@@ -3,6 +3,7 @@
 import type { Reminder } from "./lib/reminders";
 import { lineReader } from "./lib/live";
 import type { Shot } from "./lib/pictures";
+import { notifyAlbumChange } from "./lib/photoWall";
 import { forgetSession, ownerHeaders } from "./access";
 import type { Appearance } from "./lib/look";
 import type { Receipt } from "./lib/talk";
@@ -37,6 +38,8 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
   const data = await res.json().catch(() => null);
   signal?.throwIfAborted();
   if (!res.ok) throw new ApiError(res.status, data?.message ?? `请求失败（${res.status}）`);
+  if (method === "DELETE" && path.includes("/pictures/")
+      || method === "POST" && /\/(?:conversation\/(?:stop|withdraw)|pictures\/draw)$/.test(path)) notifyAlbumChange();
   return data as T;
 }
 

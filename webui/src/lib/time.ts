@@ -127,3 +127,34 @@ export function lunarDay(now = new Date()) {
 /* Reminders in ordinary words. */
 export const LEADS: Record<string, string> = { 0: "当天", 1: "前一天", 3: "提前 3 天", 7: "提前一周", 14: "提前两周", 30: "提前一个月" };
 export const daysIn = (month: number) => new Date(2000, month, 0).getDate();
+
+export const monthOf = (date: Date) => date.getFullYear() + "-" + two(date.getMonth() + 1);
+export function monthAfter(month: string, shift: number) {
+  const [year, m] = month.split("-").map(Number);
+  return monthOf(new Date(year, m - 1 + shift, 1));
+}
+
+/* The timeline orders a bare calendar date at noon UTC. Include it even at UTC+14 or UTC-12. */
+export function monthCursor(month: string) {
+  if (!month) return "";
+  const [year, m] = month.split("-").map(Number);
+  return Math.max(+new Date(year, m, 1), Date.UTC(year, m, 0, 12) + 1) + "|month";
+}
+
+export function withinMonth(page: TimePage, month: string): TimePage {
+  if (!month) return page;
+  const [year, m] = month.split("-").map(Number);
+  const earliest = Math.min(+new Date(year, m - 1, 1), Date.UTC(year, m - 1, 1, 12));
+  const items = page.items.filter(item => monthOf(local(item.at)) === month);
+  return { items, next: page.next && Number(page.next.split("|")[0]) >= earliest ? page.next : null };
+}
+
+export function calendarDates(dates: SoulDate[], month: string) {
+  if (!month) return [];
+  const [year, m] = month.split("-").map(Number);
+  const end = new Date(year, m, 0).getDate();
+  return dates.filter(d => d.month === m && (d.yearly ? !d.year || d.year <= year : d.year === year))
+    .map(d => ({ ...d, next_on: month + "-" + two(Math.min(end, d.day)),
+      turns: d.yearly && d.year && d.year < year ? year - d.year : null }))
+    .sort((a, b) => a.next_on.localeCompare(b.next_on));
+}

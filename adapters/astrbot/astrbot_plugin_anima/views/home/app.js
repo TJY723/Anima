@@ -196,7 +196,9 @@ function outside(first) {
 
 /* ---------- 今天 */
 async function today() {
+  const turn = app.turn, started = performance.now();
   const home = await ask("look"), { mood } = home;
+  if (turn !== app.turn) return [];
   $("name").textContent = home.name;
   const known = Math.max(1, Math.floor((Date.now() - new Date(home.met_at)) / 86400000) + 1);
   const words = h("div");
@@ -215,16 +217,36 @@ async function today() {
   }
   read();
   const out = [h("section", { class: "now" }, flame(mood), words)];
-  if (home.note) out.push(section("TA 有话想说", h("p", { class: "said" }, "「" + home.note.text + "」"), h("p", { class: "tip" }, asYou(home.note.reason)),
-    h("div", { class: "row", style: "margin-top:12px" }, button("看到了", async () => { await ask("answer", { id: home.note.id }); toast("这句话已经放进你们的对话"); open("today"); }, "main"),
-      button("这句算了", async () => { await ask("dismiss", { id: home.note.id }); open("today"); }),
-      button("这类事以后别提", async () => { await ask("dismiss", { id: home.note.id, never: true }); open("today"); }, "link"))));
+  if (home.note) {
+    const remaining = (home.note.visible_seconds ?? 60) * 1000 - (performance.now() - started);
+    const resolve = async (action, never = false) => {
+      if (turn !== app.turn) return;
+      try {
+        await ask(action, { id: home.note.id, ...(never && { never }) });
+        if (action === "answer" && turn === app.turn) toast("这句话已经放进你们的对话");
+      } finally { if (turn === app.turn) void open("today"); }
+    };
+    if (remaining > 0 && !document.hidden) {
+      const card = section(home.note.topic === "interest" ? "TA 想分享的想象日常" : "TA 有话想说",
+        h("p", { class: "said" }, "「" + home.note.text + "」"), h("p", { class: "tip" }, "因为" + asYou(home.note.reason)),
+        h("div", { class: "row", style: "margin-top:12px" }, button("看到了", () => resolve("answer"), "main"),
+          button("这句算了", () => resolve("dismiss")), button("这类事以后别提", () => resolve("dismiss", true), "link")));
+      card.dataset.pending = "true";
+      setTimeout(() => { if (turn === app.turn) card.remove(); }, remaining);
+      out.push(card);
+    }
+  }
   if (home.bond?.enabled) out.push(bond(home.bond));
   const plan = label => button(label, async () => { toast("正在写，要等一会儿"); await ask("new_day"); open("today"); }, "link");
   const around = home.outside, dayWords = around && [around.lunar && "农历" + around.lunar, ...around.today].filter(Boolean).join("，");
   out.push(section(["TA 的今天", dayWords && h("span", { class: "quiet" }, dayWords)].filter(Boolean), around?.weather && sky(around.weather), home.today
-    ? [h("ol", { class: "day" }, home.today.hours.map(x => h("li", { class: x.when === "now" ? "now-here" : x.when }, h("time", null, x.at), h("span", null, x.doing)))),
-       home.today.topic && h("p", { class: "tip", style: "margin-top:8px" }, "今天惦记着：" + home.today.topic),
+    ? [h("p", { class: "tip" }, "想象日常，只属于 TA 自己。"),
+       home.today.now && !home.today.hours.some(x => x.when === "now") && h("p", { class: "doing" }, "此刻 · " + home.today.now.doing),
+       h("ol", { class: "day" }, home.today.hours.map(x => h("li", { class: x.when === "now" ? "now-here" : x.when },
+         h("time", null, x.at), h("span", null, (x.when === "now" ? "此刻 · " : "") + x.doing,
+           x.when === "now" && x.energy && h("span", { class: "tip" }, "　精力" + x.energy))))),
+       home.today.topic && h("p", { class: "tip", style: "margin-top:8px" }, "今天惦记着「" + home.today.topic + "」"),
+       home.today.now && h("p", { class: "tip" }, "在本人私聊里问「你现在在忙什么」，可以接着聊。"),
        h("div", { style: "margin-top:6px" }, plan("换一份安排"))]
     : home.life.day ? h("p", { class: "quiet" }, "今天的还没写，平时早上五点以后会自己写。　", plan("现在写一份"))
     : h("p", { class: "quiet" }, "还没有打开。打开后 TA 每天会有自己的安排，在 QQ 里问「在干嘛」也答得上来。　", h("button", { class: "link", onclick: () => open("first") }, "去打开"))));
@@ -482,35 +504,107 @@ async function aloud() {
 /* ---------- 主动 */
 const TOPIC = { dates: ["记下的日子", "生日、纪念日快到时，还有春节、中秋这样的节日"], plans: ["说好的事", "你提过的计划到了那天"], worries: ["你的心事", "你说过难受或紧张，隔一阵问候一句"], silence: ["很久没聊", "四天以上没说话时，只提一次"], weather: ["变天的时候", "你的城市要下雨、下雪或突然降温时。先选好城市"] };
 const NOTE = n => n.arrived_at ? "送到了" : n.state === "answered" ? "你看过了" : n.state === "dismissed" ? "收起来了" : n.handed_at ? "交给了 AstrBot，没有收到回执" : "在等你看";
-async function first(found) {
-  // An older Anima does not know about the weather yet.
+async function first(found, started = performance.now()) {
+  const turn = app.turn, link = app.link.id;
+  const active = () => turn === app.turn && app.link?.id === link && app.tab === "first";
+  // A 1.5 host does not know about sharing, pausing or revisions. Do not send it new keys.
   const [answer, around] = await Promise.all([found ?? ask("life"), ask("outside").catch(() => null)]);
+  if (!active()) return [];
   const { life, standing, deliver } = answer, model = life.model;
-  const rules = { ...Object.fromEntries(["day", "journal", "care", "weekly", "quiet_from", "quiet_to"].map(k => [k, life[k]])), topics: [...life.topics], asks: life.asks.map(a => ({ ...a })) };
-  const save = async change => {
-    Object.assign(rules, change);
-    try { paint(await ask("save_life", { ...rules, model: rules.day || rules.journal || rules.care ? model?.key ?? "" : "" })); } catch (error) { toast(error.message); open("first"); }
+  const keys = ["day", "journal", "care", "share", "care_paused", "revision", "weekly", "quiet_from", "quiet_to", "topics", "asks"];
+  const rules = Object.fromEntries(keys.filter(key => key in life).map(key => [key, life[key]]));
+  const blocked = !model || life.stale;
+  let saving = false;
+  const write = async (action, payload) => {
+    if (saving || !active()) return;
+    saving = true;
+    const inputs = [...$("page").querySelectorAll("input:not(:disabled),select:not(:disabled),button:not(:disabled)")];
+    inputs.forEach(el => { el.disabled = true; });
+    try {
+      const start = performance.now();
+      const result = await ask(action, payload);
+      if (!active()) return;
+      const nodes = await first(result, start);
+      if (active()) $("page").replaceChildren(...nodes.filter(Boolean));
+    } catch (error) {
+      // Reload after a conflict or a lost response. Never retry the write automatically.
+      if (active()) { toast(error.message); void open("first"); }
+    } finally {
+      inputs.forEach(el => { el.disabled = false; });
+      saving = false;
+    }
   };
-  const paint = async result => $("page").replaceChildren(...await first(result));
-  const hours = Array.from({ length: 24 }, (_, i) => [i, i + " 点"]), choose = (key, items) => h("select", { onchange: e => save({ [key]: Number(e.target.value) }) }, items.map(([v, label]) => h("option", { value: v, selected: v === rules[key] }, label)));
-  const thing = h("input", { maxLength: 60, placeholder: "比如：问我今天有没有练琴" }), hour = h("select", { "aria-label": "几点" }, hours.map(([v, label]) => h("option", { value: v, selected: v === 20 }, label)));
+  const save = (change, approve = false) => {
+    const next = { ...rules, ...change };
+    const useModel = (next.day || next.journal || next.care) && (approve || !life.stale);
+    return write("save_life", { ...next, model: useModel ? model?.key ?? "" : "" });
+  };
+  const line = (key, title, tip) => toggle(title, tip, rules[key], v => save({ [key]: v }), blocked && !rules[key]);
+  const hours = Array.from({ length: 24 }, (_, i) => [i, i + " 点"]);
+  const choose = (key, items) => h("select", { disabled: blocked, onchange: e => save({ [key]: Number(e.target.value) }) },
+    items.map(([v, label]) => h("option", { value: v, selected: v === rules[key] }, label)));
+  const thing = h("input", { maxLength: 60, "aria-label": "想问的事", placeholder: "比如，问我今天有没有练琴" });
+  const hour = h("select", { "aria-label": "几点" }, hours.map(([v, label]) => h("option", { value: v, selected: v === 20 }, label)));
+  const weekdays = [..."一二三四五六日"].map(name => h("button", { type: "button", "aria-label": "周" + name, "aria-pressed": "false",
+    onclick: e => e.currentTarget.setAttribute("aria-pressed", String(e.currentTarget.getAttribute("aria-pressed") !== "true")) }, name));
+  const asks = rules.asks ?? [];
+  const remaining = n => (n.visible_seconds ?? 60) * 1000 - (performance.now() - started);
+  const notes = standing.notes.filter(n => n.state !== "waiting" || (!document.hidden && remaining(n) > 0));
+  const recent = n => {
+    const li = h("li", null, h("p", { class: "text", style: "font-family:var(--serif)" }, n.text),
+      h("p", { class: "tip" }, "因为" + asYou(n.reason)), h("div", { class: "meta" }, h("span", null, ago(n.written_at)), h("span", null, NOTE(n))));
+    if (n.state === "waiting") {
+      li.dataset.pending = "true";
+      setTimeout(() => li.remove(), remaining(n));
+    }
+    return li;
+  };
   return [
-    section("TA 现在", h("p", { class: "said" }, standing.text), h("p", { class: "tip" }, rules.care ? `最近七天主动说过 ${standing.week} 次，上限 ${standing.weekly} 次。` : "打开「主动开口」以后，这里会说明 TA 为什么说、为什么没说。")),
-    section("TA 自己的时间", !model && h("p", { class: "tip" }, "这几样要由模型来写。请先在 Anima 里连上一个对话模型。"),
-      toggle("TA 的一天", "每天早上写一份自己的安排，是想象出来的日常，不会混进真实的记忆。", rules.day, v => save({ day: v }), !model),
-      toggle("自己写日记", "聊得多的日子，晚上把你们说过的话写成一篇。", rules.journal, v => save({ journal: v }), !model),
-      toggle("主动开口", "有值得说的事才说，夜里和你们正聊着的时候不打扰。", rules.care, v => save({ care: v }), !model),
-      model && h("p", { class: "tip", style: "margin-top:6px" }, `打开就表示同意把需要的内容发给 ${model.provider_name} · ${model.model}。`)),
+    section("TA 现在", h("p", { class: "said" }, standing.text), h("p", { class: "tip" }, rules.care
+      ? `最近七天主动说过 ${standing.week} 次，上限 ${standing.weekly} 次。` : "打开「主动开口」以后，这里会说明 TA 为什么说、为什么没说。")),
+    section("TA 自己的时间", !model && h("p", { class: "tip" }, "先在 Anima 里连上一个对话模型。"),
+      life.notice && h("p", { class: "tip warn" }, life.notice),
+      life.stale && model && button("改用 " + model.model, () => save({}, true)),
+      line("day", "TA 的一天", "每天接着昨天的安排和兴趣往下过。想象日常不会记成共同经历。"),
+      line("journal", "自己写日记", "只用你们真实的私聊写日记，月初回看上个月。"),
+      line("care", "主动开口", "有缘由才留言。安静时段和聊过后的两小时内不打扰。"),
+      "share" in rules && line("share", "主动分享兴趣", "默认关闭。作息和主动开口都开启、且没有暂停时，偶尔分享想象日常里的兴趣。和主动消息共用上限。"),
+      rules.care && "care_paused" in rules && h("div", { class: "care-pause" },
+        h("span", { class: "tip" }, rules.care_paused ? "主动消息已暂停，保留你的设置" : "暂时不想被打扰时，可以暂停留言"),
+        !blocked || !rules.care_paused ? button(rules.care_paused ? "恢复主动消息" : "暂停主动消息", () => save({ care_paused: !rules.care_paused })) : null),
+      model && h("p", { class: "tip", style: "margin-top:6px" }, `打开就表示同意把需要的内容发给 ${model.provider_name} · ${model.model}。自动写作每天最多尝试 ${life.tries} 次。`)),
     around && outside(around),
-    rules.care && section("什么时候开口", h("div", { class: "row", style: "gap:22px" }, field("每周最多", choose("weekly", [1, 2, 3, 4, 5, 6, 7].map(n => [n, n + " 次"]))), field("安静时段从", choose("quiet_from", hours)), field("到", choose("quiet_to", hours))),
-      h("div", { style: "margin-top:12px" }, Object.entries(TOPIC).map(([key, [title, tip]]) => toggle(title, tip, rules.topics.includes(key), v => save({ topics: v ? [...rules.topics, key] : rules.topics.filter(t => t !== key) }))))),
-    rules.care && section("请 TA 记得问你", rules.asks.length > 0 && h("ul", { class: "list" }, rules.asks.map(a => h("li", { class: "row", style: "justify-content:space-between" }, h("span", null, a.text, h("span", { class: "quiet" }, `　${a.days.length ? "周" + a.days.map(d => "一二三四五六日"[d]).join("、") : "每天"} ${a.hour} 点后`)),
-      button("去掉", () => save({ asks: rules.asks.filter(x => x.id !== a.id) }), "link")))),
-      rules.asks.length < 8 && h("div", { class: "row", style: "margin-top:8px" }, h("div", { class: "grow" }, thing), hour, button("加上", async () => { if (!thing.value.trim()) throw new Error("写下想被问到的事"); await save({ asks: [...rules.asks, { id: Date.now().toString(36), text: thing.value.trim(), days: [], hour: Number(hour.value) }] }); }))),
-    section("送到哪里", deliver.can ? toggle("送到你的 QQ 私聊", "由 AstrBot 发出。关着的时候，话会留在「今天」和 Anima 里等你看。", deliver.on, async v => { try { await paint(await ask("deliver", { on: v })); } catch (error) { toast(error.message); open("first"); } }) : h("p", { class: "quiet" }, "目前只能送到你本人的 QQ 私聊。微信上的话会留在「今天」里等你看。"),
-      deliver.hint === "home" && h("p", { class: "tip warn" }, "还不知道往哪里送。先在 QQ 里给 TA 发一句话。"), deliver.hint === "busy" && h("p", { class: "tip warn" }, "有另一个会主动说话的插件开着，TA 先不开口，免得抢话。"),
-      deliver.can && h("div", { style: "margin-top:8px" }, button("发一条测试", async () => { await bridge.apiPost("greet", { link: app.link.id }); toast("发出去了，去 QQ 看看"); }))),
-    section("最近说过的", standing.notes.length ? h("ul", { class: "list" }, standing.notes.map(n => h("li", null, h("p", { class: "text", style: "font-family:var(--serif)" }, n.text), h("p", { class: "tip" }, "因为：" + asYou(n.reason)), h("div", { class: "meta" }, h("span", null, ago(n.written_at)), h("span", null, NOTE(n)))))) : h("p", { class: "quiet" }, "还没有主动说过话。"))];
+    rules.care && section("什么时候开口", h("div", { class: "row", style: "gap:22px" },
+      field("每七天最多", choose("weekly", [1, 2, 3, 4, 5, 6, 7].map(n => [n, n + " 次"]))),
+      field("安静时段从", choose("quiet_from", hours)), field("到", choose("quiet_to", hours))),
+      h("p", { class: "tip", style: "margin-top:10px" }, (rules.quiet_from === rules.quiet_to ? "起止相同，全天都可以。" : "") +
+        "优先提醒和真实事件。主动消息至少相隔 20 小时，连续两次没回应就等三天。你定的问候不计次数和间隔，仍遵守安静时段和暂停。"),
+      h("div", { style: "margin-top:12px" }, Object.entries(TOPIC).map(([key, [title, tip]]) => {
+        const has = rules.topics.includes(key);
+        return toggle(title, tip, has, v => save({ topics: v ? [...rules.topics, key] : rules.topics.filter(t => t !== key) }),
+          blocked || (has && rules.topics.length === 1 && !asks.length && !rules.share));
+      }))),
+    rules.care && section("请 TA 记得问你", asks.length > 0 && h("ul", { class: "list" },
+      asks.map(a => h("li", { class: "row", style: "justify-content:space-between" }, h("span", null, a.text,
+        h("span", { class: "quiet" }, `　${a.days.length ? "周" + a.days.map(d => "一二三四五六日"[d]).join("、") : "每天"} ${a.hour} 点后`)),
+        !blocked && button("去掉", () => save({ asks: asks.filter(x => x.id !== a.id) }), "link")))),
+      !blocked && asks.length < 8 && h("div", { class: "ask-editor" }, thing,
+        h("div", { class: "ask-days", role: "group", "aria-label": "星期几" }, weekdays),
+        h("div", { class: "row" }, h("span", { class: "tip" }, "不选星期就是每天"), hour, button("加上", async () => {
+          if (!thing.value.trim()) throw new Error("写下想被问到的事");
+          const days = weekdays.flatMap((b, i) => b.getAttribute("aria-pressed") === "true" ? [i] : []);
+          await save({ asks: [...asks, { id: Date.now().toString(36), text: thing.value.trim(), days, hour: Number(hour.value) }] });
+        })))),
+    section("送到哪里", deliver.can ? toggle("送到你的 QQ 私聊", "由 AstrBot 发出。关着时，话会留在「今天」和 Anima 里等你看。", deliver.on,
+      v => write("deliver", { on: v })) : h("p", { class: "quiet" }, "目前只能送到你本人的 QQ 私聊。微信上的话会留在「今天」里等你看。"),
+      deliver.hint === "home" && h("p", { class: "tip warn" }, "还不知道往哪里送。先在 QQ 里给 TA 发一句话。"),
+      deliver.hint === "busy" && h("p", { class: "tip warn" }, "有另一个会主动说话的插件开着，TA 先不开口，免得抢话。"),
+      deliver.can && h("div", { style: "margin-top:8px" }, button("发一条测试", async () => {
+        if (!active()) return;
+        await bridge.apiPost("greet", { link });
+        if (active()) toast("发出去了，去 QQ 看看");
+      }))),
+    section("最近说过的", notes.length ? h("ul", { class: "list" }, notes.map(recent)) : h("p", { class: "quiet" }, "还没有主动说过话。"))];
 }
 
 /* ---------- 连接 */
@@ -659,9 +753,15 @@ async function open(tab, inner) {
     if (turn === app.turn) { page.replaceChildren(...nodes.filter(Boolean)); scrollTo(0, 0); }
   } catch (error) {
     if (turn === app.turn) page.replaceChildren(h("p", { class: "quiet" }, error.message || "没有打开，请再试一次"), h("div", { style: "margin-top:12px" }, button("再试一次", () => open(tab, inner))));
-  } finally { page.removeAttribute("aria-busy"); }
+  } finally { if (turn === app.turn) page.removeAttribute("aria-busy"); }
 }
 function choose(link) {
+  if (app.link?.id !== link.id) {
+    // Old controls must disappear before an asynchronous read can target a different companion.
+    ++app.turn;
+    $("page").replaceChildren();
+    $("toast").replaceChildren();
+  }
   app.link = link;
   $("name").textContent = link.name || "TA";
   $("state").replaceChildren(h("span", { class: "dot " + (link.connected ? "on" : "bad") }), link.connected ? (link.platform === "qq" ? "在 QQ 里" : "在微信里") : "没连上");
@@ -682,6 +782,10 @@ async function start(id) {
   pick.onchange = () => { choose(app.state.links.find(x => x.id === pick.value)); open(app.tab); };
   await open(app.tab);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) document.querySelectorAll("[data-pending]").forEach(el => el.remove());
+  else if (app.link?.room && app.tab === "today") void open("today");
+});
 $("tabs").append(...Object.entries(TABS).map(([key, [label]]) => h("button", { role: "tab", "data-tab": key, "aria-selected": "false", onclick: () => open(key) }, label)));
 try {
   if (!bridge) throw new Error("请从 AstrBot 的插件页打开这里");

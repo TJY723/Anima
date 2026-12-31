@@ -150,3 +150,13 @@ code { font: 13.5px/1.6 ui-monospace, Consolas, monospace; background: var(--was
 .sky { margin-bottom: 12px; }
 .sky b { margin-left: 8px; font-weight: 500; }
 .sky .tip { display: block; }
+
+.doing, .care-pause { margin: 12px 0; padding: 12px 16px; border-radius: 12px; background: var(--wash); }
+.doing { font: 500 17px/1.6 var(--serif); }
+.doing, .day li, .list li, .tip, .said { overflow-wrap: anywhere; }
+.care-pause { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.ask-editor { display: grid; gap: 10px; margin-top: 10px; }
+.ask-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.ask-days button { min-width: 44px; padding: 4px; }
+.ask-days [aria-pressed=true] { background: var(--fill); color: var(--on-fill); }
+.care-pause button, .ask-editor :is(button, select), [data-pending] button { min-height: 44px; }

@@ -142,3 +142,30 @@
 .city-find form input { flex: 1 1 180px; min-width: 0; }
 .city-find .chips small { margin-left: 6px; font-size: 12px; color: var(--muted-foreground); }
 .city-find > .text-link { justify-self: start; }
+
+/* The current activity can be discussed without sending or replacing any draft. */
+.own-now, .care-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; margin-block: 12px; background: var(--muted); border-radius: 12px; }
+.own-day time span { display: block; margin-top: 4px; color: var(--primary); }
+.own-day li small { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.own-now > span, .interest-label { color: var(--primary); font-size: 13px; }
+.own-now > strong { flex: 1 1 120px; font: 500 16px/1.65 var(--font-serif); overflow-wrap: anywhere; }
+.own-now button, .care-pause button { margin-left: auto; }
+.care-explain, .care-pause > span { font-size: 13px; color: var(--muted-foreground); line-height: 1.65; }
+.care-explain { margin-top: 8px; }
+.care-pause > span { flex: 1 1 140px; }
+.care-asks li > span, .own-topic, .first-word .time-from, .life-model { overflow-wrap: anywhere; }
+#partner-life .care-rules :is(button, select), .own-day :is(button, .quiet-icon), .first-word button { min-height: 44px; }
+#partner-life .care-rules .chips button { min-width: 44px; }
+.care-rules { container-type: inline-size; }
+.care-rules .weekly { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.care-rules .weekly button { padding-inline: 2px; }
+@container (min-width: 344px) {
+  .care-rules .weekly { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+.topic-detail { font-size: 13px; line-height: 1.7; color: var(--muted-foreground); }
+.topic-detail summary { cursor: pointer; padding-block: 12px; }
+.topic-detail dl > div { display: grid; grid-template-columns: 6em 1fr; gap: 6px; margin-bottom: 6px; }
+.topic-detail dt { color: var(--foreground); }
+@media (prefers-reduced-motion: reduce) {
+  .own-day [data-busy] svg { animation: none; }
+}

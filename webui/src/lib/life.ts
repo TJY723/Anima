@@ -1,11 +1,11 @@
 /* A companion's own time: an imagined day, a diary of real conversations, and a first word now and then. */
 export type Hour = { at: string; doing: string; energy: string; when: "past" | "now" | "next" };
 export type Today = { day: string; hours: Hour[]; now: Hour | null; topic: string; model: string; written_at: string };
-export type Note = { id: string; topic: Topic | "asks"; reason: string; text: string; written_at: string;
+export type Note = { id: string; topic: Topic | "asks" | "interest"; visible_seconds?: number; reason: string; text: string; written_at: string;
   origin: { session_id: string; event_id: string } | null };
-export type Switches = { day: boolean; journal: boolean; care: boolean };
+export type Switches = { day: boolean; journal: boolean; care: boolean; share?: boolean; care_paused?: boolean };
 export type Topic = "dates" | "plans" | "worries" | "silence" | "weather";
-export type Rules = Switches & { weekly: number; quiet_from: number; quiet_to: number; topics: Topic[]; asks: Ask[] };
+export type Rules = Switches & { revision?: number; weekly: number; quiet_from: number; quiet_to: number; topics: Topic[]; asks: Ask[] };
 /* Something you want to be asked about. No day chosen means every day. */
 export type Ask = { id: string; text: string; days: number[]; hour: number };
 export type Life = Rules & { model: { key: string; provider_name: string; model: string } | null; stale: boolean; notice: string; tries: number };
@@ -21,8 +21,23 @@ export const TOPICS: Record<Topic, [string, string]> = {
   weather: ["变天的时候", "你的城市要下雨、下雪或突然降温时。先选好城市"],
 };
 
-export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics, asks }: Rules): Rules =>
-  ({ day, journal, care, weekly, quiet_from, quiet_to, topics, ...(asks && { asks }) });
+export const rulesOf = ({ day, journal, care, weekly, quiet_from, quiet_to, topics, asks, share, care_paused, revision }: Rules): Rules =>
+  ({ day, journal, care, weekly, quiet_from, quiet_to, topics, ...(asks && { asks }),
+    ...(share !== undefined && { share }), ...(care_paused !== undefined && { care_paused }), ...(revision !== undefined && { revision }) });
+
+export const sharing = (s: Switches) => Boolean(s.day && s.care && s.share && !s.care_paused);
+
+export function lifeWrite(before: Life, change: Partial<Rules>, approve = false) {
+  const rules = { ...rulesOf(before), ...change };
+  const allowed = (rules.day || rules.journal || rules.care) && (approve || !before.stale);
+  return { ...rules, model: allowed ? before.model?.key ?? "" : "" };
+}
+
+/* Subtract the entire round trip. A delayed status cannot carry an expired message back to the screen. */
+export function noteTime(note: Pick<Note, "visible_seconds">, start: number, now: number) {
+  const seconds = note.visible_seconds ?? 60;
+  return Number.isFinite(seconds) ? Math.max(0, seconds * 1000 - Math.max(0, now - start)) : 0;
+}
 
 export const DAYS = ["一", "二", "三", "四", "五", "六", "日"];
 export function askWhen(a: Pick<Ask, "days" | "hour">) {
@@ -33,12 +48,13 @@ export function askWhen(a: Pick<Ask, "days" | "hour">) {
 
 /* How often the model is asked, in the words of someone who pays for it. */
 export function costWords(s: Rules) {
-  const parts = [s.day && "作息每天 1 次", s.journal && "日记每天最多 1 次，月初多 1 次回顾", s.care && "主动关心每周最多 " + s.weekly + " 次" + (s.asks?.length ? "，你自己定的另算" : "")];
+  const parts = [s.day && "作息每天 1 次", s.journal && "日记每天最多 1 次，月初多 1 次回顾", s.care && !s.care_paused && "主动关心每周最多 " + s.weekly + " 次" + (s.asks?.length ? "，你自己定的另算" : "")];
   return parts.filter(Boolean).join("，");
 }
 /* What leaves this computer, for exactly the parts that are on. */
 export function sentWords(s: Switches) {
-  const parts = [s.day && "作息只用 TA 的设定、心情和当天的日期天气", s.journal && "日记会用到当天你们的私聊", s.care && "主动关心只用起因那一句"];
+  const parts = [s.day && "作息会用到设定、心情、昨天的安排和当天的日期天气", s.journal && "日记会用到当天你们的私聊",
+    s.care && !s.care_paused && "主动关心只用起因那一句", sharing(s) && "分享兴趣取自想象日常"];
   return parts.filter(Boolean).join("，");
 }
 
@@ -60,4 +76,6 @@ export function nearHours(hours: Hour[]) {
 
 /* Something for the owner to open with. It never pretends that they already asked. */
 export const askAbout = (topic: string) => "你今天惦记的「" + topic + "」，跟我说说？";
+export const askNow = (doing: string) => "你现在在忙「" + doing + "」吗？想听听看。";
+export const offerPrompt = (draft: string, question: string) => draft.trim() ? draft : question;
 export const monthName = (day: string) => Number(day.slice(5, 7)) + " 月";

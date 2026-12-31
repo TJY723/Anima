@@ -10,10 +10,21 @@ from pathlib import Path
 import pytest
 
 from anima import __version__
-from anima.server import dsh_package
+from anima.server import astrbot_package, dsh_package
 
 ROOT = Path(__file__).resolve().parents[1]
 kit = runpy.run_path(str(ROOT / "scripts/release/assemble.py"))
+
+
+def test_server_build_includes_both_complete_plugin_manifests():
+    export = runpy.run_path(str(ROOT / "scripts/server/package.py"))
+    rules = (ROOT / ".dockerignore").read_text("utf8").splitlines()
+    assert export["BOT"] == f"adapters/astrbot/{astrbot_package.NAME}"
+    assert export["BOT"] in export["INPUTS"]
+    dsh = {f"adapters/dsh/{name}" for name in dsh_package.FILES}
+    bot = {f"{export['BOT']}/{name}" for name in astrbot_package.FILES}
+    assert {path for path in export["INPUTS"] if path.startswith("adapters/dsh/")} == dsh
+    assert {rule[1:] for rule in rules if rule.startswith("!adapters/")} == dsh | bot
 
 
 def test_host_and_bundle_versions_agree():

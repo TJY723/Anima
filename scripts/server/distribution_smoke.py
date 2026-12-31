@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -128,6 +129,14 @@ def verify(directory: Path) -> None:
             assert package["filename"] in artifact.headers["Content-Disposition"]
             assert hashlib.sha256(artifact.content).hexdigest() == package["sha256"]
             print("PASS paired DSH download", package["sha256"], flush=True)
+            plugin = client.get("/api/astrbot/package", headers=h).raise_for_status().json()
+            bundle = client.get("/api/astrbot/package/download", headers=h).raise_for_status()
+            assert plugin["filename"] in bundle.headers["Content-Disposition"]
+            assert hashlib.sha256(bundle.content).hexdigest() == plugin["sha256"]
+            with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+                assert archive.testzip() is None
+                assert "astrbot_plugin_anima/views/home/index.html" in archive.namelist()
+            print("PASS paired AstrBot download", plugin["sha256"], flush=True)
             overview = client.get("/api/overview", headers=h).raise_for_status().json()
             assert not overview["preview_mode"]
             assert not overview["stats"]["memories"] and not overview["stats"]["events"]

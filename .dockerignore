@@ -14,6 +14,8 @@
 !adapters/dsh/locale/en.json
 !adapters/dsh/locale/zh.json
 !adapters/dsh/index.js
+!adapters/dsh/nearby.js
+!adapters/dsh/phone.js
 !adapters/dsh/bridge.js
 !adapters/dsh/client.js
 !adapters/dsh/cordis.patch.yml
@@ -27,6 +29,11 @@
 !adapters/astrbot/astrbot_plugin_anima/README.md
 !adapters/astrbot/astrbot_plugin_anima/LICENSE
 !adapters/astrbot/astrbot_plugin_anima/NOTICE.md
+!adapters/astrbot/astrbot_plugin_anima/views/home/index.html
+!adapters/astrbot/astrbot_plugin_anima/views/home/style.css
+!adapters/astrbot/astrbot_plugin_anima/views/home/app.js
+!adapters/astrbot/astrbot_plugin_anima/views/home/flame.js
+!adapters/astrbot/astrbot_plugin_anima/views/home/icon.svg
 !webui/index.html
 !webui/vite.config.ts
 !webui/tsconfig.json

@@ -1,6 +1,7 @@
 """Serve a built WebUI on loopback for a browser test using a synthetic Anima instance."""
 
 import json
+import secrets
 import socket
 import subprocess
 import threading
@@ -21,15 +22,20 @@ def offline(request):
     raise AssertionError("Browser fixtures do not use external services")
 
 
-def run_browser(a: Anima, site: Path, case: str, data: dict, *, preview: bool = True, timeout: int = 180) -> None:
-    """Keep tickets out of the URL in the terminal, environment, screenshots and test reports."""
+def run_browser(
+    a: Anima, site: Path, case: str, data: dict, *, preview: bool = True, timeout: int = 180, remote: bool = False,
+) -> None:
+    """Use single-use tickets or pairing codes. The server always listens on loopback only."""
     if not (site / "index.html").is_file():
         raise FileNotFoundError("Build webui before running browser tests")
     script = ROOT / "webui" / "tests" / case
     if not script.is_file() or script.parent != ROOT / "webui" / "tests" or script.suffix != ".cjs":
         raise ValueError("Expected a WebUI browser test filename")
-    app = create_app(a, static_dir=site, preview=preview, background_worker=False,
-                     update_transport=httpx.MockTransport(offline))
+    app = create_app(
+        a, static_dir=site, preview=preview and not remote, background_worker=False,
+        allow_remote=remote, owner_token=secrets.token_urlsafe(32) if remote else None,
+        update_transport=httpx.MockTransport(offline),
+    )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
@@ -42,7 +48,8 @@ def run_browser(a: Anima, site: Path, case: str, data: dict, *, preview: bool = 
                 time.sleep(.02)
             if not server.started:
                 raise RuntimeError("Cannot start the temporary loopback service")
-            tickets = [app.state.access.issue_ticket() for _ in range(8)]
+            issue = app.state.access.issue_code if remote else app.state.access.issue_ticket
+            tickets = [issue() for _ in range(8)]
             settings = {**data, "root": f"http://127.0.0.1:{sock.getsockname()[1]}/", "tickets": tickets}
             result = subprocess.run(["node", str(script)], input=json.dumps(settings), text=True, encoding="utf-8",
                                     capture_output=True, timeout=timeout)

@@ -15,6 +15,7 @@ import { NO_MODEL, connectBody, readyToTry, type Connected } from "../lib/models
 import { KeepRules } from "./KeepRules";
 import ModelHabits from "./ModelHabits";
 import Recovery from "./Recovery";
+import ServiceConnection from "./ServiceConnection";
 
 const PURPOSE_LABEL: Record<string, string> = {
   story_write: "写长篇回忆",
@@ -144,6 +145,7 @@ export default function Settings({ section }: { section?: SettingsSection }) {
   };
 
   // Retain the draft in component state, never in storage or a hidden password field.
+  if (!section) return <ServiceConnection/>;
   if (section === "plain") return <ModelHabits/>;
   if (!active) return null;
   if (!cfg) return <div className="space-y-4">

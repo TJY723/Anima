@@ -1,0 +1,15 @@
+.service-connection { border-top: 1px solid var(--border); margin-top: 28px; padding-top: 22px; overflow-wrap: anywhere; }
+.service-connection > header { flex-wrap: wrap; gap: 8px 16px; }
+.service-connection > header button { min-height: 44px; }
+.service-connection p, .service-connection li { font-size: 15px; line-height: 1.8; max-width: 52em; }
+.service-address { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.service-address b { font-weight: 550; }
+.service-connection code { font-size: 14px; user-select: all; }
+.service-result { font-size: 14px; line-height: 1.7; color: var(--muted-foreground); margin: 6px 0 12px; }
+.service-result[data-warning=true] { color: var(--destructive); }
+.service-connection summary { display: list-item; cursor: pointer; min-height: 44px; padding: 12px 0; font-size: 15px; }
+.service-connection details p, .service-connection li { color: var(--muted-foreground); }
+.service-connection ol { list-style-type: decimal; padding-inline-start: 1.5em; }
+.service-connection li { margin-top: 9px; }
+.service-connection li b { color: var(--foreground); font-weight: 500; }
+.service-connection .text-link { margin: 0 4px; }

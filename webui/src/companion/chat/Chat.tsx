@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Brush, ChevronDown, Clapperboard, Copy, PencilLine, ReceiptText, RefreshCw, Square, X } from "lucide-react";
+import { ArrowUp, Brush, ChevronDown, Clapperboard, Copy, PencilLine, RefreshCw, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -34,6 +34,7 @@ import { useRoom } from "./room";
 import { useHandoffDraft } from "./useHandoffDraft";
 import { useConversation } from "./useConversation";
 import "./chat.css";
+import { StageFigure, StageTools } from "./StageTools";
 
 const STARTERS = ["今天过得有点累", "还记得我们上次聊到哪儿了吗？", "先听我说完，不用给建议"];
 const COMPANY_STARTERS = ["跟大家打个招呼", "最近在忙些什么？", "推荐一样你喜欢的东西"];
@@ -79,6 +80,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const url = "/souls/" + soul.id;
   const alone = audience === "dm";
+  const [immersive, immerse] = useState(false);
   const targets = useMemo(() => modelDestinations(config?.roles || {}, mode), [config, mode]);
   const voice = targets[0];
   const look = glance || !!config && !voice;
@@ -114,6 +116,32 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const fresh = useRef(new Set<string>());
   const [first, last] = [turns[0]?.key, turns.at(-1)];
   const held = useRef<{ first?: string; height: number }>({ height: 0 });
+  const anchor = useRef<{ node: Element; delta: number } | null>(null);
+  const readingTop = () => Math.max(scroller()?.querySelector(".frame-bar")?.getBoundingClientRect().bottom ?? 0,
+    matchMedia("(max-width: 760px)").matches ? box.current?.querySelector(".stage-figure")?.getBoundingClientRect().bottom ?? 0 : 0);
+  function toggleStage() {
+    const top = readingTop();
+    const node = !follow.current && Array.from(box.current?.querySelectorAll(".chat-log article") ?? [])
+      .find(row => row.getBoundingClientRect().bottom > top);
+    anchor.current = node ? { node, delta: node.getBoundingClientRect().top - top } : null;
+    immerse(active => !active);
+  }
+  useLayoutEffect(() => {
+    const main = scroller(), place = anchor.current;
+    if (!main) return;
+    anchor.current = null;
+    if (place?.node.isConnected) main.scrollTop += place.node.getBoundingClientRect().top - readingTop() - place.delta;
+    else if (follow.current) main.scrollTop = main.scrollHeight;
+    held.current.height = main.scrollHeight;
+    if (!immersive || !window.visualViewport) return;
+    const screen = window.visualViewport;
+    const size = () => {
+      main.style.setProperty("--available-height", screen.height + "px");
+      if (follow.current) main.scrollTop = main.scrollHeight;
+    };
+    size(); screen.addEventListener("resize", size);
+    return () => { screen.removeEventListener("resize", size); main.style.removeProperty("--available-height"); };
+  }, [immersive]);
   useLayoutEffect(() => {
     const main = scroller();
     if (!main) return;
@@ -157,7 +185,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
 
   async function send(words: string, again?: Turn) {
     const said = words.trim(), picked = again ? again.held : tray;
-    if (!said && !picked?.length && !again?.unseen?.length || !config || turns.some(t => t.state === "waiting")) return;
+    if (!said && !picked?.length && !again?.unseen?.length || !config || now().turns.some(t => t.state === "waiting")) return;
     const turn: Turn = again ? { ...again, state: "waiting", problem: undefined }
       : { key: newKey(), at: new Date().toISOString(), said, state: "waiting", saved: saving,
         ...(tray.length > 0 && { held: tray, shots: tray.map(h => ({ id: h.key, alt: "" })) }) };
@@ -361,8 +389,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const opening = typeof soul.persona?.first_mes === "string" ? soul.persona.first_mes.trim() : "";
   const blank = room.read && !turns.length;
   const unread = turns.filter(t => t.state !== "waiting");
-  return <div className="chat" ref={box}>
-    {slot && createPortal(<button type="button" className="receipt-open" aria-haspopup="dialog" onClick={() => open(true)}><ReceiptText/><span>依据</span></button>, slot)}
+  return <div className="chat" ref={box} data-immersive={immersive || undefined}>
+    {slot && createPortal(<StageTools id={soul.id} privateChat={alone} immersive={immersive} toggle={toggleStage}
+      disabled={busy || paging || recording} evidence={() => open(true)} refresh={refresh}/>, slot)}
+    {immersive && <StageFigure soul={soul} feelings={feelings}/>}
     {!alone && <div className="chat-place" role="status">
       <p>正在看 TA 在{PLACES[audience].label}会怎么说。只用{audience === "group" ? "可以分享" : "公开"}的回忆，说过的话不保存。</p>
       <button type="button" className="text-link" onClick={() => setAudience("dm")}>回到私聊</button>
@@ -483,7 +513,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     </form>
     {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => {}}/>}
     {receipt && <Receipt soul={soul} turns={unread} chosen={receipt === true ? undefined : receipt} choose={open} close={() => open(undefined)}
-      audience={audience} setAudience={a => { setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}
+      audience={audience} setAudience={a => { if (a !== "dm") { immerse(false); hush(); } setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}
       again={last?.said && last.state === "done" && last.reply && voice && !look && !busy ? { key: last.key, go: (source, edit) => {
         if (edit) offerUndo({ key: last.key, audience, edit });
         open(undefined); void retell(last, source);

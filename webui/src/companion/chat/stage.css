@@ -1,0 +1,116 @@
+/* Immersion keeps the existing conversation, reading anchor, toolbar and composer mounted. */
+.frame-bar:has(.stage-tools:not([data-active])) { display: flex; align-items: center; justify-content: center; padding-inline: max(var(--gutter), calc(50% - 560px)); }
+.frame-bar:has(.stage-tools:not([data-active])) .frame-tabs { padding-inline: 0 12px; min-width: 0; max-width: none; }
+.frame-bar:has(.stage-tools) .frame-slot { position: static; flex: none; }
+.stage-tools, .scene-local { display: flex; align-items: center; gap: 4px; }
+.stage-tools > button, .scene-open, .soul-now .scene-open, .stage-figure .soul-still {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px;
+  min-width: 44px; min-height: 44px; padding-inline: 10px; border-radius: 10px;
+  font-size: 14px; line-height: 1.25; color: var(--muted-foreground);
+}
+:is(.stage-tools, .scene-open, .stage-figure .soul-still) svg:not(.scenery svg) { flex: none; width: 18px; height: 18px; stroke-width: 1.7; }
+.stage-tools > button:hover, .scene-open:hover, .stage-figure .soul-still:hover { background: var(--hover); color: var(--foreground); }
+.stage-tools .stage-hush { color: var(--primary-foreground); background: var(--primary); padding-inline: 15px; }
+.stage-tools .stage-hush:hover { color: var(--primary-foreground); background: color-mix(in srgb, var(--primary) 86%, var(--background)); }
+.stage-tools .stage-hush svg { fill: currentColor; width: 14px; }
+.stage-more [role=menuitem] { min-height: 44px; padding-inline: 14px; font-size: 15px; }
+.stage-more { min-width: 172px; }
+.scene-picker { gap: 16px; }
+.scene-picker > p { font-size: 14px; line-height: 1.7; color: var(--muted-foreground); }
+.scene-picker > [role=alert] { color: var(--destructive); }
+.scene-picker > button:not([data-slot=dialog-close]), .scene-local button { min-height: 44px; }
+.scene-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.scene-picks button { position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--border); text-align: left; }
+.scene-picks button[aria-pressed=true] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.scene-picks button > span { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; font-size: 14px; }
+.scene-picks button > span svg { width: 16px; height: 16px; }
+.scene-local { flex-wrap: wrap; gap: 8px; }
+.scenery {
+  --haze: #9abcc5; --sky: #c7dfe6; --horizon: #ffe7c8; --light: #fff5d6;
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  background: linear-gradient(168deg, var(--sky), var(--horizon) 62%, var(--haze));
+}
+.scenery[data-scene=sunset] { --haze: #977e9f; --sky: #a39fcb; --horizon: #ffccab; --light: #ffe9b4; }
+.scenery[data-scene=rain] { --haze: #557a96; --sky: #9cb9ca; --horizon: #dae6e6; --light: #d7ebfd; }
+.dark .scenery { --haze: #465672; --sky: #19273b; --horizon: #685565; --light: #f9debd; }
+.dark .scenery[data-scene=sunset] { --haze: #654667; --sky: #28233d; --horizon: #a16057; --light: #ffcda0; }
+.dark .scenery[data-scene=rain] { --haze: #263847; --sky: #102031; --horizon: #3c5969; --light: #c6ebf7; }
+.scenery[data-scene=plain], .scenery[data-scene=local] { background: var(--well, var(--background)); }
+.scenery img { width: 100%; height: 100%; object-fit: cover; }
+.scenery svg { position: absolute; bottom: 0; width: 100%; height: 48%; fill: var(--haze); }
+.scene-sun { position: absolute; width: min(18%, 120px); aspect-ratio: 1; top: 17%; right: 17%; border-radius: 50%; background: var(--light); box-shadow: 0 0 72px 26px color-mix(in srgb, var(--light) 50%, transparent); }
+.scenery[data-scene=rain] .scene-sun { opacity: .6; filter: blur(16px); }
+.scene-rain {
+  position: absolute; inset: 0; opacity: .42;
+  background: radial-gradient(ellipse 1px 6px at 43% 16%, #fff 20%, transparent) 0 0 / 37px 104px,
+    radial-gradient(ellipse 1px 13px at 82% 72%, #fff 10%, transparent) 0 0 / 67px 155px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scenery:not([data-paused]) .scene-rain { animation: rain-window 4s linear infinite; }
+  @keyframes rain-window { to { background-position: -37px 312px, -67px 465px; } }
+}
+.scene-picks .scenery { position: relative; height: clamp(46px, 10dvh, 88px); }
+.scene-picks .scenery .scene-sun { width: 24px; }
+
+.anima-shell:has(.chat[data-immersive]) { grid-template-columns: minmax(0, 1fr); }
+.anima-shell:has(.chat[data-immersive]) :is(.side, .phone-nav, .phone-bar, .frame-head, .frame-tabs) { display: none; }
+.stage > main:has(.chat[data-immersive]) {
+  --portrait-width: clamp(300px, 39vw, 740px);
+  --stage-bar: 60px;
+  max-height: var(--available-height, 100dvh);
+  scroll-padding-block: calc(var(--stage-bar) + 20px) 144px;
+}
+.frame-bar:has(.stage-tools[data-active]) { min-height: var(--stage-bar); display: flex; align-items: center; }
+.frame-bar:has(.stage-tools[data-active]) .frame-slot { flex: 1; padding-inline: var(--gutter); }
+.stage-tools[data-active] { width: 100%; }
+.stage-tools[data-active] .stage-toggle { margin-right: auto; }
+.chat[data-immersive] { --air: max(var(--gutter), (100% - var(--portrait-width) - 680px) / 2); max-width: none; padding-inline: calc(var(--portrait-width) + var(--air)) var(--air); }
+.stage-figure { position: fixed; top: var(--stage-bar); left: 0; z-index: 2; height: calc(var(--available-height, 100dvh) - var(--stage-bar)); width: var(--portrait-width); overflow: hidden; background: var(--well); isolation: isolate; }
+.stage-actor { position: absolute; inset: 0; display: grid; place-items: center; }
+.stage-actor .portrait { width: min(80%, 480px); max-height: 86%; border-radius: 0; border: none; box-shadow: none; }
+.stage-actor .portrait > img { object-fit: contain; }
+.stage-actor .flame-mark { width: min(92%, 420px); }
+.stage-actor .flame-mark svg { width: 100%; }
+.stage-name, .stage-figure .soul-still { position: absolute; bottom: 22px; border-radius: 12px; color: var(--foreground); background: color-mix(in srgb, var(--card) 88%, transparent); }
+.stage-name { left: 22px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; max-width: calc(100% - 106px); padding: 9px 14px; overflow-wrap: anywhere; }
+.stage-name strong { font: 500 20px/1.3 var(--font-serif); }
+.stage-name span { font-size: 13px; }
+.stage-figure .soul-still { right: 22px; }
+.chat[data-immersive] :is(.turn-tools button, .chat-log article > footer button) { min-height: 44px; min-width: 44px; }
+.chat[data-immersive] .chat-blank > :is(.soul-avatar, .presence-flame) { display: none; }
+.chat-log article, .chat-log .told { min-width: 0; overflow-wrap: anywhere; }
+.chat-log article { grid-template-columns: minmax(0, 1fr); }
+.chat-terms > button { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .frame-bar:has(.stage-tools:not([data-active])) { padding-right: 6px; }
+  .stage-tools { gap: 0; }
+  .stage-tools > button:not(.stage-hush) { padding-inline: 8px; }
+  .stage-tools > button span { display: none; }
+  .frame-bar:has(.stage-tools[data-active]) .frame-slot { padding-inline: 6px; }
+  .stage > main:has(.chat[data-immersive]) { --stage-bar: 52px; --figure-height: clamp(104px, 22dvh, 196px); scroll-padding-top: calc(var(--stage-bar) + var(--figure-height)); }
+  .chat[data-immersive] { padding-inline: var(--gutter); }
+  .stage-figure { position: sticky; flex: none; margin-inline: calc(-1 * var(--gutter)); width: auto; height: var(--figure-height); z-index: 5; }
+  .stage-actor .flame-mark { width: min(48%, 176px); }
+  .stage-actor .portrait { width: auto; height: var(--figure-height); aspect-ratio: 3 / 4; }
+  .stage-figure .soul-still { bottom: 8px; right: 8px; }
+  .stage-name { left: 10px; bottom: 10px; display: grid; gap: 2px; padding: 7px 10px; max-width: 32%; }
+  .stage-name strong { font-size: 16px; }
+  .stage-name span { font-size: 12px; }
+  .chat[data-immersive] .chat-log { gap: 28px; padding-top: 20px; }
+  .chat[data-immersive] .chat-log article { gap: 18px; }
+  .chat[data-immersive] .told { font-size: 17px; line-height: 1.8; }
+  .chat[data-immersive]:has(.chat-field textarea:focus) .stage-figure { position: relative; top: auto; }
+  .chat-field { gap: 4px; padding: 6px; }
+  .chat-field [data-slot=button] { min-width: 44px; min-height: 44px; }
+  .chat-field textarea { padding: 8px 4px; min-height: 44px; }
+}
+@media (max-height: 480px) {
+  .stage > main:has(.chat[data-immersive]) { --stage-bar: 46px; }
+  .chat[data-immersive] { padding-inline: var(--gutter); }
+  .chat[data-immersive] .stage-figure { display: none; }
+  .chat[data-immersive] .chat-dock { padding-block: 2px; }
+  .chat[data-immersive] .chat-field textarea { max-height: 22dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-figure .soul-still { display: none; }
+}

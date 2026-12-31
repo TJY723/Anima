@@ -11,7 +11,14 @@ export function begin(key: string, old?: Turn): Telling {
   tellings.set(key, telling);
   return telling;
 }
-addEventListener("anima-lock", () => tellings.clear());
+addEventListener("anima-lock", () => {
+  tellings.forEach(run => {
+    run.dropped = true;
+    run.halt.abort();
+    run.seen.forEach(settle => settle());
+  });
+  tellings.clear();
+});
 export const tellingOf = (key: string) => tellings.get(key);
 export const end = (key: string, telling: Telling) => { if (tellings.get(key) === telling) tellings.delete(key); };
 

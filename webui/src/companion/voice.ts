@@ -3,7 +3,7 @@ import { api, ApiError, type SoulProfile } from "../api";
 import { pickVoice, spokenParts, type SpeechPage, type SpeechSettings } from "../lib/speech";
 
 /* One mouth for the whole window: whoever starts speaking ends what was being said. */
-type Now = { key: string; phase: "loading" | "playing" } | null;
+type Now = { soul?: string; key: string; phase: "loading" | "playing" } | null;
 let now: Now = null, run = 0, release: (() => void) | undefined, halt: AbortController | undefined;
 const listeners = new Set<() => void>();
 const set = (next: Now) => { now = next; listeners.forEach(tell => tell()); };
@@ -14,11 +14,14 @@ const device = "speechSynthesis" in window ? window.speechSynthesis : undefined;
 // Hearing the same words again in this window costs nothing. Sound is never written to the disk.
 const heard = new Map<string, Blob>();
 const pages = new Map<string, SpeechPage>();
-addEventListener("anima-lock", () => { hush(); heard.clear(); pages.clear(); });
+let unlocked = 0;
+addEventListener("anima-lock", () => { ++unlocked; hush(); heard.clear(); pages.clear(); });
 
 export function hush() {
   ++run;
-  halt?.abort(); device?.cancel(); player.pause(); player.removeAttribute("src");
+  halt?.abort(); halt = undefined; device?.cancel(); player.pause();
+  player.onended = player.onerror = null;
+  player.removeAttribute("src");
   release?.(); release = undefined;
   if (now) set(null);
 }
@@ -31,7 +34,7 @@ export async function sayAloud(soul: string, page: SpeechPage, line: Line, trial
   hush();
   const mine = run, how: SpeechSettings = trial ?? page, parts = spokenParts(line.text);
   if (!parts.length) return "这句话里没有可以读出来的字";
-  set({ key: line.key, phase: "loading" });
+  set({ soul, key: line.key, phase: "loading" });
   try {
     if (how.engine === "device") {
       const voice = device && pickVoice(device.getVoices(), how.device);
@@ -41,7 +44,7 @@ export async function sayAloud(soul: string, page: SpeechPage, line: Line, trial
           release = done;
           const words = new SpeechSynthesisUtterance(part);
           words.voice = voice; words.lang = voice.lang; words.rate = how.speed;
-          words.onstart = () => { if (mine === run) set({ key: line.key, phase: "playing" }); };
+          words.onstart = () => { if (mine === run) set({ soul, key: line.key, phase: "playing" }); };
           words.onend = () => done();
           words.onerror = e => e.error === "canceled" || e.error === "interrupted" ? done() : fail(new Error(e.error === "not-allowed" ? BLOCKED : "没能读出来，请换一个声音试试"));
           device.speak(words);
@@ -54,6 +57,7 @@ export async function sayAloud(soul: string, page: SpeechPage, line: Line, trial
     const fetchPart = async (part: string) => {
       const id = JSON.stringify([soul, how.voice, how.speed, how.moods, page.cloud?.key, part]);
       const sound = heard.get(id) ?? await api.sound("/souls/" + soul + "/speech/say", { text: part, event_id: line.event ?? "", ...(trial && { trial }) }, stop.signal);
+      if (mine !== run) return sound;
       heard.delete(id); heard.set(id, sound);
       if (heard.size > 60) heard.delete(heard.keys().next().value!);
       return sound;
@@ -71,7 +75,7 @@ export async function sayAloud(soul: string, page: SpeechPage, line: Line, trial
           player.onended = () => done();
           player.onerror = () => { if (mine === run) fail(new Error("这段声音放不出来，请换一个声音试试")); };
           player.src = url;
-          player.play().then(() => { if (mine === run) set({ key: line.key, phase: "playing" }); },
+          player.play().then(() => { if (mine === run) set({ soul, key: line.key, phase: "playing" }); },
             e => { if (mine === run) fail(new Error((e as Error).name === "NotAllowedError" ? BLOCKED : "这段声音放不出来，请换一个声音试试")); });
         });
       } finally { URL.revokeObjectURL(url); }
@@ -109,7 +113,8 @@ export async function playSound(key: string, fetchIt: (signal: AbortSignal) => P
     if (mine === run) hush();
   }
 }
-export const useSpeaking = () => useSyncExternalStore(listen, () => now);
+export const useSpeaking = (soul?: string) => useSyncExternalStore(listen, () => !soul || now?.soul === soul ? now : null);
+export const isPlaying = (soul: string) => now?.soul === soul && now.phase === "playing";
 const BLOCKED = "浏览器拦住了声音，点一下「听」就能放";
 
 /* The computer's voices arrive a moment after the page does. */
@@ -126,12 +131,16 @@ export function useDeviceVoices() {
 
 export function useSpeech(soul: SoulProfile) {
   const [page, setPage] = useState(() => pages.get(soul.id));
-  const speaking = useSyncExternalStore(listen, () => now);
+  const speaking = useSpeaking(soul.id);
   const voices = useDeviceVoices();
-  const keep = useCallback((next: SpeechPage) => { pages.set(soul.id, next); setPage(next); }, [soul.id]);
+  const session = unlocked;
+  const keep = useCallback((next: SpeechPage) => {
+    if (unlocked !== session) return;
+    pages.set(soul.id, next); setPage(next);
+  }, [soul.id, session]);
   const load = useCallback(async () => { keep(await api.get<SpeechPage>("/souls/" + soul.id + "/speech")); }, [soul.id, keep]);
   useEffect(() => { load().catch(() => { /* Reading along still works without a voice. */ }); }, [load]);
   const can = !!page?.ready && (page.engine === "cloud" || page.engine === "device" && !!pickVoice(voices, page.device));
-  const say = useCallback((line: Line) => page ? sayAloud(soul.id, page, line) : Promise.resolve(undefined), [soul.id, page]);
+  const say = useCallback((line: Line) => page && session === unlocked ? sayAloud(soul.id, page, line) : Promise.resolve(undefined), [soul.id, page, session]);
   return { page, keep, load, can, say, speaking, voices };
 }

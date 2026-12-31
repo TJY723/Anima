@@ -66,6 +66,7 @@ from anima.core.services.memoirs import StoryEdit
 from anima.core.services.memory_actions import Batch, MemoryActions
 from anima.core.services.memory_edits import Ask, Edits, MemoryEdits, Move, Split
 from anima.core.services.outside import CityIn, OutsideIn, WeatherError, YoursIn
+from anima.core.services.photo_wall import photos, require_photo
 from anima.core.services.pictures import DrawIn, DrawingSave
 from anima.core.services.projects import NewTask, PlanEdit, TaskPatch
 from anima.core.services.recovery import RestoreService
@@ -1624,9 +1625,19 @@ def create_app(
     async def draw_picture(sid: str, body: DrawIn):
         return await asyncio.to_thread(jr.pictures.draw, sid, body)
 
+    @app.get("/api/souls/{sid}/pictures/album")
+    def album_page(sid: str, month: str = Query("", max_length=7), tz: int = Query(0, ge=-840, le=840),
+                   before: int = Query(0, ge=0, lt=2**53), limit: int = Query(24, ge=1, le=60)):
+        return photos(jr, sid, month=month, tz=tz, before=before, limit=limit)
+
     @app.get("/api/souls/{sid}/pictures/{pid}")
-    def read_picture(sid: str, pid: str):
-        data, mime = jr.pictures.read(sid, pid)
+    def read_picture(sid: str, pid: str, album: bool = False):
+        if album:
+            with jr.db.tx():
+                require_photo(jr, sid, pid)
+                data, mime = jr.pictures.read(sid, pid)
+        else:
+            data, mime = jr.pictures.read(sid, pid)
         return Response(data, media_type=mime, headers={"Cache-Control": "no-store"})
 
     @app.delete("/api/souls/{sid}/pictures/{pid}")

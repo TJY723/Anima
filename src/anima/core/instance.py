@@ -371,6 +371,7 @@ class Anima:
         scene: str = "",
         pictures: list[str] | None = None,
         eyes: str = "",
+        reply_target: str | None = None,
         live: Live | None = None,
         allow_handoff: bool = True,
         review_memory: bool = True,
@@ -402,6 +403,12 @@ class Anima:
                       and not pictures and sender_platform is None and sender_external_id is None)
         if retry_without and not text_retry:
             raise PolicyViolation("只能在重答最近一句已保存的私聊时，临时排除一条记忆。")
+        # Pin the destination before pictures or recall. The gateway rechecks it
+        # when it snapshots credentials for each request, including any repair.
+        with self.db.tx():
+            approved = (self.life.pen.approved(reply_target) if use_llm and reply_target is not None
+                        else self.life.pen.target())
+        role_used = approved["role"] if approved else None
         turn = check_turn(turn) or new_id("event").removeprefix("evt_")
         remaining = self.talk.retry_sources(soul_id, turn, clean_msg, retry_without) if text_retry else None
         if remaining is not None:
@@ -426,7 +433,6 @@ class Anima:
         history_ids = None
         if commit_turn and history:
             history, history_ids = self.talk.confirmed_history(soul_id, audience, self.owner_id, turn, history)
-        role_used = "chat" if self.gateway.is_configured("chat") else ("extraction" if self.gateway.is_configured("extraction") else None)
         real_chat = (commit_turn and audience == "dm" and not scene and not pictures and manner is None
                      and sender_external_id is None and sender_platform is None and use_llm and role_used)
         grant = optional(lambda: self.continuity.grants.active(soul_id)) if real_chat and allow_handoff else None
@@ -495,9 +501,12 @@ class Anima:
         reply = ""
         generated_by = "dry_run"
         spoken: dict[str, Any] = {"tidied": False, "rewritten": False, "left": []}
-        model = (self.gateway.get_role(role_used) or {}).get("model", "") if role_used else ""
+        model = approved["model"] if approved else ""
         manner = self.manner.through(manner or self.manner.of(soul_id), model)
-        can_send = use_llm and audience == "dm" and sender_external_id is None and remaining is None
+        # Recall can be slow. Recheck before committing any local reminder.
+        # Ordinary transport failures remain retryable.
+        stale = bool(use_llm and approved and approved != self.life.pen.target())
+        can_send = use_llm and not stale and audience == "dm" and sender_external_id is None and remaining is None
         drawing = can_send and self.pictures.will_draw(soul_id, clean_msg)
         may_send = can_send and self.stickers.ready(soul_id)
         remind = Answer()
@@ -514,6 +523,8 @@ class Anima:
             raise PolicyViolation("只能给最近一句换个说法")
         if already and not again:
             reply, generated_by = already, "llm"
+        elif stale:
+            meta.setdefault("notes", []).append("没有取得模型回复（对话模型刚刚换过，请核对后重新发送）。")
         elif use_llm and role_used:
             to_owner = sender_external_id is None or self.people.resolve(sender_platform or "", sender_external_id) == self.owner_id
             prompt_context = compiled
@@ -550,6 +561,7 @@ class Anima:
                 res = self.gateway.chat(
                     [{"role": "system", "content": sys_prompt}, *thread_sent, {"role": "user", "content": clean_msg + note}],
                     role=role_used,
+                    approved=approved,
                     purpose="soul_evidence" if review else PURPOSE,
                     item_refs=receipt_refs(soul_id, audience, turn, rec, level),
                     temperature=manner.temperature,
@@ -595,7 +607,7 @@ class Anima:
                         if change:
                             valid = valid and corrections.proposed(self, soul_id, clean_msg) == change
                     if valid:
-                        reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used)
+                        reply, spoken = self._before_saying(soul_id, reply, clean_msg, manner, role_used, approved=approved)
                     if checked:
                         if invents(level, reply, known):
                             # The first wording passed. Do not let the stylist introduce an event or a place.
@@ -610,6 +622,9 @@ class Anima:
                 else:
                     meta.setdefault("notes", []).append("模型没有返回文字，以下只展示记忆检查结果。")
             except AnimaError as exc:
+                # A local reminder may already exist under this turn's ID.
+                # Keep its source and deduplication key together on retry.
+                stale = not remind.ids and approved != self.life.pen.target()
                 meta.setdefault("notes", []).append(f"没有取得模型回复（{exc}），以下只展示记忆检查结果。")
         elif use_llm:
             meta.setdefault("notes", []).append("尚未设置对话模型，以下只展示记忆检查结果。")
@@ -635,7 +650,7 @@ class Anima:
         with (live or nullcontext()), (self.db.serialized() if grant else nullcontext()):
             if not commit_turn and level and check_result != "unchecked" and not evidence.valid(self.db, soul_id):
                 reply, check_result = fallback(level, clean_msg, "")
-            if commit_turn:
+            if commit_turn and not stale:
                 # Persist both lines and any replacement atomically. Never wait on a model under this lock.
                 with self.db.tx():
                     self.talk.check_retry(soul_id, audience, turn, clean_msg)
@@ -691,7 +706,7 @@ class Anima:
                 elif grant and generated_by == "llm" and saved["answer"]:
                     # A retried response can recover the old badge, never replay its decision.
                     received = optional(lambda: self.continuity.receipts(soul_id, {saved["answer"]}).get(saved["answer"]))
-            elif pictures and use_llm:
+            elif pictures and use_llm and not commit_turn:
                 self.pictures.sweep(only=pictures)  # Seen, and not to be kept.
 
         return {
@@ -764,7 +779,8 @@ class Anima:
             + ("\n\n" + told(level, audience) if level else "")
         )
 
-    def _before_saying(self, soul_id: str, reply: str, message: str, manner: Manner, role: Any) -> tuple[str, dict[str, Any]]:
+    def _before_saying(self, soul_id: str, reply: str, message: str, manner: Manner, role: Any, *,
+                       approved: dict[str, str] | None) -> tuple[str, dict[str, Any]]:
         """Leave out what the owner does not want to hear. A second call is made only where they allowed it."""
         said = manner.tidy(reply, message)
         tidied, rewritten = said != reply, False
@@ -773,7 +789,7 @@ class Anima:
         if left and manner.mend == "model" and not grave(message):
             try:
                 again = self.gateway.chat(self.manner.rewrite(said, manner, left), role=role, purpose="soul_rewrite",
-                                          temperature=.3).content.strip()
+                                          temperature=.3, approved=approved).content.strip()
                 again = manner.tidy(again, message)
                 after = manner.found(again, message, recent)
                 # Keep the first answer when the second lost most of it, grew, or is no better.

@@ -87,6 +87,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const alone = audience === "dm";
   const [immersive, immerse] = useState(false);
   const targets = useMemo(() => modelDestinations(config?.roles || {}, mode), [config, mode]);
+  const replyTarget = config?.reply_target;
   const voice = targets[0];
   const look = glance || !!config && !voice;
   const { scene } = room;
@@ -210,7 +211,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         // Never switch to another service silently when the settings changed in the meantime.
         const fresh = await api.get<ModelsConfig>("/models/config");
         const next = modelDestinations(fresh.roles, mode);
-        if (JSON.stringify(next) !== JSON.stringify(targets)) {
+        if (fresh.reply_target !== replyTarget || JSON.stringify(next) !== JSON.stringify(targets)) {
           setConfig(fresh);
           if (run.dropped) return;
           if (again || byCall) put({ state: "failed", problem: "模型设置刚刚变过，请看一眼下面由谁回复，再试一次" });
@@ -231,7 +232,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       }
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: said, audience, mode, use_llm: !look, commit_turn: turn.saved, history, turn: turn.key, tz: zone(), scene: alone ? scene : "",
-        pictures: unseen, eyes: art.page?.eyes?.key ?? "",
+        pictures: unseen, eyes: art.page?.eyes?.key ?? "", reply_target: look ? undefined : replyTarget,
       }, piece => { if (run.dropped) return; if (!run.text) put({ speaking: true }); add(run, piece); }, run.halt.signal);
       if (run.dropped) return;
       if (r.generated_by === "local") {
@@ -322,12 +323,13 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     try {
       const current = await api.get<ModelsConfig>("/models/config");
       if (run.dropped) return;
-      if (JSON.stringify(modelDestinations(current.roles, mode)) !== JSON.stringify(targets)) {
+      if (current.reply_target !== replyTarget || JSON.stringify(modelDestinations(current.roles, mode)) !== JSON.stringify(targets)) {
         setConfig(current);
         throw new Error("模型设置刚刚变过，请确认由谁回复，再试一次。");
       }
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: turn.said, audience, mode, use_llm: true, commit_turn: turn.saved, again: true, turn: turn.key, tz: zone(),
+        reply_target: replyTarget,
         history: source ? [] : pastOf(turns.filter(t => t.key !== turn.key), turn.saved), scene: turn.saved || !alone ? "" : scene,
         ...(source && { retry_without: source }),
       }, piece => { if (run.dropped) return; if (!run.text) edit(turn.key, { speaking: true }); add(run, piece); }, run.halt.signal);
@@ -515,7 +517,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             <DropdownMenuItem onSelect={() => window.setTimeout(() => set(scene))}><span>{scene ? "换一个场景" : "想象一个场景"}<small>一起演一段，TA 知道是假的，说的话都不会记下来。</small></span></DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}
-        {alone && <Call key={JSON.stringify(targets)} soul={soul} speech={speech} enabled={!!voice && !look && !scene && setting === undefined}
+        {alone && <Call key={JSON.stringify([targets, replyTarget])} soul={soul} speech={speech} enabled={!!voice && !look && !scene && setting === undefined}
           saving={saving} model={voice ? voice.name + " · " + voice.model : ""} busy={busy} recording={recording}
           active={calling} setActive={setCall} interrupt={interrupt} send={text => void send(text, undefined, true)} report={setProblem}/>}
         {voice && <DropdownMenu>

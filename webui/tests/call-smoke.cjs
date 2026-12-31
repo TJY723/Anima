@@ -27,7 +27,8 @@ function fixtures(host) {
       remote_mode: false, preview_mode: false, data_dir: "", recent_imports: [] },
     "/characters": [], "/agents": [], "/souls": [soul], "/namespaces": [], "/digests": {},
     "/modules/specs": { modules: [], infrastructure: [], presets: [] },
-    "/models/config": { roles: { chat: { provider_id: "demo", provider_name: "模拟对话", model: "test-chat", base_url: host } } },
+    "/models/config": { reply_target: "1234567890abcdef",
+      roles: { chat: { provider_id: "demo", provider_name: "模拟对话", model: "test-chat", base_url: host } } },
     "/souls/demo/conversation": { lines: [], session_id: null, more: false },
     "/souls/demo/drawing": { ready: false, enabled: false, looks: "", style: "", daily: 0, left: 0, revision: 1,
       hand: null, eyes: { name: "模拟看图", model: "test-eyes", url: host, key: "fake-eyes" } },
@@ -273,6 +274,7 @@ async function run() {
       mic.holdChat = false; mic.releaseChat();
     });
     assert.deepEqual(await page.evaluate(() => mic.stops), [await page.evaluate(() => mic.turns[0].turn)]);
+    assert.equal(await page.evaluate(() => mic.turns[0].reply_target), "1234567890abcdef");
     await page.waitForFunction(() => mic.player && !mic.player.paused && mic.player.currentTime > .05);
     assert.deepEqual(await page.evaluate(() => mic.read), ["回复打断生成"]);
     assert.equal(await page.getByText("回复第一句，第二句", { exact: true }).count(), 0);
@@ -395,6 +397,16 @@ async function run() {
     assert.equal(await page.evaluate(() => mic.turns.length), 1);
     assert.equal(await field.inputValue(), "打字，单次录音");
     await page.getByText(/模型设置刚刚变过/).waitFor();
+    // The display name, provider, URL and model can all be identical after a revision.
+    await start();
+    await page.evaluate(() => { mic.holdEar = true; mic.releaseEar = null; });
+    await speak("接口已经重新配置");
+    await page.waitForFunction(() => !!mic.releaseEar);
+    data["/models/config"].reply_target = "fedcba0987654321";
+    await page.evaluate(() => { mic.holdEar = false; mic.releaseEar(); });
+    await ended();
+    assert.equal(await page.evaluate(() => mic.turns.length), 1);
+    assert.equal(await field.inputValue(), "打字，单次录音");
     await start();
     settings.ear.name = "新听写服务"; settings.ear.key = "new-ear";
     await page.evaluate(() => { mic.changedEar = true; });

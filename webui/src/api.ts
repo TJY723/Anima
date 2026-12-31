@@ -730,6 +730,7 @@ export interface TodayUsage {
 }
 
 export interface ModelsConfig {
+  reply_target?: string | null;
   secret_backend: "windows" | "keyring" | "file" | "memory" | "custom";
   legacy_secret_file: boolean;
   presets: ModelPreset[];

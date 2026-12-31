@@ -304,6 +304,7 @@ class SoulSimulateRequest(SenderContext):
     # Pictures put up beforehand, and the model the page showed as the one that looks at them.
     pictures: list[str] = Field([], max_length=3)
     eyes: str = Field("", max_length=16)
+    reply_target: str | None = Field(None, pattern=r"^[a-f0-9]{16}$")
 
     @model_validator(mode="after")
     def _something_said(self):
@@ -2475,14 +2476,19 @@ def create_app(
 
     @app.get("/api/models/config")
     def models_config():
+        with jr.db.tx():
+            chat = jr.gateway.get_role("chat")
+            extraction = jr.gateway.get_role("extraction")
+            reply = jr.life.pen.target()
         return {
+            "reply_target": jr.life.pen.key(reply) if reply else None,
             "presets": PROVIDER_PRESETS,
             "providers": jr.gateway.list_providers(),
             "secret_backend": getattr(jr.secrets, "backend", "custom"),
             "legacy_secret_file": getattr(jr.secrets, "has_legacy_keys", lambda: False)(),
             "roles": {
-                "extraction": jr.gateway.get_role("extraction"),
-                "chat": jr.gateway.get_role("chat"),
+                "extraction": extraction,
+                "chat": chat,
                 "embedding": jr.gateway.get_role("embedding"),
                 "rerank": jr.gateway.get_role("rerank"),
                 "speech": jr.gateway.get_role("speech"),
@@ -2769,7 +2775,7 @@ def _line_by_line(work: Callable[[Callable[[dict], None]], dict]) -> StreamingRe
 
 def _turn(body: SoulSimulateRequest) -> dict[str, Any]:
     names = ("message", "audience", "channel_label", "mode", "use_llm", "commit_turn", "sender_platform", "sender_external_id",
-             "turn", "tz", "again", "scene", "pictures", "eyes", "review_memory", "retry_without")
+             "turn", "tz", "again", "scene", "pictures", "eyes", "reply_target", "review_memory", "retry_without")
     return {**{name: getattr(body, name) for name in names}, "history": [line.model_dump() for line in body.history]}
 
 

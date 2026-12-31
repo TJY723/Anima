@@ -71,10 +71,10 @@
 .stage-actor .portrait > img { object-fit: contain; }
 .stage-actor .flame-mark { width: min(92%, 420px); }
 .stage-actor .flame-mark svg { width: 100%; }
-.stage-name, .stage-figure .soul-still { position: absolute; bottom: 22px; border-radius: 12px; color: var(--foreground); background: color-mix(in srgb, var(--card) 88%, transparent); }
-.stage-name { left: 22px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; max-width: calc(100% - 106px); padding: 9px 14px; overflow-wrap: anywhere; }
-.stage-name strong { font: 500 20px/1.3 var(--font-serif); }
-.stage-name span { font-size: 13px; }
+.stage-byline, .stage-figure .soul-still { position: absolute; bottom: 22px; border-radius: 12px; color: var(--foreground); background: color-mix(in srgb, var(--card) 88%, transparent); }
+.stage-byline { left: 22px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; max-width: calc(100% - 106px); padding: 9px 14px; overflow-wrap: anywhere; }
+.stage-byline strong { font: 500 20px/1.3 var(--font-serif); }
+.stage-byline span { font-size: 13px; }
 .stage-figure .soul-still { right: 22px; }
 .chat[data-immersive] :is(.turn-tools button, .chat-log article > footer button) { min-height: 44px; min-width: 44px; }
 .chat[data-immersive] .chat-blank > :is(.soul-avatar, .presence-flame) { display: none; }
@@ -90,12 +90,12 @@
   .stage > main:has(.chat[data-immersive]) { --stage-bar: 52px; --figure-height: clamp(104px, 22dvh, 196px); scroll-padding-top: calc(var(--stage-bar) + var(--figure-height)); }
   .chat[data-immersive] { padding-inline: var(--gutter); }
   .stage-figure { position: sticky; flex: none; margin-inline: calc(-1 * var(--gutter)); width: auto; height: var(--figure-height); z-index: 5; }
-  .stage-actor .flame-mark { width: min(48%, 176px); }
+  .stage-actor .flame-mark { width: min(48%, 16dvh, 156px); }
   .stage-actor .portrait { width: auto; height: var(--figure-height); aspect-ratio: 3 / 4; }
   .stage-figure .soul-still { bottom: 8px; right: 8px; }
-  .stage-name { left: 10px; bottom: 10px; display: grid; gap: 2px; padding: 7px 10px; max-width: 32%; }
-  .stage-name strong { font-size: 16px; }
-  .stage-name span { font-size: 12px; }
+  .stage-byline { left: 10px; bottom: 10px; display: grid; gap: 3px; padding: 7px 10px; max-width: 32%; }
+  .stage-byline strong { font-size: 16px; }
+  .stage-byline span { font-size: 12px; }
   .chat[data-immersive] .chat-log { gap: 28px; padding-top: 20px; }
   .chat[data-immersive] .chat-log article { gap: 18px; }
   .chat[data-immersive] .told { font-size: 17px; line-height: 1.8; }
@@ -103,6 +103,10 @@
   .chat-field { gap: 4px; padding: 6px; }
   .chat-field [data-slot=button] { min-width: 44px; min-height: 44px; }
   .chat-field textarea { padding: 8px 4px; min-height: 44px; }
+}
+@media (max-width: 430px) {
+  .frame-bar:has(.stage-tools .stage-toggle) .frame-tabs { gap: clamp(10px, calc(25vw - 68px), 24px); }
+  .stage-tools:has(.stage-toggle) .receipt-open { display: none; }
 }
 @media (max-height: 480px) {
   .stage > main:has(.chat[data-immersive]) { --stage-bar: 46px; }

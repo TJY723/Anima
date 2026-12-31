@@ -94,18 +94,23 @@ export function MotionControl({ id }: { id: string }) {
 }
 
 type FigureProps = { soul: SoulProfile; feelings?: Feelings };
-export function StageFigure({ soul, feelings }: FigureProps) {
+export function StageActor({ soul, feelings }: FigureProps) {
   const view = useStage(soul.id), speaking = useSpeaking(soul.id);
   const flame = feelings && flameOf(feelings);
   const talking = isSpeaking(speaking, soul.id);
-  return <aside className="stage-figure" aria-label={soul.name + "的形象"} style={flame?.colors as CSSProperties} data-speaking={talking || undefined}>
+  return <div className="stage-actor" style={flame?.colors as CSSProperties} data-speaking={talking || undefined}>
+    {soul.appearance?.portrait ? <Portrait id={soul.id} name={soul.name} version={soul.appearance.portrait}/>
+      : flame ? <SoulFlame aura={flame.aura} gesture={flame.gesture} still={view.paused} kick={talking ? "speaking" : feelings?.mood}/>
+      : <SoulAvatar id={soul.id} name={soul.name} size={96}/>}
+  </div>;
+}
+
+export function StageFigure({ soul, feelings }: FigureProps) {
+  const view = useStage(soul.id);
+  return <aside className="stage-figure" aria-label={soul.name + "的形象"}>
     <SceneryLayer view={view}/>
-    <div className="stage-actor">
-      {soul.appearance?.portrait ? <Portrait id={soul.id} name={soul.name} version={soul.appearance.portrait}/>
-        : flame ? <SoulFlame aura={flame.aura} gesture={flame.gesture} still={view.paused} kick={talking ? "speaking" : feelings?.mood}/>
-        : <SoulAvatar id={soul.id} name={soul.name} size={96}/>}
-    </div>
-    <div className="stage-name"><strong>{soul.name}</strong>{feelings && <span>{moodNow(feelings)}</span>}</div>
+    <StageActor soul={soul} feelings={feelings}/>
+    <div className="stage-byline"><strong>{soul.name}</strong>{feelings && <span>{moodNow(feelings)}</span>}</div>
     <MotionControl id={soul.id}/>
   </aside>;
 }

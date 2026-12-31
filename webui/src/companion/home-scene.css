@@ -1,0 +1,46 @@
+/* Fade the landscape behind the reading column, never the user's picture itself. */
+.now-stage .soul-now.home-scene { padding: clamp(36px, 5vw, 70px) 0; min-height: clamp(390px, 36vw, 540px); }
+.home-scene > .scenery { z-index: -2; mask-image: linear-gradient(90deg, transparent 27%, #0002 42%, black 66%); }
+.home-scene > .scenery svg { width: 72%; right: 0; height: 56%; }
+.home-scene > .scenery .scene-sun { right: 9%; top: 22%; width: 8%; }
+.home-scene .stage-actor { left: 48%; pointer-events: none; }
+.home-scene .stage-actor .flame-mark { width: min(78%, 308px); }
+.home-scene .stage-actor > .portrait { width: min(65%, 320px); height: auto; max-height: 95%; }
+.home-scene .stage-actor :is(iframe, [data-touch]) { pointer-events: auto; }
+.home-scene-tools { position: absolute; right: 14px; top: 14px; display: flex; gap: 8px; z-index: 3; }
+.home-scene .home-scene-tools :is(.scene-open, .soul-still) {
+  position: static; padding-inline: 12px; min-width: 44px; min-height: 44px; border-radius: 14px;
+  color: var(--foreground); background: color-mix(in srgb, var(--card) 87%, transparent);
+  border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.home-scene .home-scene-tools :is(.scene-open, .soul-still):hover { background: var(--card); }
+.home-scene .home-scene-tools .soul-still svg { width: 17px; height: 17px; }
+.now-stage .home-scene .soul-now-text { flex-basis: 46%; }
+.home-scene .resume, .home-scene .first-word { position: relative; }
+.home-scene .resume blockquote { font-size: clamp(20px, 2vw, 26px); line-height: 1.65; }
+.home-scene .resume:last-child { margin-bottom: 0; padding-bottom: 0; border: 0; }
+.home-doing { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.home-doing span { font-size: 13px; align-self: center; color: var(--muted-foreground); }
+.now-stage > .soul-links { margin-top: 18px; }
+.now-stage > .soul-links button { min-height: 44px; }
+.now-stage > .soul-facts { margin-top: 12px; }
+.home-details { margin-bottom: 28px; border-block: 1px solid var(--border); }
+.home-details summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; font-size: 14px; color: var(--muted-foreground); }
+.home-details summary svg { width: 16px; height: 16px; }
+.home-details[open] summary svg { transform: rotate(180deg); }
+@media (max-width: 760px) {
+  .now-stage .soul-now.home-scene { margin-inline: calc(-1 * var(--gutter)); padding: 204px var(--gutter) 20px; min-height: 0; }
+  .home-scene > .scenery { bottom: auto; height: 218px; mask-image: linear-gradient(black 62%, transparent); }
+  .home-scene > .scenery svg { width: 100%; }
+  .home-scene > .scenery .scene-sun { left: 12%; top: 20%; width: 12%; }
+  .home-scene .stage-actor { inset: 0 0 auto; height: 198px; }
+  .home-scene .stage-actor .flame-mark { width: 164px; }
+  .home-scene .stage-actor > .portrait { width: auto; height: 90%; aspect-ratio: 3 / 4; }
+  .home-scene-tools { right: 10px; top: 10px; flex-direction: column; gap: 6px; }
+  .home-scene .home-scene-tools .scene-open { width: 44px; }
+  .home-scene .home-scene-tools .scene-open span { display: none; }
+  .now-stage .home-scene .soul-now-text { flex: 1 1 100%; }
+  .home-scene .soul-now-text > :is(.resume, .first-word) { margin-bottom: 18px; padding-bottom: 16px; }
+  .now-stage > .soul-links { margin-top: 8px; }
+  .now-stage > .soul-links button { font-size: 13px; padding-inline: 10px; }
+}

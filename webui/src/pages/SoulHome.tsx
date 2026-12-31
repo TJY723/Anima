@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Feather, History, Library, Pause, PencilLine, Play } from "lucide-react";
+import { ChevronDown, Feather, History, Library, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Block } from "../bits";
-import { Portrait } from "../components/Portrait";
+import { MotionControl, SceneControl, SceneryLayer, StageActor, useStage } from "../companion/chat/StageTools";
 import { Days } from "../companion/Days";
 import { Reminders } from "../companion/Reminders";
 import { StatusBoard } from "../companion/Board";
@@ -19,9 +19,7 @@ import { TimeAxis } from "../companion/TimeAxis";
 import { useHome, type HomeState } from "../companion/useHome";
 import { useApp } from "../store";
 import { presentState, visibleInsights } from "../lib/present";
-import { SoulFlame } from "./SoulFlame";
 import { flameOf, moodHue } from "../lib/aura";
-import { lookOf } from "../lib/look";
 import { fmtTime } from "../labels";
 import { arcPoints, arcSource, dispositions } from "../lib/feelings";
 import { useResponsePreview } from "./FeelingJournal";
@@ -31,6 +29,7 @@ import type { Relationship } from "./RelationshipPanel";
 import { moodLabel, profileParts } from "../lib/soulHome";
 import { FirstSteps } from "../companion/FirstSteps";
 import "../soul-flame.css";
+import "../companion/home-scene.css";
 
 // These are optional user prompts, never attributed to either participant.
 function prompts(data: Relationship) {
@@ -129,12 +128,36 @@ export function Greeting({ soul, at, children }: { soul: SoulProfile; at: HomeSt
   </>;
 }
 
+export function HomeHero({ soul, at, feelings, children }: {
+  soul: SoulProfile; at: HomeState; feelings?: Relationship["feelings"]; children?: ReactNode;
+}) {
+  const view = useStage(soul.id), doing = at.home?.today?.now?.doing;
+  return <div className="soul-now home-scene" data-motion={view.paused ? "paused" : "live"}>
+    <SceneryLayer view={view}/>
+    <StageActor soul={soul} feelings={feelings}/>
+    <div className="home-scene-tools"><SceneControl id={soul.id}/><MotionControl id={soul.id}/></div>
+    <div className="soul-now-text">
+      {doing && <p className="home-doing"><span>此刻 · 想象日常</span>{doing}</p>}
+      <Resume soul={soul} at={at}/>
+      {children}
+    </div>
+  </div>;
+}
+
+export function HomeDetails({ soul }: { soul: SoulProfile }) {
+  const { prefs } = useApp();
+  const [open, show] = useState(false);
+  return <details className="home-details" onToggle={e => show(e.currentTarget.open)}>
+    <summary>{prefs.space === "companion" ? "项目和连接状态" : "连接状态"}<ChevronDown/></summary>
+    {open && <div className="desk">{prefs.space === "companion" && <Underway/>}<StatusBoard soul={soul}/></div>}
+  </details>;
+}
+
 export function SoulHome({ data, path, journal, edit, speak, inspect, changed, busy, children }: Props) {
   const f = data.feelings;
   const live = f.enabled && !f.locked;
-  const { aura, gesture, hue, colors } = flameOf(f);
-  const [still, setStill] = useState(false);
-  const { currentSoul, prefs } = useApp();
+  const { hue, colors } = flameOf(f);
+  const { currentSoul } = useApp();
   const [experiment, setExperiment] = useState(false);
   const profile = currentSoul && path.endsWith("/" + currentSoul.id) ? currentSoul : undefined;
   const parts = profile && profileParts(profile.modules);
@@ -160,7 +183,6 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
   const showSummary = f.enabled && !!lead && !!summary && summary !== lead;
   const hasDetails = others.length > 1 || showSummary || showVoiceDetail || avoid.length > 0;
   const arc = f.enabled ? arcPoints(f) : [];
-  const tone = lookOf(profile).scene;
   const rows: { key: string; label: string; body: ReactNode; edit: () => void; action: string }[] = [
     { key: "attitude", label: "态度", action: "修改态度", edit, body: <>{attitude || "已隐藏"}{data.manual.attitude !== null && <small>手动固定</small>}</> },
     ...(impression ? [{ key: "impression", label: "印象", action: "修正印象", edit, body: impression }] : []),
@@ -171,13 +193,8 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
   ];
   return <div className="now" style={colors as CSSProperties}>
     <section className="now-stage" data-mood={live && !f.inferred ? f.mood : undefined}>
-      {!f.enabled && profile && <Resume soul={profile} at={home}/>}
-      {!f.enabled ? <div className="now-off"><h2>心情已关闭</h2><p>可以在「设置 → 使用方式」里打开。</p></div> :
-      <div className="soul-now" data-tone={tone} data-form={aura.form} data-motion={!aura.moving ? "static" : still ? "paused" : "live"}>
-        <SoulFlame aura={aura} gesture={gesture} tone={tone} still={still} kick={f.mood}/>
-        {profile?.appearance?.portrait && <Portrait id={profile.id} version={profile.appearance.portrait} name={profile.name}/>}
-        <div className="soul-now-text">
-          {profile && <Resume soul={profile} at={home}/>}
+      {profile && <HomeHero soul={profile} at={home} feelings={f.enabled ? f : undefined}>
+        {!f.enabled ? <p className="soul-kicker">心情已关闭，可在「设置 → 使用方式」里打开。</p> : <>
           <p className="soul-kicker">
             现在的心情{intensity && " · " + intensity}{live && f.inferred && " · 推测"}{f.locked && " · 已锁定"}{data.paused && " · 学习已暂停"}
           </p>
@@ -200,17 +217,13 @@ export function SoulHome({ data, path, journal, edit, speak, inspect, changed, b
               </li>;
             })}
           </ol>}
-          {profile && <Greeting soul={profile} at={home}><Button variant="ghost" onClick={() => journal()}><History/>相处记录</Button></Greeting>}
-        </div>
-        {aura.moving && <button type="button" className="soul-still" onClick={() => setStill(!still)}
-          aria-label={still ? "播放心境动效" : "暂停心境动效"} title={still ? "播放心境动效" : "暂停心境动效"}>
-          {still ? <Play/> : <Pause/>}
-        </button>}
-      </div>}
+        </>}
+      </HomeHero>}
+      {profile && <Greeting soul={profile} at={home}><Button variant="ghost" onClick={() => journal()}><History/>相处记录</Button></Greeting>}
       {profile && <FirstSteps key={profile.id} soul={profile} at={home}/>}
     </section>
-    {profile && <div className="desk">{prefs.space === "companion" && <Underway/>}<StatusBoard soul={profile}/></div>}
     {profile && f.enabled && parts?.affect && <BondCard soul={profile} journal={journal}/>}
+    {profile && <HomeDetails soul={profile}/>}
     {profile && <SharedTime soul={profile} at={home}>
       <OwnTime soul={profile} at={home}/>
       <Block tile="rose" title="相处方式" action={<button type="button" className="text-link" onClick={inspect}>依据与校准</button>}>

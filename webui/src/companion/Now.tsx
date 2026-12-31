@@ -6,12 +6,10 @@ import { profileParts } from "../lib/soulHome";
 import { PairMemory } from "../pages/RelationshipPanel";
 import { useApp } from "../store";
 import { CompanionFrame, NoCompanion } from "./CompanionFrame";
-import { Greeting, SharedTime } from "../pages/SoulHome";
+import { Greeting, HomeDetails, HomeHero, SharedTime } from "../pages/SoulHome";
 import { FirstSteps } from "./FirstSteps";
-import { Resume } from "./Resume";
 import NextProject from "./NextProject";
-import { Underway } from "./Underway";
-import { LibraryAlarm, StatusBoard } from "./Board";
+import { LibraryAlarm } from "./Board";
 import { useHome } from "./useHome";
 
 function LegacyNotice() {
@@ -34,8 +32,12 @@ function LegacyNotice() {
 
 /* An assistant that only keeps notes has no mood to show, so its page starts with what you can do. */
 function Plain({ soul }: { soul: SoulProfile }) {
-  const at = useHome(soul.id), { prefs } = useApp();
-  return <><div className="plain-greeting"><Resume soul={soul} at={at}/><Greeting soul={soul} at={at}/></div><FirstSteps soul={soul} at={at}/><div className="desk">{prefs.space === "companion" && <Underway/>}<StatusBoard soul={soul}/></div><SharedTime soul={soul} at={at}/></>;
+  const at = useHome(soul.id);
+  return <>
+    <section className="now-stage"><HomeHero soul={soul} at={at}/><Greeting soul={soul} at={at}/><FirstSteps soul={soul} at={at}/></section>
+    <HomeDetails soul={soul}/>
+    <SharedTime soul={soul} at={at}/>
+  </>;
 }
 
 export default function Now() {

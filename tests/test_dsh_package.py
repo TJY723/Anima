@@ -7,7 +7,7 @@ import tarfile
 from pathlib import Path
 
 from access_helpers import owner_client
-from anima import Anima
+from anima import Anima, __version__
 from anima.core.secrets import MemorySecretStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +40,7 @@ def test_owner_gets_a_deterministic_offline_plugin_and_no_private_files(tmp_path
         response = c.get(path)
         assert response.status_code == 200
         meta = response.json()
-        assert meta["filename"] == "dsh-anima-memory-1.4.0.tgz"
+        assert meta["filename"] == f"dsh-anima-memory-{__version__}.tgz"
         assert not meta["local_path"] and not meta["url"]
         artifact = c.get(path + "/download").raise_for_status()
         assert c.get(path + "/download").content == artifact.content
@@ -56,6 +56,7 @@ def test_owner_gets_a_deterministic_offline_plugin_and_no_private_files(tmp_path
                     expected = expected.replace(b"\r\n", b"\n")
                 assert package.extractfile(member).read() == expected
             manifest = json.load(package.extractfile("package/package.json"))
+            assert manifest["version"] == __version__
             assert "scripts" not in manifest and not manifest.get("dependencies")
             assert manifest["dsh"]["bundle"]["patch"] == "./cordis.patch.yml"
             assert manifest["dsh"]["client"]["platform"] == "web"

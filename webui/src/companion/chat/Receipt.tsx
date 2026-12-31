@@ -7,7 +7,7 @@ import type { Audience, SoulProfile } from "../../api";
 import { ErrorNote } from "../../bits";
 import { fmtTime, platformLabel } from "../../labels";
 import { modelDestinations, type RecallMode } from "../../lib/playground";
-import { among, leftOut, recalledIn, type Turn } from "../../lib/talk";
+import { among, leftOut, mended, recalledIn, retrySource, type RetrySource, type Turn, type UndoEdit } from "../../lib/talk";
 import { LEVEL } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
@@ -46,17 +46,18 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
   soul: SoulProfile; turns: Turn[]; chosen?: string; choose: (key: string) => void; close: () => void;
   audience: Audience; setAudience: (a: Audience) => void; mode: RecallMode; setMode: (m: RecallMode) => void;
   targets: ReturnType<typeof modelDestinations>; busy: boolean; withdraw: (turn: Turn) => Promise<string | undefined>;
-  again?: { key: string; go: () => void }; change: (each: (turn: Turn) => Turn) => void;
+  again?: { key: string; go: (source?: RetrySource, undo?: UndoEdit) => void }; change: (each: (turn: Turn) => Turn) => void;
 }) {
   const { setPeek } = useApp();
   const [words, setWords] = useState("");
   const [fixing, fix] = useState("");
+  const [omitting, omit] = useState<RetrySource>();
   const [asking, ask] = useState("");
   const [problem, setProblem] = useState("");
   const [taking, take] = useState(false);
   const at = Math.max(0, chosen ? turns.findIndex(t => t.key === chosen) : turns.length - 1);
   const turn = turns[at];
-  const step = (by: number) => { setProblem(""); ask(""); fix(""); choose(turns[at + by].key); };
+  const step = (by: number) => { setProblem(""); ask(""); fix(""); setWords(""); omit(undefined); choose(turns[at + by].key); };
   const r = turn?.result;
   const items = turn ? recalledIn(turn) : [];
   const missed = r ? leftOut(r) : [];
@@ -65,9 +66,7 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
   const papers = r?.knowledge.filter(k => has("knowledge").has(k.id)) ?? [];
   const call = turn?.receipt;
   const checked = checkWords(r?.evidence_check);
-  // Every answer that rested on it says so from now on. What was said stays as it was said.
-  const mended = (id: string, content: string) => change(t => t.receipt?.memories.some(m => m.id === id)
-    ? { ...t, receipt: { ...t.receipt, memories: t.receipt.memories.map(m => m.id === id ? { ...m, content, corrected: true } : m) } } : t);
+  const retry = again?.key === turn?.key ? again : undefined;
   const remarks = r?.meta.notes.filter(n => !/沉睡的记忆|私密内容|只展示记忆检查/.test(n)) ?? [];
   return <Sheet open onOpenChange={open => { if (!open) close(); }}>
     <SheetContent className="receipt w-full gap-0 overflow-y-auto p-0 sm:max-w-[460px]" onOpenAutoFocus={e => e.preventDefault()}>
@@ -95,9 +94,16 @@ export function Receipt({ soul, turns, chosen, choose, close, audience, setAudie
             {m.corrected && fixing !== m.id && <p className="mended">这条后来改过。TA 说这句话时，记的还是原来的。</p>}
             <p>{LEVEL[m.level]}<button type="button" className="text-link" aria-expanded={words === m.id} onClick={() => setWords(words === m.id ? "" : m.id)}>
               {words === m.id ? "收起原话" : "看原话"}</button>
-              {fixing !== m.id && <button type="button" className="text-link" onClick={() => fix(m.id)}>改正</button>}</p>
-            {fixing === m.id && <Fix key={m.id} soul={soul} id={m.id} close={() => fix("")} saved={now => mended(m.id, now.content)}
-              again={again?.key === turn.key ? again.go : undefined}/>}
+              {fixing !== m.id && <button type="button" className="text-link" onClick={() => { omit(undefined); fix(m.id); }}>改正</button>}
+              {!fixing && retry && audience === "dm" && retrySource(turn, m.id) &&
+                <button type="button" className="text-link" aria-expanded={omitting?.memory_id === m.id} onClick={() => omit(retrySource(turn, m.id))}>这次不用</button>}</p>
+            {retry && omitting?.answer_id === turn.answer && omitting?.memory_id === m.id && <div className="fix" ref={asked}>
+              <p>用原问题和这份依据里其余可读的记忆重答。不会带上旧对话、摘要或其他资料。这条记忆会保留。再次调用模型可能产生费用。</p>
+              <div><Button size="sm" onClick={() => retry.go(omitting)}>不用这条，重新回答</Button>
+                <Button size="sm" variant="ghost" onClick={() => omit(undefined)}>算了</Button></div>
+            </div>}
+            {fixing === m.id && <Fix key={m.id} soul={soul} id={m.id} close={() => fix("")} saved={now => change(mended(now))}
+              again={retry ? undo => retry.go(undefined, undo) : undefined}/>}
             {words === m.id && <MemoryWords id={m.id}/>}
           </li>)}</ul>}
           {!items.length && <p>{call?.gone ? "当时想起的 " + call.gone + " 件事，后来都删掉了。" : turn.saved && !r && !call ? "这一轮没有留下依据。" : "这句话没有牵出以前的事。"}</p>}

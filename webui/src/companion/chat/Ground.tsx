@@ -6,6 +6,7 @@ import { ErrorNote, useAction } from "../../bits";
 import { leftWords, placeOf, type Continued, type Correction, type ThreadDetail } from "../../lib/handoff";
 import { asYou } from "../../lib/personal";
 import type { Reminder } from "../../lib/reminders";
+import type { UndoEdit } from "../../lib/talk";
 import { stampOf } from "../../lib/time";
 import { useApp } from "../../store";
 import { KeptReminders } from "../Reminders";
@@ -44,8 +45,29 @@ function Untouched({ soul, items }: { soul: string; items?: Reminder[] }) {
   return <div className="untouched"><p>有{left.length > 1 ? "这些" : "一个"}提醒和它有关，时间没有跟着改：</p><KeptReminders soul={soul} items={left} changed={set}/></div>;
 }
 
+const previous = ({ now, before }: { now: Memory; before: Memory }): UndoEdit =>
+  ({ id: now.id, revision: now.revision, content: before.content, epistemic: before.epistemic });
+const restore = ({ id, revision, content, epistemic }: UndoEdit) =>
+  api.patch<Memory>("/memories/" + id, { revision, changes: { content, epistemic }, reason: "你撤销了修改" });
+
+/* Only the current window holds the old wording, and only until dismissal or navigation. */
+export function UndoAfterReply({ edit, saved, close }: { edit: UndoEdit; saved: (m: Memory) => void; close: () => void }) {
+  const act = useAction();
+  const { reload } = useApp();
+  const [done, finish] = useState(false);
+  return <div className="fix" role="status">
+    <p>{done ? "记忆已经改回去了，刚才的回答会保留。" : "刚才改过一条记忆。撤销只会改回记忆，聊天原话会保留。"}</p>
+    <ErrorNote error={act.error}/>
+    <div>{!done && <Button size="sm" variant="outline" disabled={act.busy} onClick={async () => {
+      const back = await act.run(() => restore(edit));
+      if (back) { finish(true); saved(back); void reload(); }
+    }}><RotateCcw/>撤销记忆修改</Button>}
+    <Button size="sm" variant="ghost" disabled={act.busy} onClick={close}>好了</Button></div>
+  </div>;
+}
+
 /* Put a memory right without leaving the answer that showed it was wrong. */
-export function Fix({ soul, id, close, saved, again }: { soul: { id: string; name: string }; id: string; close: () => void; saved: (m: Memory) => void; again?: () => void }) {
+export function Fix({ soul, id, close, saved, again }: { soul: { id: string; name: string }; id: string; close: () => void; saved: (m: Memory) => void; again?: (undo?: UndoEdit) => void }) {
   const { reload, setPeek } = useApp();
   const [was, setWas] = useState<Memory>();
   const [words, write] = useState("");
@@ -76,20 +98,17 @@ export function Fix({ soul, id, close, saved, again }: { soul: { id: string; nam
   }
   async function undo() {
     if (!done) return;
-    const { now, before } = done;
-    const back = await act.run(async () => {
-      await api.post("/memories/edits", { items: [{ id, revision: now.revision, changes: { content: before.content, epistemic: before.epistemic } }], reason: "你撤销了修改" });
-      return api.get<Memory>(path);
-    });
+    const back = await act.run(() => restore(previous(done)));
     if (!back) return;
     finish({ ...done, back: true }); saved(back); void reload();
   }
   if (done) return <div className="fix" role="status">
     <p>{done.back ? "已经改回去了。" : "改好了，下一句起就按新的来。前面说过的话不会变。"}</p>
     {!done.back && <Untouched soul={soul.id} items={done.now.affected_reminders}/>}
+    {again && <p>重答会再次调用模型，可能产生费用。</p>}
     <ErrorNote error={act.error}/>
     <div>{!done.back && <Button size="sm" variant="outline" disabled={act.busy} onClick={() => void undo()}><RotateCcw/>撤销</Button>}
-      {again && <Button size="sm" variant="ghost" disabled={act.busy} title="会再请模型回答一次" onClick={again}>让 TA 重答这句</Button>}
+      {again && <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => again(done.back ? undefined : previous(done))}>让 TA 重答这句</Button>}
       <Button size="sm" variant="ghost" onClick={close}>好了</Button></div>
   </div>;
   if (!was) return <div className="fix">{act.error ? <ErrorNote error={act.error}/> : <p className="late">正在读取…</p>}</div>;
@@ -98,7 +117,7 @@ export function Fix({ soul, id, close, saved, again }: { soul: { id: string; nam
     <dl><dt>{newer ? "别处刚改成" : "现在记着"}</dt><dd>{asYou(was.content)}</dd></dl>
     <label><span>改成</span><textarea autoFocus rows={2} maxLength={4000} value={words} onChange={e => write(e.target.value)}
       onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}/></label>
-    <p>{was.namespace_kind === "global" ? "这条写在「关于我」里，能读到它的伙伴都会跟着变。" : "只有" + soul.name + "用这条记忆。"}</p>
+    <p>{was.namespace_kind === "global" ? "这条写在「关于我」里，能读到它的伙伴都会跟着变。" : "这条写在「" + (was.namespace_title || soul.name) + "」里，能读到它的伙伴都会跟着变。"}</p>
     <ErrorNote error={act.error}/>
     <div><Button size="sm" disabled={act.busy || !words.trim() || words.trim() === was.content.trim()}>{newer ? "还是按我写的存" : "保存"}</Button>
       <Button type="button" size="sm" variant="ghost" onClick={close}>算了</Button></div>

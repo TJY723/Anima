@@ -1,4 +1,4 @@
-import type { SimulateResult } from "../api";
+import type { Memory, SimulateResult } from "../api";
 import type { Level } from "./time";
 import type { Shot } from "./pictures";
 import type { Sent } from "./stickers";
@@ -9,7 +9,9 @@ import type { Continued, Correction } from "./handoff";
 /* ``corrected``: the memory was changed after this answer, or a change to it is waiting. */
 export type Recalled = { id: string; content: string; level: Level; corrected?: boolean };
 export type Receipt = { provider: string; model: string; tokens_in: number | null; tokens_out: number | null;
-  duration_ms: number | null; memories: Recalled[]; gone: number; asked?: string | null };
+  duration_ms: number | null; memories: Recalled[]; gone: number; asked?: string | null; can_retry_without?: boolean };
+export type UndoEdit = Pick<Memory, "id" | "revision" | "content" | "epistemic">;
+export type RetrySource = { answer_id: string; memory_id: string };
 export type SavedLine = { id: string; role: "user" | "assistant"; content: string; occurred_at: string;
   turn: string | null; receipt: Receipt | null; pictures?: Shot[]; sticker?: Sent | null; reminders?: Reminder[]; continuity?: Continued };
 /* A picture picked in this window that has not been put into the vault yet. */
@@ -66,6 +68,7 @@ export function mergeTurns(fresh: Turn[], here: Turn[]): Turn[] {
     const old = known.get(t.key);
     known.delete(t.key);
     if (old?.state === "waiting") return old;
+    if (old?.answer && old.answer !== t.answer) return t;
     return old ? { ...t, result: old.result, mood: old.mood, was: old.was, drawing: old.drawing, correction: old.correction, receipt: t.receipt ?? old.receipt } : t;
   });
   const start = fresh[0]?.at;
@@ -102,6 +105,15 @@ export function pauseBefore(turn: { at: string }, before: { at: string } | undef
 
 /* Asked about something TA does not know. What came along by chance is not what was remembered. */
 export const unknownIn = (turn: Pick<Turn, "result" | "receipt">) => (turn.result ? turn.result.asked : turn.receipt?.asked) === "none";
+
+/* Older servers ignore unknown request fields. Offer the action only on a bound, capable receipt. */
+export function retrySource(turn: Turn, id: string): RetrySource | undefined {
+  if (!turn.saved || !turn.answer || turn.shots?.length || turn.state !== "done" || !turn.receipt?.can_retry_without) return;
+  if (turn.receipt.memories.some(m => m.id === id)) return { answer_id: turn.answer, memory_id: id };
+}
+
+export const mended = (now: Memory) => (t: Turn): Turn => t.receipt?.memories.some(m => m.id === now.id)
+  ? { ...t, receipt: { ...t.receipt, memories: t.receipt.memories.map(m => m.id === now.id ? { ...m, content: now.content, corrected: true } : m) } } : t;
 
 /* Only what stood in the text the model received, or would have received. */
 export function recalledIn(turn: Pick<Turn, "result" | "receipt">): Recalled[] {

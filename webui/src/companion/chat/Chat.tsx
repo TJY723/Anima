@@ -8,12 +8,12 @@ import { api, ApiError, type Audience, type ModelsConfig, type SimulateResult, t
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, groundWords, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, savedLines, turnsOf, unknownIn, type Held, type SavedPage, type Turn } from "../../lib/talk";
+import { among, greetingAt, groundWords, mended, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, savedLines, turnsOf, unknownIn, type Held, type RetrySource, type SavedPage, type Turn, type UndoEdit } from "../../lib/talk";
 import { zone } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
 import { placeOf } from "../../lib/handoff";
-import { Reconsider } from "./Ground";
+import { Reconsider, UndoAfterReply } from "./Ground";
 import { moodNow, Presence, useFeelings } from "./Presence";
 import { PLACES, Receipt } from "./Receipt";
 import { joined } from "../../lib/speech";
@@ -64,6 +64,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const [problem, setProblem] = useState("");
   const [glance, setGlance] = useState(false);
   const [receipt, open] = useState<string | true>();
+  const [undo, offerUndo] = useState<{ key: string; audience: Audience; edit: UndoEdit }>();
   const { feelings, ask } = useFeelings(soul);
   const speech = useSpeech(soul);
   const [recording, record] = useState(false);
@@ -294,15 +295,22 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   })).then(list => list.filter((h): h is Held => !!h));
 
   /* Another answer to the newest words. The old one stays until a new one is there. */
-  async function retell(turn: Turn) {
+  async function retell(turn: Turn, source?: RetrySource) {
     if (busy || !turn.said) return;
     setProblem(""); hush(); follow.current = true; fresh.current.add(turn.key);
     const run = begin(turn.key, turn);
     edit(turn.key, { state: "waiting", reply: undefined, drawn: undefined, drawing: undefined, sticker: undefined, continuity: undefined });
     try {
+      const current = await api.get<ModelsConfig>("/models/config");
+      if (run.dropped) return;
+      if (JSON.stringify(modelDestinations(current.roles, mode)) !== JSON.stringify(targets)) {
+        setConfig(current);
+        throw new Error("模型设置刚刚变过，请确认由谁回复，再试一次。");
+      }
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: turn.said, audience, mode, use_llm: true, commit_turn: turn.saved, again: true, turn: turn.key, tz: zone(),
-        history: pastOf(turns.filter(t => t.key !== turn.key), turn.saved), scene: turn.saved || !alone ? "" : scene,
+        history: source ? [] : pastOf(turns.filter(t => t.key !== turn.key), turn.saved), scene: turn.saved || !alone ? "" : scene,
+        ...(source && { retry_without: source }),
       }, piece => { if (run.dropped) return; if (!run.text) edit(turn.key, { speaking: true }); add(run, piece); }, run.halt.signal);
       if (run.dropped) return;
       if (r.generated_by !== "llm") throw new Error(problemOf(r));
@@ -413,6 +421,9 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             <button type="button" className="text-link" disabled={busy} onClick={() => drop(t)}>不说这句了</button>
           </div>}
           {t.correction && t.state === "done" && <Reconsider key={t.correction.candidate_id} soul={soul} change={t.correction} settled={() => edit(t.key, { correction: undefined })}/>}
+          {undo?.key === t.key && undo.audience === audience && t.state === "done" &&
+            <UndoAfterReply key={undo.edit.id + ":" + undo.edit.revision} edit={undo.edit} close={() => offerUndo(undefined)}
+              saved={now => change(r => ({ turns: r.turns.map(mended(now)) }))}/>}
           {(items.length > 0 || t.continuity || missing || t.mood || t.reply && t !== last && speech.can) && <footer>
             {t.reply && t !== last && <Listen speech={speech} label={false} line={{ key: t.key, text: t.reply, event: t.answer }} tell={setProblem}/>}
             {t.continuity && t.state === "done" && <button type="button" onClick={() => open(t.key)}>接着{t.continuity.source === "qq" ? " QQ " : placeOf(t.continuity.source)}的话题</button>}
@@ -494,7 +505,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     {keeping && <Remember soul={soul} close={() => keep(false)} saved={() => {}}/>}
     {receipt && <Receipt soul={soul} turns={unread} chosen={receipt === true ? undefined : receipt} choose={open} close={() => open(undefined)}
       audience={audience} setAudience={a => { setAudience(a); open(true); }} mode={mode} setMode={setMode} targets={look ? [] : targets} busy={busy} withdraw={withdraw}
-      again={last?.said && last.state === "done" && last.reply && voice && !look && !busy ? { key: last.key, go: () => { open(undefined); void retell(last); } } : undefined}
+      again={last?.said && last.state === "done" && last.reply && voice && !look && !busy ? { key: last.key, go: (source, edit) => {
+        if (edit) offerUndo({ key: last.key, audience, edit });
+        open(undefined); void retell(last, source);
+      } } : undefined}
       change={next => change(r => ({ turns: r.turns.map(next) }))}/>}
   </div>;
 }

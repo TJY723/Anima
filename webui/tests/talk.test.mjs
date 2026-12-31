@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { among, leftOut, mergeTurns, moodRead, newKey, pastOf, pauseBefore, problemOf, groundWords, recalledIn, savedLines, turnsOf, unknownIn } from "../src/lib/talk.ts";
+import { among, leftOut, mended, mergeTurns, moodRead, newKey, pastOf, pauseBefore, problemOf, groundWords, recalledIn, retrySource, savedLines, turnsOf, unknownIn } from "../src/lib/talk.ts";
 
 const line = (id, role, content, minute, turn = null, receipt = null) =>
   ({ id, role, content, occurred_at: new Date(2026, 11, 23, 20, minute).toISOString(), turn, receipt });
@@ -44,6 +44,29 @@ test("重新读取时，只有这个窗口知道的内容不会丢", () => {
   assert.deepEqual(merged.map(t => t.said), ["更早的一页", "甲", "悄悄话", "丙"]);
   assert.equal(merged[1].result.reply, "乙");
   assert.equal(merged[3].state, "waiting");
+});
+
+test("另一个窗口重答后，旧的依据和核对结果不会贴到新回答上", () => {
+  const fresh = turnsOf([line("q", "user", "甲", 1, "aaaaaaaa"), line("new", "assistant", "乙", 2, "aaaaaaaa")]);
+  const old = { ...fresh[0], answer: "old", result: { reply: "旧回答" }, receipt: { memories: [{ id: "旧依据" }] } };
+  const [merged] = mergeTurns(fresh, [old]);
+  assert.equal(merged.answer, "new");
+  assert.equal(merged.result, undefined);
+  assert.equal(merged.receipt, null);
+});
+
+test("只有新版服务确认过的文字回执支持临时排除，改正和撤销不改写原回答", () => {
+  const receipt = { memories: [{ id: "m", content: "周三" }], can_retry_without: true };
+  const turn = { saved: true, state: "done", answer: "a", receipt, reply: "周三见" };
+  assert.deepEqual(retrySource(turn, "m"), { answer_id: "a", memory_id: "m" });
+  assert.equal(retrySource(turn, "other"), undefined);
+  for (const change of [{ saved: false }, { state: "waiting" }, { answer: undefined }, { shots: [{}] },
+    { receipt: { memories: receipt.memories } }]) assert.equal(retrySource({ ...turn, ...change }, "m"), undefined);
+  const edited = mended({ id: "m", content: "周五" })(turn);
+  assert.equal(recalledIn(edited)[0].content, "周五");
+  assert.equal(recalledIn(mended({ id: "m", content: "周三" })(edited))[0].content, "周三");
+  assert.equal(edited.reply, turn.reply);
+  assert.equal(receipt.memories[0].content, "周三");
 });
 
 test("隔了一阵才重新写时间", () => {

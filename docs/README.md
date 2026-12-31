@@ -1,5 +1,7 @@
 # 文档索引
 
+**2.0 开发分支** · [独立试用与验收](development/anima20.md) · [私聊接续](development/anima20-continuity.md) · [成长](development/anima20-growth.md) · [日常](development/anima20-life.md) · [照片](development/anima20-photos.md) · [本机形象](development/anima20-live2d.md) · [语音](development/anima20-call.md) · [升级与回退](development/anima20-upgrade.md)
+
 **1.1.0** · [第一次使用](product/quick-start.md) · [部署到服务器](product/server.md) · [连接 DSH](adapters/dsh.md) · [连接 AstrBot](adapters/astrbot.md) · [人物与项目](product/people-and-projects.md) · [当前架构](architecture/current.md) · [隐私与授权](security/principles.md) · [构建安装包](../scripts/windows/README.md) · [整合验收包](../scripts/release/README.md) · [1.1.0 验收记录](development/verification/1.1.0.md) · [RC2 记录](development/verification/1.0-rc2.md)
 
 | 目录 | 内容 | 当前文件 |

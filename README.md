@@ -132,6 +132,8 @@
 
 ## 从源码运行
 
+正在查看 `2.0` 开发分支？请先读[独立试用、各场景验收与回退](docs/development/anima20.md)。本分支保留 1.5.1 的版本号，试用数据请与日常记忆分开。
+
 需要 Python 3.11 或以上、[uv](https://docs.astral.sh/uv/) 和 [Node.js](https://nodejs.org/) 24。下面的命令使用单独的数据目录，不会碰到日常的记忆。
 
 ```sh

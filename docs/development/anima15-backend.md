@@ -1,6 +1,6 @@
 # Anima 1.5 首批后端对接说明
 
-适用于 C0、C1、C2。基线为 `18fcfd8`，开发分支为 `feat/anima-1.5-backend`。包版本仍为 `1.4.0`，请通过服务端返回的能力字段判断功能。本文供 WebUI 对接，未修改前端、真实 QQ 配置或日常数据库。
+适用于 C0、C1、C2。基线为 `18fcfd8`，首批后端分支为 `feat/anima-1.5-backend`。1.5.0 已整合网页与项目交接，仍应通过服务端返回的能力字段判断功能。本文描述接口及集成注意事项。
 
 [虚构请求与响应](../../tests/fixtures/anima15/continuity.json) · [旧插件配对与流式用例](../../tests/test_anima15_contract.py) · [验收记录](verification/1.5-backend.md)
 
@@ -103,6 +103,22 @@
 
 ## 纠正和撤销
 
+**只略过一条来源**。仅对带 `receipt.can_retry_without: true` 的最新已保存文字私聊开放。向 `POST /api/souls/{sid}/simulate` 或 `/simulate/stream` 发送同一轮的原问题及下列字段。示例中的三个 ID 需取自同一回执及对应的已保存回答。
+
+```json
+{
+  "message": "聊聊摄影展",
+  "audience": "dm",
+  "turn": "demo-web-0003",
+  "use_llm": true,
+  "commit_turn": true,
+  "again": true,
+  "retry_without": { "answer_id": "evt_example", "memory_id": "mem_example" }
+}
+```
+
+该次重答只从原回执中其余仍有权限的记忆取材。空集合保持为空。原问题、伙伴设定与表达习惯仍生效。不会追加旧回答、历史对话、个人摘要、知识库或跨端线索。独立记录中可能存在相同事实。成功后绑定新的依据，失败保留原回答。无效场景返回 422，旧回答、无关来源或授权变化在普通接口返回 409。流式接口开始后，业务错误以错误帧返回。遇到冲突须重新读取，客户端不应自动再调模型。旧服务可能忽略未知字段，因此不得在缺少能力标志时显示该操作。
+
 **直接编辑记忆**。用 `GET /api/memories/{mid}` 读当前版本，`PATCH /api/memories/{mid}` 发送 `memory_edit`。成功后采用响应中的新 `revision`。原句不变，回执标记依据已更正。撤销是新一次编辑，按 `undo_edit` 格式把改前值与**最新版本**提交到 `POST /api/memories/edits`。遇到 409 要保留用户输入，加载最新值供核对。批量更新有冲突时不能部分写入。
 
 **对话中改口**。仅在同一已保存私聊内，15 分钟内直接回复上一轮、能定位到一项本人计划时才提议更正。支持「改到周五」「不是星期三，是周五」和「我没说过要去」等明确短句。两个计划、旧星期不一致、转述、试说和停止均不自动确认。当前支持星期表达，不覆盖所有日历格式。
@@ -116,4 +132,4 @@
 
 - 这条分支基于 `18fcfd8`，没有合并主工作区的在途修改。合并时优先核对 `instance.py`、`talk.py`、服务路由与前端回执类型，保留双方各自的变更。本批沿用现有 `settings`、`memory_candidates`、`change_sets` 和事件引用，未新增 SQL 迁移号。
 - 续聊目标以 `continuity.handoff.<sid>` 记录授权关系的内部 ID、模式与修订号。不会存入令牌明文。暗号扩展字段以带版本的 `interaction.signs.<sid>` 保存，兼容旧版严格读取。跨进程不共享临时状态。恢复备份后重新配对并显式开启。
-- 客户端可用 [自动化样例](../../tests/test_anima15_contract.py) 核对真实响应，补齐授权方向、断线后逐句查看、正文与临时引用的区别、冲突保留草稿、关停和失效展示。浏览器、真实 QQ、真实模型与可用性测试仍需另做联调。
+- 整合版本另有 `0044_task_via.sql` 给项目任务记录来源，与续聊授权分开。用 `scripts/verify_continuity_upgrade.py` 可在临时库重放升级和回退。浏览器联调见[复验步骤](../../scripts/release/README.md#continuity)。真实 QQ、真实模型与人工可用性测试仍需另做联调。

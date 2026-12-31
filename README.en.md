@@ -17,11 +17,17 @@ Switch AI halfway through a project, and the next one picks up where the last on
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="A companion's home page: the current mood and soul flame, something it wants to say, how far the current project has come, how close the two of you are, and how it sees you">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/1.5/resume-dark.png">
+  <img src="docs/design/1.5/resume.png" alt="The companion's home shows a photography topic from QQ, the current mood and progress on a video project">
 </picture>
 
 <div align="center"><sub>The companions and stories in the pictures are invented. A new library starts empty.</sub></div>
+
+## Pick up a conversation
+
+Ask for three ideas in a private QQ chat. Come back to the web app, choose the third one and [see the exact option used](docs/design/1.5/handoff.png). This requires an explicit opt-in for your own paired account. The temporary options expire within two hours and disappear when you clear them, disable the feature or restart the service. [Setup and permissions](docs/adapters/astrbot.md#handoff)
+
+Open the sources under a reply to [correct a date](docs/design/1.5/edit.png) or leave a memory out of one new answer. Asking for a new answer calls the model again.
 
 ## Switch AI, keep going
 
@@ -37,7 +43,7 @@ Create a project and a task under **项目** (Projects), choose **可以更新**
 
 ## An early version
 
-1.4.0 is still a public beta. The main features work, but expect rough edges. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without real conversations or keys.
+1.5.0 is a public beta. [Back up your library](docs/product/quick-start.md#upgrade) before upgrading. The new conversation handoff was tested with simulated QQ traffic and a local model stub. Live QQ responses still need verification. Please [tell us](https://github.com/TJY723/Anima/issues/new/choose) when something goes wrong, without sharing real conversations or keys.
 
 Not yet tested enough: the individual model services, longer handovers on larger projects (so far one real run, a small web page from Codex to Claude Code), cloud voices, the microphone, QQ groups, delivery of proactive messages and reminders to QQ and WeChat, voice messages and stickers on QQ, connecting DeepSeek Harness on a real phone, and running for many days. The interface and most of the documentation are in Chinese.
 
@@ -54,7 +60,7 @@ Not yet tested enough: the individual model services, longer handovers on larger
 
 <table>
 <tr>
-<td width="50%"><img src="docs/design/chat.png" alt="A chat. Each reply names the memory it recalled, and says so when there is none"></td>
+<td width="50%"><img src="docs/design/1.5/talk.png" alt="A reply based on the third option from a private QQ conversation"></td>
 <td width="50%"><img src="docs/design/days.png" alt="Shared time, with things to keep, reminders and dates beside it"></td>
 </tr>
 <tr>

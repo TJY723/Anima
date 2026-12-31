@@ -19,11 +19,17 @@
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/personal-home-dark.png">
-  <img src="docs/design/personal-home.png" alt="伙伴的首页：此刻的心情和灵魂之火，想先开口的一句话，手上的项目做到了哪里，你们走到了哪个阶段，TA 怎么看你">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/1.5/resume-dark.png">
+  <img src="docs/design/1.5/resume.png" alt="伙伴首页显示待继续的摄影展构图、目前心情和雨夜剪辑项目的进度">
 </picture>
 
 <div align="center"><sub>截图里的伙伴和故事都是虚构的。你安装后从空白开始。</sub></div>
+
+## 在 QQ 选好，回到网页接着聊
+
+让伙伴列出三个摄影展构图，回到网页说「接着 QQ 的摄影展构图，选第三个」。点回答下的「接着 QQ 的话题」，就能看到带过来的选项。只支持已配对的本人 QQ 私聊，默认关闭。线索在运行中的 Anima 里最多保留两小时，清掉、关闭或重启后失效。[如何授权和清除](docs/adapters/astrbot.md#handoff)
+
+记错了日期，点回答下的「依据」就能改正，也可以只在这次重答时略过一条。重答会再次调用模型。[看一次改正](docs/design/1.5/edit.png)
 
 ## 换个 AI，接着做
 
@@ -39,7 +45,7 @@
 
 ## 这是一个初级版本
 
-1.4.0 仍是公开测试版。主要功能已经能用，但还年轻，一定会有不顺手和出错的地方。遇到了请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
+1.5.0 是公开测试版。升级前请先[备份](docs/product/quick-start.md#upgrade)。本次续聊用模拟 QQ 和本地模拟模型验证，真实 QQ 端的最终回复仍待实测。遇到问题请[告诉我们](https://github.com/TJY723/Anima/issues/new/choose)，附上「系统设置 → 帮助」里的问题信息就行，不要发真实聊天和密钥。
 
 目前还没充分测过的有：各家真实模型服务、较大项目的多次接力（目前只用一个小网页，真实跑通过一次 Codex 到 Claude Code）、云端声音、麦克风、QQ 群聊，主动消息和提醒在 QQ、微信里的送达，QQ 里的语音和表情包，用真手机连 DeepSeek Harness，以及连续多天运行。
 
@@ -63,7 +69,7 @@
 
 <table>
 <tr>
-<td width="50%"><img src="docs/design/chat.png" alt="和伙伴对话。想起的事写在回答下面，没有的事直说没有印象"></td>
+<td width="50%"><img src="docs/design/1.5/talk.png" alt="接着 QQ 的话题选第三项，查看本次依据"></td>
 <td width="50%"><img src="docs/design/days.png" alt="一起经历的时光，旁边是铭刻的事、提醒、日期与约定"></td>
 </tr>
 <tr>

@@ -23,6 +23,7 @@ import { KeptReminders } from "../Reminders";
 import { SentSticker } from "../Stickers";
 import { hush, useSpeech } from "../voice";
 import { canRecord, MicButton, MicHint, Recording } from "./Mic";
+import { Call } from "./Call";
 import { pictureForChat } from "../../lib/avatar";
 import { imagesIn, MOST, ownWords, type Drawn, type Shot } from "../../lib/pictures";
 import { CHANGED } from "../../lib/reminders";
@@ -72,6 +73,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const { feelings, ask } = useFeelings(soul);
   const speech = useSpeech(soul);
   const [recording, record] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const onCall = useRef(false);
+  const voiceTurn = useRef<string | undefined>(undefined);
+  const setCall = (active: boolean) => { onCall.current = active; setCalling(active); };
   const [keeping, keep] = useState(false);
   const art = useDrawing(soul);
   const [blind, setBlind] = useState(false);
@@ -99,8 +104,10 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   /* Whoever leaves the page does not hear the rest of it. */
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; hush(); }; }, []);
-  const aloud = (key: string, text: string | null | undefined, event?: string | null) => {
-    if (here.current && text && speech.can && speech.page?.auto) void speech.say({ key, text, event: event ?? "" }).then(p => { if (p && here.current) setProblem(p); });
+  const aloud = (key: string, text: string | null | undefined, event?: string | null, byCall = false) => {
+    if (here.current && text && speech.can && (byCall ? onCall.current : speech.page?.auto)) {
+      void speech.say({ key, text, event: event ?? "" }).then(p => { if (p && here.current) setProblem(p); });
+    }
   };
   useEffect(() => {
     let active = true;
@@ -111,7 +118,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const scroller = () => box.current?.closest("main");
   const follow = useRef(true);
   const { missed, paging, refresh, older } = useConversation({
-    id: soul.id, alone, now, change, follow, idle: !busy && !recording && !turns.some(t => t.drawing === "busy"),
+    id: soul.id, alone, now, change, follow, idle: !busy && !recording && !calling && !turns.some(t => t.drawing === "busy"),
   });
   const fresh = useRef(new Set<string>());
   const [first, last] = [turns[0]?.key, turns.at(-1)];
@@ -183,17 +190,20 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     return true;
   }
 
-  async function send(words: string, again?: Turn) {
-    const said = words.trim(), picked = again ? again.held : tray;
+  async function send(words: string, again?: Turn, byCall = false) {
+    if (byCall && (!onCall.current || !here.current || document.hidden || look || !alone || scene)) return;
+    const said = words.trim(), picked = again ? again.held : byCall ? [] : tray;
     if (!said && !picked?.length && !again?.unseen?.length || !config || now().turns.some(t => t.state === "waiting")) return;
     const turn: Turn = again ? { ...again, state: "waiting", problem: undefined }
       : { key: newKey(), at: new Date().toISOString(), said, state: "waiting", saved: saving,
-        ...(tray.length > 0 && { held: tray, shots: tray.map(h => ({ id: h.key, alt: "" })) }) };
+        ...(picked?.length && { held: picked, shots: picked.map(h => ({ id: h.key, alt: "" })) }) };
+    if (byCall) voiceTurn.current = turn.key;
     fresh.current.add(turn.key); hush();
     const run = begin(turn.key);
-    const history = pastOf(turns.filter(t => t.key !== turn.key), turn.saved);
+    const history = pastOf(now().turns.filter(t => t.key !== turn.key), turn.saved);
     follow.current = true;
-    change(r => ({ note: "", ...(again ? { turns: r.turns.map(t => t.key === turn.key ? turn : t) } : { turns: [...r.turns, turn], draft: "", tray: [] }) }));
+    change(r => ({ note: "", ...(again ? { turns: r.turns.map(t => t.key === turn.key ? turn : t) }
+      : { turns: [...r.turns, turn], ...(!byCall && { draft: "", tray: [] }) }) }));
     const put = (next: Partial<Turn>) => { if (!run.dropped) edit(turn.key, next); };
     try {
       if (!look) {
@@ -203,7 +213,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
         if (JSON.stringify(next) !== JSON.stringify(targets)) {
           setConfig(fresh);
           if (run.dropped) return;
-          if (again) put({ state: "failed", problem: "模型设置刚刚变过，请看一眼下面由谁回复，再试一次" });
+          if (again || byCall) put({ state: "failed", problem: "模型设置刚刚变过，请看一眼下面由谁回复，再试一次" });
           else change(r => ({ turns: r.turns.filter(t => t.key !== turn.key), draft: r.draft || said, tray: r.tray.length ? r.tray : picked ?? [],
             note: next[0] ? "回复的模型换成了" + among(next[0].name) + "（" + next[0].model + "）。再发一次，就由新的模型回复。" : "对话模型刚刚被移除了，这句话还没有发出去。" }));
           return;
@@ -222,7 +232,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       const r = await api.live<SimulateResult>(url + "/simulate/stream", {
         message: said, audience, mode, use_llm: !look, commit_turn: turn.saved, history, turn: turn.key, tz: zone(), scene: alone ? scene : "",
         pictures: unseen, eyes: art.page?.eyes?.key ?? "",
-      }, piece => { if (!run.text) put({ speaking: true }); add(run, piece); }, run.halt.signal);
+      }, piece => { if (run.dropped) return; if (!run.text) put({ speaking: true }); add(run, piece); }, run.halt.signal);
       if (run.dropped) return;
       if (r.generated_by === "local") {
         change(s => ({ turns: s.turns.filter(t => t.key !== turn.key), note: r.reply }));
@@ -235,9 +245,11 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       // Whoever watches the clock should know about it, also when words took some away or moved them.
       if (turn.saved && alone) dispatchEvent(new Event(CHANGED));
       if (r.generated_by !== "llm") { put({ ...kept, state: "failed", problem: problemOf(r) }); return; }
-      aloud(turn.key, r.reply, r.saved?.answer);
-      put({ speaking: true });
-      await finish(run, r.reply);
+      aloud(turn.key, r.reply, r.saved?.answer, byCall);
+      if (!byCall) {
+        put({ speaking: true });
+        await finish(run, r.reply);
+      }
       if (run.dropped) return;
       put({ ...kept, state: "done", speaking: undefined, reply: r.reply, was });
       if (r.draw) void paint(turn.key);
@@ -346,7 +358,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     } catch (e) { setProblem((e as Error).message); }
   }
   function stop() {
-    const turn = turns.find(t => t.state === "waiting");
+    const turn = now().turns.find(t => t.state === "waiting");
     if (!turn) return;
     const run = tellingOf(turn.key), old = run?.old;
     // The other answer already took the place of the old one. All that is left to stop is the wait for its letters.
@@ -362,8 +374,13 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     }
     if (turn.saved) over.catch(() => setProblem("停下了，但没能确认这句话有没有记下。可以刷新后看一眼。"));
     else over.catch(() => undefined);
-    edit(turn.key, null); fill(draft || ownWords(turn.said, turn.shots));
+    edit(turn.key, null);
+    if (voiceTurn.current !== turn.key) fill(now().draft || ownWords(turn.said, turn.shots));
     if (turn.shots?.length) void takeBack(turn).then(back => change(r => r.tray.length ? {} : { tray: back }));
+  }
+  function interrupt() {
+    hush();
+    if (now().turns.some(t => t.state === "waiting" && t.key === voiceTurn.current)) stop();
   }
   const copy = (words: string) => void navigator.clipboard.writeText(words).then(() => toast("已复制"), () => toast("没能复制，请手动选中"));
 
@@ -391,7 +408,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
   const unread = turns.filter(t => t.state !== "waiting");
   return <div className="chat" ref={box} data-immersive={immersive || undefined}>
     {slot && createPortal(<StageTools id={soul.id} privateChat={alone} immersive={immersive} toggle={toggleStage}
-      disabled={busy || paging || recording} evidence={() => open(true)} refresh={refresh}/>, slot)}
+      disabled={busy || paging || recording || calling} evidence={() => open(true)} refresh={refresh}/>, slot)}
     {immersive && <StageFigure soul={soul} feelings={feelings}/>}
     {!alone && <div className="chat-place" role="status">
       <p>正在看 TA 在{PLACES[audience].label}会怎么说。只用{audience === "group" ? "可以分享" : "公开"}的回忆，说过的话不保存。</p>
@@ -480,7 +497,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || touch() && !(e.ctrlKey || e.metaKey)) return;
             e.preventDefault(); e.currentTarget.form?.requestSubmit();
           }}/>
-        {speech.page?.ear && canRecord() && <MicButton disabled={busy || !config} start={() => record(true)}/>}
+        {speech.page?.ear && canRecord() && <MicButton disabled={busy || !config || calling} start={() => record(true)}/>}
         {speech.page && !speech.page.ear && !!config && canRecord() && <MicHint/>}
         {busy ? <Button key="stop" type="button" size="icon" variant="outline" aria-label="停下，先不说了" title="停下，先不说了" onClick={stop}><Square/></Button>
           : <Button key="send" type="submit" size="icon" disabled={busy || !draft.trim() && !(tray.length && !look) || !config} aria-label={look ? "看看 TA 会想起什么" : "发送"} title={look ? "看看 TA 会想起什么" : "发送"}><ArrowUp/></Button>}
@@ -498,6 +515,9 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
             <DropdownMenuItem onSelect={() => window.setTimeout(() => set(scene))}><span>{scene ? "换一个场景" : "想象一个场景"}<small>一起演一段，TA 知道是假的，说的话都不会记下来。</small></span></DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}
+        {alone && <Call key={JSON.stringify(targets)} soul={soul} speech={speech} enabled={!!voice && !look && !scene && setting === undefined}
+          saving={saving} model={voice ? voice.name + " · " + voice.model : ""} busy={busy} recording={recording}
+          active={calling} setActive={setCall} interrupt={interrupt} send={text => void send(text, undefined, true)} report={setProblem}/>}
         {voice && <DropdownMenu>
           <DropdownMenuTrigger asChild><button type="button" title={voice.name + " / " + voice.model + "，" + voice.url}>{glance ? "没有请模型回复" : "由" + among(voice.name) + "回复"}<ChevronDown/></button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="chat-menu">

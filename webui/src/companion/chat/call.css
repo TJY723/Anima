@@ -1,0 +1,23 @@
+.chat-terms:has(.call-tools) { align-items: center; column-gap: 8px; }
+.call-tools { display: flex; align-items: center; }
+.call-tools .call-start, .call-tools .call-end { min-width: 40px; min-height: 36px; gap: 6px; justify-content: center; border-radius: 20px; padding: 0 10px; }
+.call-tools .call-start { color: var(--muted-foreground); }
+.call-tools .call-start:hover { background: var(--wash); }
+.call-tools .call-start:disabled { opacity: .45; }
+.call-tools :is(.call-start, .call-end, [role=status]) svg { color: currentColor; width: 16px; height: 16px; }
+.call-tools[data-live] { order: -1; flex: 1 0 100%; min-width: 0; justify-content: space-between; padding: 2px 3px 2px 12px; background: var(--wash); border-radius: 24px; }
+.call-tools [role=status] { color: var(--muted-foreground); gap: 7px; }
+.call-tools[data-phase=speaking] [role=status] { color: var(--primary); }
+.call-tools .call-end { flex: none; color: var(--destructive); background: var(--card); }
+.call-tools .call-end:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.call-confirm { max-height: calc(100dvh - 24px); overflow-y: auto; overflow-wrap: anywhere; }
+.call-confirm [data-slot=dialog-header] { text-align: left; }
+.call-confirm [data-slot=dialog-title] { padding-right: 20px; }
+.call-terms { display: grid; gap: 10px; font-size: 14px; line-height: 1.7; }
+.call-terms b { font-weight: 550; }
+@media (max-width: 600px) {
+  .call-tools .call-start, .call-tools .call-end { min-height: 44px; min-width: 44px; }
+  .call-tools .call-start span { display: none; }
+  .call-tools .call-start svg { width: 18px; height: 18px; }
+  .call-confirm { padding: 18px; gap: 12px; }
+}

@@ -9,16 +9,50 @@ import { hush } from "../voice";
 
 const RATE = 16000;
 /* Browsers only lend the microphone to this computer itself or to an encrypted page. */
-export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && "MediaRecorder" in window;
+export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && "MediaRecorder" in window &&
+  "AudioContext" in window && "OfflineAudioContext" in window;
+
+export const openMic = () => navigator.mediaDevices.getUserMedia({
+  audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+});
+export function micProblem(error: unknown) {
+  switch ((error as Error).name) {
+    case "NotAllowedError": case "SecurityError": return "浏览器没有允许使用麦克风，可以在地址栏旁边的权限里打开";
+    case "NotFoundError": return "没有找到麦克风";
+    case "NotReadableError": return "麦克风可能正在被其他应用占用，请检查后再试";
+    default: return "麦克风没有打开，请检查录音设备和浏览器权限";
+  }
+}
+
+export function onMicExit(stop: () => void, signal: AbortSignal) {
+  for (const event of ["pagehide", "hashchange", "anima-lock"]) window.addEventListener(event, stop, { signal });
+  document.addEventListener("freeze", stop, { signal });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); }, { signal });
+}
+
+export async function transcribe(ear: Ear, samples: Float32Array, signal: AbortSignal, rate = RATE) {
+  if (rate !== RATE) {
+    const sound = new AudioBuffer({ numberOfChannels: 1, length: samples.length, sampleRate: rate });
+    sound.getChannelData(0).set(samples);
+    samples = await resample(sound);
+  }
+  if (signal.aborted || silent(samples)) return "";
+  const { text } = await api.sendBytes<{ text: string }>("/speech/hear?target=" + encodeURIComponent(ear.key),
+    new Blob([toWav(samples, RATE)], { type: "audio/wav" }), signal);
+  return text.trim();
+}
+
+async function resample(sound: AudioBuffer) {
+  const flat = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * RATE)), RATE);
+  const source = flat.createBufferSource();
+  source.buffer = sound; source.connect(flat.destination); source.start();
+  return (await flat.startRendering()).getChannelData(0);
+}
 
 async function flatten(recording: Blob): Promise<Float32Array> {
   const room = new AudioContext();
   try {
-    const sound = await room.decodeAudioData(await recording.arrayBuffer());
-    const flat = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * RATE)), RATE);
-    const source = flat.createBufferSource();
-    source.buffer = sound; source.connect(flat.destination); source.start();
-    return (await flat.startRendering()).getChannelData(0);
+    return await resample(await room.decodeAudioData(await recording.arrayBuffer()));
   } finally { void room.close(); }
 }
 
@@ -43,32 +77,36 @@ export function Recording({ ear, heard, close }: { ear: Ear; heard: (words: stri
   say.current = { heard, close };
   useEffect(() => {
     let gone = false, tick = 0, stream: MediaStream | undefined, room: AudioContext | undefined, frame = 0;
+    const session = new AbortController(), { signal } = session;
     const quiet = () => { clearInterval(tick); cancelAnimationFrame(frame); stream?.getTracks().forEach(t => t.stop()); void room?.close(); room = undefined; };
-    const end = (problem?: string) => { if (!gone) say.current.close(problem); };
+    const dispose = () => { gone = true; session.abort(); quiet(); };
+    const end = (problem?: string) => { if (!gone) { dispose(); say.current.close(problem); } };
     hush();
     finish.current = () => end();
+    onMicExit(() => end(), signal);
+    if (document.hidden) { end(); return; }
     void (async () => {
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-      catch (e) { return end((e as Error).name === "NotFoundError" ? "没有找到麦克风" : "浏览器没有允许使用麦克风，可以在地址栏旁边的权限里打开"); }
+      stream = await openMic();
       if (gone) return quiet();
+      stream.getAudioTracks().forEach(track => track.addEventListener("ended", () => end("麦克风已断开"), { signal }));
       const recorder = new MediaRecorder(stream), chunks: Blob[] = [], began = Date.now();
-      let kept = true;
+      recorder.onerror = () => end("录音中断，请检查麦克风后再试");
       recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         quiet();
-        if (gone || !kept) return end();
+        if (gone) return;
         setPhase("reading");
         try {
           const samples = await flatten(new Blob(chunks, { type: recorder.mimeType }));
           if (gone) return;
           if (silent(samples)) return end("没有听到声音，请靠近一点再说一次");
-          const { text } = await api.sendBytes<{ text: string }>("/speech/hear?target=" + ear.key, new Blob([toWav(samples, RATE)], { type: "audio/wav" }));
+          const text = await transcribe(ear, samples, signal);
           if (gone) return;
           if (text) say.current.heard(text);
           end(text ? undefined : "没有听清，请再说一次");
         } catch (e) { end((e as Error).message || "这段录音没能处理，请再说一次"); }
       };
-      finish.current = keep => { kept = keep; if (recorder.state !== "inactive") recorder.stop(); };
+      finish.current = keep => { if (!keep) end(); else if (recorder.state !== "inactive") recorder.stop(); };
       room = new AudioContext();
       const meter = room.createAnalyser(); meter.fftSize = 256;
       room.createMediaStreamSource(stream).connect(meter);
@@ -87,8 +125,8 @@ export function Recording({ ear, heard, close }: { ear: Ear; heard: (words: stri
         setSeconds(passed);
         if (passed >= ear.seconds - 1) finish.current(true);
       }, 250);
-    })();
-    return () => { gone = true; finish.current(false); quiet(); };
+    })().catch(e => end(micProblem(e)));
+    return dispose;
   }, [ear.key, ear.seconds]);
   // The button for "done" gets the focus, so Enter keeps the recording and Escape throws it away.
   const done = useRef<HTMLButtonElement>(null);
@@ -97,7 +135,7 @@ export function Recording({ ear, heard, close }: { ear: Ear; heard: (words: stri
     <span className="recording-bars" ref={bars} data-on={phase === "open" || undefined} aria-hidden="true">{[.5, .8, 1, .7, .45].map((n, i) => <i key={i} style={{ ["--part" as string]: n }}/>)}</span>
     <p role="status">{phase === "asking" ? "正在打开麦克风…" : phase === "reading" ? "正在听写…" : <>在听 <b>{clock(seconds)}</b></>}
       <small>录音发给{among(ear.name)}听写，不保存。最长 {ear.seconds} 秒。</small></p>
-    <Button type="button" size="icon" variant="ghost" aria-label="取消录音" title="取消录音" onClick={() => { if (phase === "reading") close(); else finish.current(false); }}><X/></Button>
+    <Button type="button" size="icon" variant="ghost" aria-label="取消录音" title="取消录音" onClick={() => finish.current(false)}><X/></Button>
     <Button ref={done} type="button" size="icon" aria-label="说完了" title="说完了" disabled={phase !== "open"} onClick={() => finish.current(true)}>{phase === "reading" ? <LoaderCircle className="animate-spin"/> : <Check/>}</Button>
   </div>;
 }

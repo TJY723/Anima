@@ -15,7 +15,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, raw?: Blob, signal?: AbortSignal): Promise<T> {
   const headers = ownerHeaders();
   if (method !== "GET") headers["X-Anima-Client"] = "webui";
   let payload: BodyInit | undefined;
@@ -28,12 +28,14 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
   }
   let res: Response;
   try {
-    res = await fetch("/api" + path, { method, headers, body: payload, redirect: "error" });
+    res = await fetch("/api" + path, { method, headers, body: payload, redirect: "error", signal });
     if (res.status === 401) forgetSession();
   } catch {
+    signal?.throwIfAborted();
     throw new ApiError(0, "无法连接到 Anima 服务，请确认它仍在运行");
   }
   const data = await res.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!res.ok) throw new ApiError(res.status, data?.message ?? `请求失败（${res.status}）`);
   return data as T;
 }
@@ -114,7 +116,7 @@ const live = <T>(path: string, body: unknown, say: (piece: string) => void, sign
 
 export const api = {
   download, picture, sound, live, lines,
-  sendBytes: <T>(path: string, bytes: Blob) => request<T>("POST", path, undefined, bytes),
+  sendBytes: <T>(path: string, bytes: Blob, signal?: AbortSignal) => request<T>("POST", path, undefined, bytes, signal),
   get: <T>(path: string, params: Record<string, string | number | undefined | null> = {}) =>
     request<T>("GET", path + q(params)),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),

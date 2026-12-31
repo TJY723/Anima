@@ -269,7 +269,8 @@ def test_playground_replies_prevent_repeating_a_phrase_in_the_next_session(pair,
 
     a, sid, _, _ = pair
     a.relationships.edit(a.owner_id, sid, Correction(revision=0, voice={"phrases": ["看这里"]}))
-    monkeypatch.setattr(a.gateway, "is_configured", lambda role: role == "chat")
+    provider = a.gateway.create_provider("测试", "openai_compatible", "https://style.invalid/v1")
+    a.gateway.set_role("chat", provider["id"], "simulated")
     monkeypatch.setattr(a.gateway, "chat", lambda *args, **kwargs: SimpleNamespace(content="看这里，我们可以用蓝色。"))
     assert "看这里" in hint(a, sid, "想想颜色")
     a.simulate_soul_turn(sid, "你怎么看颜色", mode="eco", commit_turn=True)

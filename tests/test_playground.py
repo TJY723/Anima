@@ -25,10 +25,13 @@ def play(tmp_path, monkeypatch):
             return memories, knowledge, history
 
         def chat(*args, **kwargs):
+            assert kwargs["approved"] == a.gateway.writing_target("chat")
             calls.append(kwargs["role"])
             return SimpleNamespace(content="我记得，是去浮桥。")
 
-        monkeypatch.setattr(a.gateway, "get_role", lambda role: {"model": "simulated"})
+        provider = a.gateway.create_provider("测试", "openai_compatible", "https://playground.invalid/v1")
+        for role in ("chat", "embedding", "rerank"):
+            a.gateway.set_role(role, provider["id"], "simulated")
         monkeypatch.setattr(a.vectors, "embed_query", embed)
         monkeypatch.setattr(a.recall, "_rerank_all", rerank)
         monkeypatch.setattr(a.gateway, "chat", chat)

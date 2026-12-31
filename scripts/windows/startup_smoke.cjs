@@ -45,7 +45,9 @@ async function run() {
       await page.waitForURL(origin + "/#/settings")
       await page.getByRole("heading", {name:"系统设置", exact:true}).waitFor()
       await active("AI 模型")
-      await button("添加服务").waitFor()
+      // A fresh profile shows the provider chooser immediately. "添加服务" is for a second service.
+      await page.getByRole("group", {name:"模型服务", exact:true}).waitFor()
+      await button("填自己的地址").waitFor()
     }
     const auto = page.getByRole("switch", {name:"登录 Windows 后自动启动"})
     const quiet = page.getByRole("switch", {name:"静默启动"})
@@ -87,9 +89,9 @@ async function run() {
     await tab("AI 模型").click()
     await checkModels()
     // Dummy values stay in the current settings page only. Never submit credentials.
-    await button("添加服务").click()
+    await button("填自己的地址").click()
     const name = page.getByLabel("名称", {exact:true})
-    const secret = page.getByLabel(/密钥（本机 Ollama/)
+    const secret = page.getByLabel("密钥（没有就留空）", {exact:true})
     await name.fill("临时接口")
     await secret.fill("test-only-draft")
     await tab("备份与用量").click()
@@ -106,7 +108,9 @@ async function run() {
     await name.waitFor()
     assert.equal(await name.inputValue(), "临时接口")
     await button("取消").click()
-    await button("添加服务").click()
+    assert.equal(await secret.count(), 0)
+    await button("填自己的地址").click()
+    assert.equal(await name.inputValue(), "我的模型")
     assert.equal(await secret.inputValue(), "")
     await button("系统设置").click()
     await check(auto, false)

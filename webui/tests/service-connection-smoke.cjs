@@ -37,6 +37,49 @@ async function run() {
     const status = panel.getByRole("status");
     const button = panel.getByRole("button", { name: "检查连接", exact: true });
     await panel.waitFor();
+    if (mode === "local") {
+      await page.locator(".frame-tabs").getByRole("link", { name: "AI 模型", exact: true }).click();
+      await page.waitForURL(url => url.hash === "#/settings");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      // Make the existing gap between exit animations reproducible even on a slow runner.
+      const style = await page.addStyleTag({ content: [
+        '[data-slot="dialog-overlay"][data-state="closed"] { animation-duration: 30ms !important }',
+        '[data-slot="dialog-content"][data-state="closed"] { animation-duration: 3s !important }',
+      ].join("\n") });
+      const search = async () => {
+        await page.keyboard.press("Control+k");
+        await page.getByRole("combobox").fill("自启动");
+        const option = page.getByRole("option", { name: "系统设置" });
+        await option.waitFor();
+        return option;
+      };
+      const shade = page.locator('[data-slot="dialog-overlay"]');
+      await search();
+      await page.keyboard.press("Escape");
+      await shade.waitFor({ state: "detached" });
+      const result = await search();
+      await shade.waitFor();
+      await style.evaluate(el => el.remove());
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-slot="dialog-overlay"],[data-slot="dialog-content"]')]
+        .every(el => el.getAnimations().every(a => a.playState !== "running")));
+      await page.screenshot({ path: path.join(output, "reopened-search.png") });
+      assert.ok(await result.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), "A reopened search must stay above its own overlay");
+      await result.click();
+      await shade.waitFor({ state: "detached" });
+      await page.waitForURL(url => url.hash === "#/general");
+      await panel.waitFor();
+      console.log("PASS interrupted dialog exit and reopened search hit target");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await search();
+      for (const el of [shade, page.getByRole("dialog")])
+        assert.equal(await el.evaluate(node => getComputedStyle(node).animationName), "none");
+      await shade.click({ position: { x: 12, y: 12 } });
+      await shade.waitFor({ state: "detached" });
+      console.log("PASS reduced motion and outside dismissal");
+    }
     assert.equal(await panel.locator(".service-address code").innerText(), origin);
     assert.equal(await panel.locator(".service-address b").innerText(), { preview: "独立试用库", server: "服务器库", local: "本机库" }[mode]);
     assert.equal(await panel.locator("input").count(), 0);

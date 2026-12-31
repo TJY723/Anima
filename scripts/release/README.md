@@ -36,7 +36,18 @@ node scripts/release/guide_smoke.cjs dist/readback/Anima-1.5.0
 python scripts/release/onboarding_smoke.py
 ```
 
-在隔离的本机环境加载并核对离线镜像后，运行[服务器连续测试](../server/endurance.py)。保持测试机唤醒。用新的报告文件名复测。桌面长测见 [Windows 说明](../windows/README.md)。
+在隔离的本机环境加载并核对离线镜像后，运行[服务器连续测试](../server/endurance.py)。短测覆盖一次性配对码过期、重启、两位用户的读取范围和撤销。核对 16 小时的会话过期需另跑长测。保持测试机唤醒，每次使用新的报告文件名。桌面长测见 [Windows 说明](../windows/README.md)。
+
+```sh
+python scripts/server/smoke.py
+python scripts/server/endurance.py --offline-zip dist/server-check/Anima-Server-linux-amd64-1.5.0.zip --seconds 600 --interval 10 --report dist/server-short-1.5.0.json
+```
+
+如需验证 16 小时会话到期，执行以下命令。
+
+```sh
+python scripts/server/endurance.py --offline-zip dist/server-check/Anima-Server-linux-amd64-1.5.0.zip --seconds 58320 --interval 120 --report dist/server-session-1.5.0.json
+```
 
 <a id="continuity"></a>
 
@@ -56,10 +67,6 @@ python scripts/release/continuity_smoke.py mobile
 浏览器检查使用两位虚构伙伴，覆盖八组视口下的首页、输入区和回执。窄屏组会打开深色与舒适大字，模拟触控和较小的可见区域。检查输入法选词、草稿隔离、双向续聊、另一窗口同步清除、撤销授权、修改日期、重新回答、撤销、临时略过一条记忆，以及停下与刷新后的实际存储结果。模拟视口不能替代手机实测。
 
 加 `--output dist/qa/desktop-run` 可将截图和无障碍快照写入新目录。再加 `--record` 可保留两窗操作录像，需要与 Playwright 配套的 FFmpeg。只保留虚构场景的材料，验收文件不进入发行包。
-
-```sh
-python scripts/server/endurance.py --offline-zip dist/server-check/Anima-Server-linux-amd64-1.5.0.zip --seconds 58320 --interval 120 --report dist/server-session-1.5.0.json
-```
 
 ## 独立核验 DSH 目录安装
 

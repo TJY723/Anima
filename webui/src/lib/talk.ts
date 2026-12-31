@@ -62,17 +62,22 @@ export const moodRead = (t: Turn, felt?: { id: string; mood: string } | null): T
     { ...t, mood: felt.mood === t.was.mood ? undefined : { from: t.was.mood, to: felt.mood } };
 
 /* A fresh page from the server, together with what only this window knows. */
-export function mergeTurns(fresh: Turn[], here: Turn[]): Turn[] {
+export function mergeTurns(fresh: Turn[], here: Turn[], replaceSaved = false): Turn[] {
   const known = new Map(here.map(t => [t.key, t]));
   const kept = fresh.map(t => {
     const old = known.get(t.key);
     known.delete(t.key);
     if (old?.state === "waiting") return old;
-    if (old?.answer && old.answer !== t.answer) return t;
-    return old ? { ...t, result: old.result, mood: old.mood, was: old.was, drawing: old.drawing, correction: old.correction, receipt: t.receipt ?? old.receipt } : t;
+    // Identifiers can survive an edit. A missing receipt is also authoritative.
+    if (!old || old.answer && old.answer !== t.answer || old.mine && old.mine !== t.mine || old.said !== t.said || old.reply !== t.reply ||
+      JSON.stringify(old.receipt ?? null) !== JSON.stringify(t.receipt ?? null) ||
+      JSON.stringify(old.continuity) !== JSON.stringify(t.continuity)) return t;
+    return { ...t, result: replaceSaved ? undefined : old.result, mood: old.mood, was: old.was,
+      drawing: old.drawing, correction: old.correction };
   });
   const start = fresh[0]?.at;
-  const only = [...known.values()].filter(t => !t.saved || t.state === "waiting" || t.state === "failed" || !start || t.at < start);
+  const only = [...known.values()].filter(t => !t.saved || t.state === "waiting" ||
+    (t.state === "failed" && !t.mine && !t.answer) || !replaceSaved && (!start || t.at < start));
   return [...kept, ...only].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 }
 

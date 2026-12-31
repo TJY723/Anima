@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Brush, ChevronDown, Clapperboard, Copy, PencilLine, ReceiptText, RefreshCw, Square, X } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { api, ApiError, type Audience, type ModelsConfig, type SimulateResult, t
 import { useFrameSlot } from "../../bits";
 import { adviceForTurn, modelDestinations, type RecallMode } from "../../lib/playground";
 import { profileParts, moodLabel } from "../../lib/soulHome";
-import { among, greetingAt, groundWords, mended, mergeTurns, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, savedLines, turnsOf, unknownIn, type Held, type RetrySource, type SavedPage, type Turn, type UndoEdit } from "../../lib/talk";
+import { among, greetingAt, groundWords, mended, moodRead, newKey, pastOf, pauseBefore, plainly, problemOf, recalledIn, turnsOf, unknownIn, type Held, type RetrySource, type SavedPage, type Turn, type UndoEdit } from "../../lib/talk";
 import { zone } from "../../lib/time";
 import { asYou } from "../../lib/personal";
 import { useApp } from "../../store";
@@ -25,12 +25,13 @@ import { hush, useSpeech } from "../voice";
 import { canRecord, MicButton, MicHint, Recording } from "./Mic";
 import { pictureForChat } from "../../lib/avatar";
 import { imagesIn, MOST, ownWords, type Drawn, type Shot } from "../../lib/pictures";
-import { CHANGED, RANG } from "../../lib/reminders";
+import { CHANGED } from "../../lib/reminders";
 import type { Sent } from "../../lib/stickers";
 import { fetchPicture, pasted, pastedUrl, rename, useDrawing } from "./album";
 import { AddPicture, Shots, Sketching, Tray } from "./Pictures";
 import { add, begin, end, finish, tellingOf, TellingWords } from "./Telling";
 import { useRoom } from "./room";
+import { useConversation } from "./useConversation";
 import "./chat.css";
 
 const STARTERS = ["今天过得有点累", "还记得我们上次聊到哪儿了吗？", "先听我说完，不用给建议"];
@@ -102,28 +103,12 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     api.get<ModelsConfig>("/models/config").then(c => { if (active) setConfig(c); }).catch(e => { if (active) setProblem((e as Error).message); });
     return () => { active = false; };
   }, []);
-  const [missed, setMissed] = useState(false);
-  const [tries, retry] = useState(0);
-  useEffect(() => {
-    if (!alone) { change({ read: true }); return; }
-    let active = true;
-    api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => {
-      if (active) { setMissed(false); change(r => ({ read: true, turns: mergeTurns(turnsOf(page.lines), r.turns), more: r.read && !missed ? r.more : page.more })); }
-    }).catch(() => { if (active) { change({ read: true }); setMissed(true); } });
-    // A reminder that is due is said in this conversation, also while it is open.
-    const rang = (e: Event) => {
-      if (!(e as CustomEvent<string[]>).detail.includes(soul.id)) return;
-      void api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => {
-        if (active) change(r => ({ turns: mergeTurns(turnsOf(page.lines), r.turns) }));
-      }).catch(() => undefined);
-    };
-    addEventListener(RANG, rang);
-    return () => { active = false; removeEventListener(RANG, rang); };
-  }, [alone, url, change, soul.id, tries]);
-
   /* Stay at the newest words, unless someone scrolled up to read older ones. */
   const scroller = () => box.current?.closest("main");
   const follow = useRef(true);
+  const { missed, paging, refresh, older } = useConversation({
+    id: soul.id, alone, now, change, follow, idle: !busy && !recording && !turns.some(t => t.drawing === "busy"),
+  });
   const fresh = useRef(new Set<string>());
   const [first, last] = [turns[0]?.key, turns.at(-1)];
   const held = useRef<{ first?: string; height: number }>({ height: 0 });
@@ -149,18 +134,6 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     main.addEventListener("scroll", look, { passive: true });
     return () => { watch.disconnect(); main.removeEventListener("scroll", look); };
   }, []);
-
-  const older = useCallback(async () => {
-    setProblem("");
-    try {
-      const page = await api.get<SavedPage>(url + "/conversation", { limit: 40, before: savedLines(now().turns) });
-      follow.current = false;
-      change(r => {
-        const known = new Set(r.turns.map(t => t.key));
-        return { turns: [...turnsOf(page.lines).filter(t => !known.has(t.key)), ...r.turns], more: page.more };
-      });
-    } catch (e) { setProblem((e as Error).message); }
-  }, [url, change, now]);
 
   /* The line went dead. The server may well have finished, so it is asked before anything is sent a second time. */
   async function settle(turn: Turn, run: ReturnType<typeof begin>) {
@@ -350,7 +323,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
     const over = api.post(url + "/conversation/stop", { turn: turn.key, again: !!old });
     if (old) {
       edit(turn.key, { ...old, speaking: undefined });
-      void over.then(() => turn.saved ? api.get<SavedPage>(url + "/conversation", { limit: 40 }).then(page => change(r => ({ turns: mergeTurns(turnsOf(page.lines), r.turns) }))) : undefined).catch(() => undefined);
+      void over.then(() => { if (here.current && turn.saved) refresh(); }).catch(() => setProblem("停止请求未能确认，请更新对话查看最新回复。"));
       return;
     }
     if (turn.saved) over.catch(() => setProblem("停下了，但没能确认这句话有没有记下。可以刷新后看一眼。"));
@@ -389,7 +362,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       <button type="button" className="text-link" onClick={() => setAudience("dm")}>回到私聊</button>
     </div>}
     <div className="chat-log" role="log" aria-label={"和" + soul.name + "的对话"} aria-busy={busy}>
-      {room.more && <button type="button" className="text-link chat-older" onClick={() => void older()}>更早的对话</button>}
+      {room.more && <button type="button" disabled={paging || busy} className="text-link chat-older" onClick={() => void older()}>{paging ? "正在读取…" : "更早的对话"}</button>}
       {blank && <div className="chat-blank">
         <Presence soul={soul} feelings={feelings} large/>
         {opening && alone ? <Words who="ta" text={opening}/> : <p>{alone ? greetingAt(new Date().getHours()) : "在" + PLACES[audience].label + "里说一句试试。"}</p>}
@@ -449,7 +422,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
       onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop={e => { const files = imagesIn(e.dataTransfer.files); if (e.dataTransfer.files.length) e.preventDefault(); if (!look && !busy) void pick(files); }}>
       {blind && !art.page?.eyes && <p role="alert" className="chat-note">TA 还看不见图片，要先接上一个会看图的模型。<button type="button" className="text-link" onClick={() => go("settings")}>去接上</button></p>}
-      {missed && alone && <p role="alert" className="chat-note">以前的聊天没有读出来，话都还在。<button type="button" className="text-link" onClick={() => retry(n => n + 1)}>再试一次</button></p>}
+      {missed && alone && <p role="alert" className="chat-note">没能核对最新的对话。<button type="button" className="text-link" onClick={refresh} disabled={busy}>更新对话</button></p>}
       {(problem || room.note) && <p role="alert" className="chat-note">{problem || room.note}</p>}
       {config && !voice && <p className="chat-note">还没有给 TA 接上对话模型，现在只能看看 TA 会想起什么。<button type="button" className="text-link" onClick={() => go("settings")}>去接上</button></p>}
       {setting !== undefined ? <div className="scene-edit">

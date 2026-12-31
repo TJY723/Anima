@@ -1,3 +1,5 @@
+import { drafts } from "./lib/resumeChat.ts";
+
 const KEY = "anima.tab.session.v2";
 let session = "";
 
@@ -6,6 +8,7 @@ export function ownerHeaders(): Record<string, string> {
 }
 
 function remember(value: string) {
+  if (!value || value !== session) drafts.clear();
   session = value;
   try {
     if (value) sessionStorage.setItem(KEY, value);

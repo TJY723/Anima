@@ -8,30 +8,42 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, type SoulProfile } from "../api";
 import { ErrorNote, useAction } from "../bits";
-import { changeOf, draftOf, nowOf, sinceWords, type Bond, type Change, type Draft, type Reading } from "../lib/bond";
+import { changeOf, draftOf, growthReady, nowOf, sinceWords, type Bond, type Change, type Draft, type Reading } from "../lib/bond";
 import { asYou } from "../lib/personal";
 import { dayWords } from "../lib/time";
 import { useApp } from "../store";
+import { GrowthPanel } from "./Growth";
 import "./bond.css";
 
-// The last answer per companion, so coming back shows it at once while a fresh one is on its way.
-const seen = new Map<string, Reading>();
-addEventListener("anima-lock", () => seen.clear());
-
+// An earlier companion's reading must never appear during a switch or after a lock.
 export function useBond(id: string) {
   const { overview } = useApp();
-  const [bond, keep] = useState(() => seen.get(id));
+  const [state, keep] = useState<{ id: string; value?: Reading; problem?: string }>();
   const turn = useRef(0);
-  const setBond = useCallback((next: Reading) => { ++turn.current; seen.set(id, next); keep(next); }, [id]);
+  const setBond = useCallback((value: Reading) => { ++turn.current; keep({ id, value }); }, [id]);
   const load = useCallback(async () => {
     const mine = ++turn.current;
     try {
-      const next = await api.get<Reading>("/souls/" + id + "/bond");
-      if (mine === turn.current) { seen.set(id, next); keep(next); }
-    } catch { /* The rest of the page still works, and the next look asks again. */ }
+      const value = await api.get<Reading>("/souls/" + id + "/bond");
+      if (mine === turn.current) keep({ id, value });
+    } catch (e) {
+      if (mine === turn.current) keep({ id, problem: (e as Error).message });
+    }
   }, [id]);
-  useEffect(() => { void load(); return () => { ++turn.current; }; }, [load, overview]);
-  return { bond, setBond, load };
+  useEffect(() => {
+    void load();
+    const resume = () => { if (!document.hidden) void load(); };
+    const clear = () => { ++turn.current; keep(undefined); };
+    window.addEventListener("focus", resume);
+    window.addEventListener("anima-lock", clear);
+    return () => {
+      ++turn.current;
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("anima-lock", clear);
+    };
+  }, [load, overview]);
+  const current = state?.id === id ? state : undefined;
+  return { bond: current?.value, problem: current?.problem, setBond, load };
 }
 
 export function BondPath({ bond }: { bond: Bond }) {
@@ -43,9 +55,11 @@ export function BondPath({ bond }: { bond: Bond }) {
 
 /* Where the two of you are, why, and how TA sees you. In words, because a number would turn it into a game. */
 export function BondCard({ soul, journal }: { soul: SoulProfile; journal: (moment?: string) => void }) {
-  const { bond, setBond, load } = useBond(soul.id);
+  const { bond, problem, setBond, load } = useBond(soul.id);
   const [editing, edit] = useState(false);
   const act = useAction();
+  if (problem) return <section className="bond-note" aria-label="你们现在"><ErrorNote error={problem}/>
+    <Button variant="outline" size="sm" onClick={() => void load()}>重新加载相处记录</Button></section>;
   if (!bond) return <section className="bond" aria-hidden="true"/>;
   if (!bond.enabled) return null;
   const here = nowOf(bond), why = bond.why[0];
@@ -64,7 +78,7 @@ export function BondCard({ soul, journal }: { soul: SoulProfile; journal: (momen
     </div>
     <div className="bond-view">
       <h3>TA 怎么看你</h3>
-      {bond.view ? <blockquote>{bond.view.text}</blockquote> : <p className="empty-line">{!bond.days ? "先聊几天，TA 会用自己的话写一句。"
+      {bond.view ? <blockquote>{bond.view.text}</blockquote> : <p className="empty-line">{bond.paused || bond.growth_locked ? "等到继续学习，TA 会根据你们的私聊写一句。" : !bond.days ? "先聊几天，TA 会用自己的话写一句。"
         : bond.can_write ? "还没有写过。平时聊过两天后，TA 会自己写一句。" : "接上对话模型后，TA 会用自己的话写一句。"}</p>}
       {bond.view?.from && <p className="bond-from">想到的是{bond.view.from.event_id ? <>你说过的「<a className="text-link" href={"#/timeline/" + bond.view.from.session_id + "/" + bond.view.from.event_id}>{bond.view.from.text}</a>」</>
         : <>「{asYou(bond.view.from.text)}」</>}</p>}
@@ -75,7 +89,8 @@ export function BondCard({ soul, journal }: { soul: SoulProfile; journal: (momen
       </p>
       <ErrorNote error={act.error}/>
     </div>
-    {editing && <BondEditor key={bond.revision} soul={soul} bond={bond} saved={setBond} reload={load} close={() => edit(false)}/>}
+    {growthReady(bond) && <GrowthPanel key={soul.id} id={soul.id} bond={bond} saved={setBond} refresh={load}/>}
+    {editing && <BondEditor key={soul.id + ":" + bond.revision} soul={soul} bond={bond} saved={setBond} reload={load} close={() => edit(false)}/>}
   </section>;
 }
 

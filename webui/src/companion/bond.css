@@ -49,6 +49,38 @@
 .bond-form footer { display: flex; justify-content: flex-end; gap: 8px; }
 .bond-form footer > :first-child:nth-last-child(3) { margin-right: auto; }
 
+/* Growth belongs to this relationship, with its own evidence and revision. */
+.growth { grid-column: 1 / -1; min-width: 0; margin-top: 20px; border-top: 1px solid var(--border); line-height: 1.75; }
+.growth summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.growth > summary { font-weight: 500; }
+.growth summary::marker { color: var(--muted-foreground); font-size: 12px; }
+.growth small { margin-left: 12px; color: var(--muted-foreground); font-size: 13px; font-weight: 400; }
+.growth .text-link, .growth button, .growth-edit button { min-height: 44px; }
+.growth-edit [data-slot="dialog-close"] { display: grid; place-items: center; min-width: 44px; top: 4px; right: 4px; }
+.growth .text-link { display: inline-flex; align-items: center; min-width: 44px; justify-content: center; }
+.growth-intro, .growth-trait header, .growth-sources li, .growth-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; justify-content: space-between; }
+.growth-intro p { flex: 1 1 24em; max-width: 42em; }
+.growth-intro, .growth-sources, .growth-rules, .growth-undo { font-size: 14px; color: var(--muted-foreground); }
+.growth-undo { justify-content: flex-start; }
+.growth-trait { margin-top: 10px; padding: 10px 0 4px; border-top: 1px solid var(--border); }
+.growth-trait h3 { font: 500 18px/1.6 var(--font-serif); }
+.growth-trait > p { max-width: 40em; }
+.growth-sources { max-width: 37em; }
+.growth-sources ul { max-height: min(36dvh, 320px); overflow: auto; overscroll-behavior: contain; padding-inline: 3px; }
+.growth-sources li { border-bottom: 1px solid var(--border); }
+.growth-rules { margin-top: 10px; max-width: 53em; text-wrap: pretty; }
+@media (min-width: 1024px) {
+  .growth-trait { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 42px; }
+  .growth-trait header, .growth-trait > p { grid-column: 1; }
+  .growth-sources { grid-column: 2; grid-row: 1 / span 2; }
+}
+.growth-edit footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 560px) {
+  .growth > summary small { display: block; margin: 2px 0 0 16px; }
+  .growth-sources li { column-gap: 8px; }
+  .growth-edit footer > button { flex: 1 1 8rem; }
+}
+
 @media (max-width: 860px) {
   .bond { grid-template-columns: minmax(0, 1fr); padding: 0 0 32px; }
   .bond-view { margin-top: 16px; padding-left: 0; }

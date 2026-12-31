@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpenText, Cpu, Feather, MessageCircle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, type SoulProfile } from "../api";
 import { ErrorNote, useAction } from "../bits";
-import { leadOf, leftWords, pickUp, placeOf, threadWords, type Thread } from "../lib/handoff";
+import { handoffChanged, leadOf, leftWords, pickUp, placeOf, threadWords, watchHandoffs, type Thread } from "../lib/handoff";
 import { ownWords } from "../lib/pictures";
 import type { SavedLine, SavedPage } from "../lib/talk";
 import { stampOf } from "../lib/time";
@@ -17,13 +17,18 @@ import type { HomeState } from "./useHome";
 export function useThreads(id: string) {
   const { overview } = useApp();
   const [threads, set] = useState<Thread[]>([]);
-  const load = useCallback(() => api.get<Thread[]>("/souls/" + id + "/continuity").then(set).catch(() => set([])), [id]);
+  const generation = useRef(0);
+  const load = useCallback(async () => {
+    const request = ++generation.current;
+    const list = await api.get<Thread[]>("/souls/" + id + "/continuity").catch(() => []);
+    if (request === generation.current) set(list);
+  }, [id]);
   useEffect(() => {
     void load();
     const look = () => { if (!document.hidden) void load(); };
     const timer = window.setInterval(look, 60000);
-    addEventListener("focus", look);
-    return () => { clearInterval(timer); removeEventListener("focus", look); };
+    const stop = watchHandoffs(load);
+    return () => { ++generation.current; clearInterval(timer); stop(); };
   }, [load, overview]);
   return { threads, load };
 }
@@ -57,7 +62,10 @@ export function Resume({ soul, at }: { soul: SoulProfile; at: HomeState }) {
       <p>在{thread.source === "qq" ? " QQ " : placeOf(thread.source)}聊的，{stampOf(thread.created_at)}。{leftWords(thread.expires_at)}</p>
       <div>
         <Button onClick={() => talk(pickUp(thread))}><MessageCircle/>继续聊</Button>
-        <Button variant="ghost" disabled={act.busy} title="只清掉这次的线索，聊过的原话还在" onClick={() => void act.run(() => api.del("/souls/" + soul.id + "/continuity/" + thread.item_id)).then(load)}>清掉这次线索</Button>
+        <Button variant="ghost" disabled={act.busy} title="只清掉这次的线索，聊过的原话还在" onClick={() => void act.run(async () => {
+          await api.del("/souls/" + soul.id + "/continuity/" + thread.item_id);
+          handoffChanged(); await load();
+        })}>清掉这次线索</Button>
       </div>
       <ErrorNote error={act.error}/>
     </section>;

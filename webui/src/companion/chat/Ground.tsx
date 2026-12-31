@@ -3,7 +3,7 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, ApiError, type Candidate, type Memory } from "../../api";
 import { ErrorNote, useAction } from "../../bits";
-import { leftWords, placeOf, type Continued, type Correction, type ThreadDetail } from "../../lib/handoff";
+import { handoffChanged, leftWords, placeOf, watchHandoffs, type Continued, type Correction, type ThreadDetail } from "../../lib/handoff";
 import { asYou } from "../../lib/personal";
 import type { Reminder } from "../../lib/reminders";
 import type { UndoEdit } from "../../lib/talk";
@@ -17,13 +17,22 @@ export function Along({ soul, from, answer, cleared }: { soul: string; from: Con
   const act = useAction();
   const path = "/souls/" + soul + "/continuity/" + from.item_id;
   useEffect(() => {
-    let active = true;
+    let generation = 0;
     set(undefined);
     // Without the answer's own id this would show the whole group, which is not what this answer had.
-    if (!answer) { set(null); return; }
-    api.get<ThreadDetail>(path, { answer_id: answer }).then(t => { if (active) set(t); }).catch(() => { if (active) set(null); });
-    return () => { active = false; };
-  }, [path, answer]);
+    const expiry = Date.parse(from.expires_at);
+    if (!answer || !(expiry > Date.now())) { set(null); return; }
+    const load = async () => {
+      const request = ++generation;
+      if (expiry <= Date.now()) { set(null); return; }
+      const next = await api.get<ThreadDetail>(path, { answer_id: answer }).catch(() => null);
+      if (request === generation) set(expiry > Date.now() ? next : null);
+    };
+    void load();
+    const stop = watchHandoffs(load);
+    const timer = window.setTimeout(() => { ++generation; set(null); }, expiry - Date.now());
+    return () => { ++generation; stop(); clearTimeout(timer); };
+  }, [path, answer, from.expires_at]);
   return <section aria-label="接着的话题">
     <h3>接着{from.source === "qq" ? " QQ " : placeOf(from.source)}的话题</h3>
     {thread === null ? <p>这条线索已经过期，或者被清掉了。聊过的原话还在。</p> : !thread ? <p className="late">正在读取…</p> : <>
@@ -31,7 +40,9 @@ export function Along({ soul, from, answer, cleared }: { soul: string; from: Con
       <ol className="along">{thread.options.map(o => <li key={o.position} value={o.position} aria-current={o.position === thread.selected || undefined}>{o.label}{o.position === thread.selected && <small>你选的</small>}</li>)}</ol>
       <p>这次只带了{thread.options.length > 1 ? "这几项" : "这一项"}，没有带整段聊天。</p>
       <ErrorNote error={act.error}/>
-      <button type="button" className="text-link along-clear" disabled={act.busy} onClick={() => void act.run(async () => { await api.del(path); return true; }).then(ok => { if (ok) cleared(); })}>清掉这条线索，以后不接着它说</button>
+      <button type="button" className="text-link along-clear" disabled={act.busy} onClick={() => void act.run(async () => {
+        await api.del(path); handoffChanged(); cleared();
+      })}>清掉这条线索，以后不接着它说</button>
     </>}
   </section>;
 }

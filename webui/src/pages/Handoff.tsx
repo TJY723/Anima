@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, ApiError } from "../api";
 import { ErrorNote } from "../bits";
 import type { BotLink } from "../lib/astrbot";
-import { handoffOf, wayWords } from "../lib/handoff";
+import { handoffChanged, handoffOf, wayWords } from "../lib/handoff";
 import { toast } from "sonner";
 
 /* Picking up a topic in QQ. Off until the owner says so, and it says beforehand what will travel. */
@@ -16,6 +16,7 @@ export function Handoff({ link, all, update, reread }: { link: BotLink; all: Bot
     wait(true); setProblem("");
     try {
       update(await api.patch<BotLink[]>("/astrbot/links/" + link.token_id, { handoff: on, expected_handoff_revision: it!.revision }));
+      handoffChanged();
       toast(on ? "打开了。从现在起新聊的选项才能接上" : "关上了，留着的线索也清掉了");
     } catch (e) {
       // Two windows, or a permission that is gone. Show what is true now, and never repeat the change by itself.

@@ -10,6 +10,31 @@ export type Thread = { item_id: string; title: string; source: Source; created_a
 export type ThreadDetail = Thread & { options: { position: number; label: string }[]; selected: number | null };
 /* Stands beside an answer only when the other place really was part of it. */
 export type Continued = { used: true; source: Source; item_id: string; expires_at: string };
+
+/* A tab sends no IDs or text. Another tab checks its own session and permissions with the server. */
+function channel() {
+  try { return new BroadcastChannel("anima.continuity.changed"); }
+  catch { return undefined; }
+}
+
+export function handoffChanged() {
+  const bus = channel();
+  bus?.postMessage(null);
+  bus?.close();
+}
+
+export function watchHandoffs(refresh: () => void) {
+  const bus = channel();
+  if (bus) bus.onmessage = refresh;
+  const resume = () => { if (!document.hidden) refresh(); };
+  window.addEventListener("focus", resume);
+  document.addEventListener("visibilitychange", resume);
+  return () => {
+    bus?.close();
+    window.removeEventListener("focus", resume);
+    document.removeEventListener("visibilitychange", resume);
+  };
+}
 export type Checked = { level: "none" | "vague" | "faint" | "clear" | "known" | null; checked_final: boolean;
   result: "supported" | "partial" | "clarify" | "fallback" | "unchecked"; review?: "not_run" | "local_only" | "not_needed" | "completed" | "failed" };
 /* Somebody took back what they had said a moment ago. The memory itself waits for a yes. */

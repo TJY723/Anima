@@ -12,6 +12,7 @@ import { botAccounts, botBase, botGroups, botModes, botPlatforms, botReceipt, co
   type BotLink, type BotMode, type BotPlatform, type ChatPerson } from "../lib/astrbot";
 import { useApp } from "../store";
 import { Handoff } from "./Handoff";
+import { handoffChanged } from "../lib/handoff";
 
 const linksPath = "/astrbot/links";
 const selectStyle = "mt-1 h-9 min-w-0 w-full rounded-lg border border-input bg-card px-2 text-sm text-foreground";
@@ -180,6 +181,7 @@ export function AstrBotPanel({ legacy, platform }: { legacy: boolean; platform: 
   async function revoke(link: BotLink) {
     if (!await ask({ title: "撤销「" + link.soul_name + " · " + link.adapter_id + "」的连接？", note: "这台机器人将无法继续使用该授权。已保存的记忆会保留。", yes: "撤销", danger: true })) return;
     if (await act.run(() => api.del("/tokens/" + link.token_id))) {
+      handoffChanged();
       await refresh();
       toast("已撤销。AstrBot 那边的这条连接也可以移除了。");
     }

@@ -407,6 +407,7 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
 
   const opening = typeof soul.persona?.first_mes === "string" ? soul.persona.first_mes.trim() : "";
   const blank = room.read && !turns.length;
+  const speaking = speech.speaking?.phase === "playing";
   const unread = turns.filter(t => t.state !== "waiting");
   return <div className="chat" ref={box} data-immersive={immersive || undefined}>
     {slot && createPortal(<StageTools id={soul.id} privateChat={alone} immersive={immersive} toggle={toggleStage}
@@ -468,9 +469,9 @@ export default function Chat({ soul }: { soul: SoulProfile }) {
           </div>}
         </article>;
       })}
-      {(busy || turns.length > 0 && feelings) && <div className="presence" role="status" data-busy={busy || undefined}>
-        <Presence soul={soul} feelings={feelings} thinking={busy || speech.speaking?.phase === "playing"} kick={turns.filter(t => t.reply).length}/>
-        <span>{busy ? turns.some(t => t.checking) ? "正在核对发送结果…" : look ? "正在想…" : soul.name + (turns.some(t => t.speaking) ? "在说…" : "在想…") : speech.speaking?.phase === "playing" ? soul.name + "在说话" : feelings && moodNow(feelings)}</span>
+      {(busy || speaking || !immersive && turns.length > 0 && feelings) && <div className="presence" role="status" data-busy={busy || undefined}>
+        <Presence soul={soul} feelings={feelings} thinking={busy || speaking} kick={turns.filter(t => t.reply).length}/>
+        <span>{busy ? turns.some(t => t.checking) ? "正在核对发送结果…" : look ? "正在想…" : soul.name + (turns.some(t => t.speaking) ? "在说…" : "在想…") : speaking ? soul.name + "在说话" : feelings && moodNow(feelings)}</span>
       </div>}
     </div>
     <form className="chat-dock" onSubmit={e => { e.preventDefault(); void send(draft); }}

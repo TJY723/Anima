@@ -148,8 +148,11 @@ async function run() {
     await done();
     await viewer.waitFor();
     await page.frameLocator(".stage-actor iframe").locator('canvas[data-mouth="active"]').waitFor();
+    await page.locator(".presence").getByText(/在说话$/).waitFor();
     await button("停止朗读").click();
     await page.frameLocator(".stage-actor iframe").locator('canvas[data-mouth="closed"]').waitFor();
+    await page.locator(".stage-byline span").waitFor();
+    assert.equal(await page.locator(".presence:visible").count(), 0, "The mood already appears beside the avatar");
     await touch();
     await shot("model-chat");
     await page.evaluate(() => window.postMessage({ scope: "anima-stage", type: "exit" }, location.origin));
@@ -158,6 +161,7 @@ async function run() {
     await page.keyboard.press("Escape");
     await button("进入沉浸聊天").waitFor();
     assert.ok(await button("进入沉浸聊天").evaluate(el => document.activeElement === el));
+    await page.locator(".presence").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await button("进入沉浸聊天").click();
     await viewer.waitFor();

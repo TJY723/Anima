@@ -67,6 +67,21 @@ async function run() {
     await page.addInitScript(() => {
       sessionStorage.setItem("anima.tab.session.v2", "test-only");
       const mic = window.mic = { streams: [], clips: [], turns: [], stops: [], read: [], timings: {}, requests: 0 };
+      // Observe synthetic input at the worklet boundary. A track can be live
+      // while the audio graph is still starting or no longer producing data.
+      mic.buffers = [];
+      window.AudioWorkletNode = class extends window.AudioWorkletNode {
+        constructor(...args) {
+          super(...args);
+          const seen = { frames: 0, held: 0, voiced: 0 };
+          mic.buffers.push(seen);
+          this.port.addEventListener("message", e => {
+            if (mic.holdFrames) { ++seen.held; e.stopImmediatePropagation(); return; }
+            ++seen.frames;
+            if (e.data.some(v => Math.abs(v) > .12)) ++seen.voiced;
+          });
+        }
+      };
       Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async constraints => {
         ++mic.requests;
         if (mic.deny) throw new DOMException("denied", "NotAllowedError");
@@ -209,6 +224,18 @@ async function run() {
     await button("挂断").click();
     await page.evaluate(() => { mic.delay = false; mic.release(); });
     await ended();
+    await page.evaluate(() => { mic.holdFrames = true; });
+    await button("语音通话").click(); await button("开始通话").click();
+    await page.waitForFunction(() => mic.buffers.at(-1)?.held >= 8);
+    assert.equal(await page.locator('.call-tools[data-phase="listening"]').count(), 0, "No listening indicator without PCM");
+    await page.evaluate(() => { mic.holdFrames = false; });
+    await page.locator('.call-tools[data-phase="listening"]').waitFor();
+    assert.ok(await page.evaluate(() => mic.buffers.at(-1).frames > 0));
+    await page.evaluate(() => { mic.holdFrames = true; });
+    await ended();
+    await page.getByText(/没有收到麦克风数据/).waitFor();
+    assert.equal(await page.evaluate(() => mic.clips.length), 0);
+    await page.evaluate(() => { mic.holdFrames = false; });
     await start();
     await reachable("挂断");
     await shot("active-320");
@@ -411,6 +438,7 @@ async function run() {
     console.log("Passed consent, silence, continuation, interruption, drafts, cancellation, idle timeout, lifecycle and fallback checks");
   } catch (error) {
     if (errors.length) console.error(errors);
+    if (page) console.error("Synthetic frames", await page.evaluate(() => window.mic?.buffers).catch(() => null));
     if (page) console.error(await page.locator(".chat-dock").innerText({ timeout: 1000 }).catch(() => ""));
     throw error;
   } finally { server.close(); await browser.close(); }

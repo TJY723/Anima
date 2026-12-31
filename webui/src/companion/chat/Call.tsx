@@ -27,6 +27,7 @@ type Props = {
 
 type Phase = CallPhase | "asking";
 type Session = { target: string; end: (message?: string) => void };
+const INPUT_GAP_MS = 4000;
 
 function available() {
   return !!navigator.mediaDevices?.getUserMedia && "AudioContext" in window && "AudioWorkletNode" in window &&
@@ -52,7 +53,7 @@ function capture(ear: Ear, soul: string, input: {
 }, signal: AbortSignal) {
   const audio = new AudioContext({ latencyHint: "interactive" });
   let stream: MediaStream | undefined, node: AudioWorkletNode | undefined;
-  let last = Date.now(), timer = 0;
+  let last = Date.now(), timer = 0, watchdog = 0;
   const words = new CallInput({ ...input, seconds: ear.seconds,
     hear: samples => transcribe(ear, samples, signal, audio.sampleRate) });
   const release = () => stream?.getTracks().forEach(track => track.stop());
@@ -66,6 +67,7 @@ function capture(ear: Ear, soul: string, input: {
   };
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
+    clearTimeout(watchdog);
     words.stop();
     release();
     node?.port.close();
@@ -85,6 +87,16 @@ function capture(ear: Ear, soul: string, input: {
     const track = stream.getAudioTracks()[0];
     if (!track || track.readyState !== "live") return input.fail("麦克风已断开，可以继续打字。");
     track.addEventListener("ended", () => input.fail("麦克风已断开，可以继续打字。"), { signal });
+    // A live track alone does not mean the input graph can hear a first word.
+    // Silence still supplies full PCM frames. A stalled device does not.
+    let first = true, received = performance.now();
+    const watchInput = () => {
+      if (signal.aborted) return;
+      const left = INPUT_GAP_MS - (performance.now() - received);
+      if (left <= 0) return input.fail("没有收到麦克风数据，已关麦。请检查录音设备，也可以继续打字。");
+      watchdog = window.setTimeout(watchInput, left);
+    };
+    watchInput();
     await audio.audioWorklet.addModule(processor);
     if (signal.aborted) return;
     if (audio.state !== "running") return input.fail("浏览器暂停了音频，已关麦。请检查声音权限。");
@@ -96,12 +108,13 @@ function capture(ear: Ear, soul: string, input: {
     });
     node.onprocessorerror = () => { if (!signal.aborted) input.fail("分段录音中断，已关麦。可以改用按次录音或打字。"); };
     node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-      if (signal.aborted || expired()) return;
+      if (signal.aborted || expired() || track.muted || !track.enabled || !data.length) return;
+      received = performance.now();
+      if (first) { first = false; input.phase("listening"); }
       if (words.frame(data, isPlaying(soul))) last = Date.now();
     };
     audio.createMediaStreamSource(stream).connect(node);
     node.connect(audio.destination);
-    input.phase("listening");
   })().catch(() => {
     if (!signal.aborted) input.fail("这个浏览器没有启动分段录音，已关麦。可以改用按次录音或打字。");
   });
